@@ -8,6 +8,14 @@ import { loadFactoryData } from '@/lib/b2bFactoryProducts'
 import { mirrorBreakdown } from '@/lib/b2b/mirrorBreakdown'
 import { VAT } from '@/lib/b2bCalculator'
 import { materialWithKind } from '@/lib/materialLabel'
+import { loadReferences } from '@/lib/lab/store'
+import { quoteOrder, coverageOf, type OrderRow } from '@/lib/economics/orderQuote'
+import { currentMdRate } from '@/lib/lab/mdRate'
+import { DEFAULT_TARGET_PROFIT } from '@/lib/economics/mdRate'
+import { loadB2BRates } from '@/lib/b2b/rates'
+import { resolveMinLinePrice } from '@/lib/b2bCalculator'
+import type { TechProfile } from '@/lib/economics/engine/technology'
+import ResourceFloors from './ResourceFloors'
 
 // Экономика ОДНОГО заказа — только владелец, под /cfo. Все цифры — из lib/unitEconomics
 // (одно определение на всю систему). Цех на окладе: работу цеха на заказ не делим и
@@ -29,8 +37,15 @@ const wasteOf = (it: RawItem) => {
   return net > 0 ? (billed / net - 1) * 100 : num(it.wastePercent)
 }
 
-export default async function OrderEconomicsDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function OrderEconomicsDetail(
+  { params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> },
+) {
   const { id } = await params
+  const sp = (await searchParams) ?? {}
+  const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]![0] : sp[k]) as string | undefined
+  const profile: TechProfile = one('profile') === 'with_coarse' ? 'with_coarse' : 'detailed'
+  const rawProfit = Number(one('profit'))
+  const profit = Number.isFinite(rawProfit) && rawProfit >= 0 && rawProfit <= 100_000_000 ? rawProfit : DEFAULT_TARGET_PROFIT
   const svc = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
   const { data: o } = await svc.from('b2b_orders')
@@ -53,6 +68,29 @@ export default async function OrderEconomicsDetail({ params }: { params: Promise
   const remake = ownCostRemakeOf(o.notes)
   const c = orderContribution(revenue, rawItems)
   const cls = COLOR[contributionColor(c.contributionPct)]
+
+  // ── Ц2: границы цены по физическому потреблению ресурсов. Справочники читаются из базы;
+  // если их нет, блок так и говорит, а нули не подставляются. ──
+  const [refs, b2bRates] = await Promise.all([loadReferences(), loadB2BRates(svc)])
+  const quote = refs.tech
+    ? quoteOrder({ order: o as OrderRow, tech: refs.tech, finance: refs.finance, profile })
+    : null
+  const mdRate = refs.tech
+    ? await currentMdRate({ svc, tech: refs.tech, finance: refs.finance, profile, profit })
+    : null
+  const quoteWithRate = refs.tech && mdRate && !mdRate.why
+    ? quoteOrder({ order: o as OrderRow, tech: refs.tech, finance: refs.finance, profile, mdRatePerHour: mdRate.mid })
+    : quote
+
+  // Действующий минимум позиции — из справочника b2b_rates, тем же разрешителем, что в просчёте.
+  const floorLines = storedItems.flatMap(it => {
+    const min = resolveMinLinePrice(String(it.category ?? ''), num(it.width), num(it.height), !!it.hasTempering, b2bRates.rates.minLine)
+    if (!min) return []
+    return [{ label: `${materialWithKind(it as { materialName?: string | null; category?: string | null })} ${num(it.width)}×${num(it.height)}`, perPiece: min.minPricePerPiece, qty: num(it.quantity) }]
+  })
+  const currentFloor = floorLines.length
+    ? { total: floorLines.reduce((s, l) => s + l.perPiece * l.qty, 0), lines: floorLines }
+    : null
 
   // ── Материал: сколько заложено в просчёт и сколько вышло по факту нарезки. Отход по
   // раскрою больше не считаем (решение владельца 16.09) — факт даёт журнал листов. ──
@@ -192,6 +230,25 @@ export default async function OrderEconomicsDetail({ params }: { params: Promise
           )}
 
         </div>
+
+        {quoteWithRate && mdRate && (
+          <ResourceFloors
+            quote={quoteWithRate}
+            coverage={coverageOf(quoteWithRate)}
+            rate={mdRate}
+            profit={profit}
+            profile={profile}
+            orderId={id}
+            currentFloor={currentFloor}
+            contribution={c.contribution}
+          />
+        )}
+        {!refs.tech && (
+          <div className="bg-white rounded-lg border border-[#e4e4e0] p-4">
+            <p className="text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest mb-2">Границы по потреблению ресурсов</p>
+            <p className="text-xs text-amber-700">Технический справочник не прочитан: {refs.problems.join('; ') || 'нет данных'}. Границы не считаются — нули здесь не подставляются.</p>
+          </div>
+        )}
 
         <div>
           {/* Материал: план просчёта и факт нарезки */}
