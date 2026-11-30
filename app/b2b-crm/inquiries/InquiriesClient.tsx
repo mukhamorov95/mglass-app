@@ -1,25 +1,25 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { B2B_SOURCES, sourceLabel } from '@/lib/types'
 import {
   INQUIRY_STATUSES, ANSWER_SLA_MIN, inquiryTitle, minutesBetween, durationLabel, isOverdue,
   type Inquiry, type InquiryStatus,
 } from '@/lib/b2b/inquiries'
+import { storedTriage, triageLine, tierRank, TIER_LABEL } from '@/lib/b2b/inquiryTriage'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
 
 // Учёт входящих заявок. Переписка — в чате Авито; здесь кто, что хочет, статус и как быстро
 // ответили. Новая заявка без ответа дольше 30 минут подсвечена: от этого зависит уровень
 // сервиса на Авито.
 
-type Filter = 'open' | 'all' | 'won' | 'lost'
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'open', label: 'В работе' },
-  { id: 'won', label: 'Заказы' },
-  { id: 'lost', label: 'Отказы' },
-  { id: 'all', label: 'Все' },
-]
+// Путь заявки одним рядом (этап В5): Новая → Ответили → Посчитали → Заказ / Отказ.
+// Ряд показывает ВСЕ ступени, в том числе пустые: собранный только из непустых, он
+// скрывает путь целиком и читается как «других состояний не бывает».
+type Filter = 'all' | InquiryStatus
+
+type Thresholds = { batchFrom: number; largeFrom: number; isStarter: boolean }
 
 const EMPTY_FORM = { source: 'avito', contact_name: '', company: '', phone: '', chat_url: '', listing: '', request: '' }
 const input = 'w-full bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] text-[#111110] outline-none focus:border-[#111110]'
@@ -28,7 +28,7 @@ const label = 'block text-[10px] font-semibold text-[#9a9a95] uppercase tracking
 const statusMeta = (s: string) => INQUIRY_STATUSES.find(x => x.value === s) ?? INQUIRY_STATUSES[0]
 
 export default function InquiriesClient() {
-  const [filter, setFilter] = useState<Filter>('open')
+  const [filter, setFilter] = useState<Filter>('new')
   const [rows, setRows] = useState<Inquiry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -39,15 +39,22 @@ export default function InquiriesClient() {
   const [lostFor, setLostFor] = useState<number | null>(null)
   const [lostReason, setLostReason] = useState('')
   const [now, setNow] = useState('')
+  const [thresholds, setThresholds] = useState<Thresholds | null>(null)
+  const [canEditThresholds, setCanEditThresholds] = useState(false)
 
+  // Грузим весь поток разом: счётчик у каждой ступени должен быть честным, в том числе
+  // нулевым, а ступеней всего пять. Фильтр переключает показ, а не запрос.
   const load = useCallback(async () => {
     setLoading(true)
-    const r = await loadJson<{ inquiries: Inquiry[] }>(`/api/b2b/inquiries?status=${filter}`)
+    const r = await loadJson<{ inquiries: Inquiry[]; thresholds: Thresholds; canEditThresholds: boolean }>(
+      '/api/b2b/inquiries?status=all')
     setRows(r.data?.inquiries ?? [])
+    setThresholds(r.data?.thresholds ?? null)
+    setCanEditThresholds(!!r.data?.canEditThresholds)
     setError(r.error)
     setNow(new Date().toISOString())
     setLoading(false)
-  }, [filter])
+  }, [])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [load])
@@ -68,8 +75,8 @@ export default function InquiriesClient() {
     toast.success('Заявка добавлена')
     setForm(EMPTY_FORM)
     setShowForm(false)
-    if (filter !== 'open' && filter !== 'all') setFilter('open')
-    else load()
+    if (filter !== 'new' && filter !== 'all') setFilter('new')
+    load()
   }
 
   async function patch(id: number, body: Record<string, unknown>, ok: string) {
@@ -95,6 +102,18 @@ export default function InquiriesClient() {
 
   const newCount = rows.filter(r => r.status === 'new').length
   const overdue = now ? rows.filter(r => isOverdue(r, now)).length : 0
+  const countOf = (s: InquiryStatus) => rows.filter(r => r.status === s).length
+
+  // Сверху те, кто ждёт ответа; внутри — крупное выше партии. Иначе заказ на сотни штук
+  // лежит внизу списка просто потому, что пришёл раньше.
+  const visible = useMemo(() => {
+    const list = filter === 'all' ? rows : rows.filter(r => r.status === filter)
+    const waiting = (x: Inquiry) => x.status === 'new' ? 1 : 0
+    return [...list].sort((a, b) =>
+      waiting(b) - waiting(a)
+      || tierRank(storedTriage(b)?.tier ?? null) - tierRank(storedTriage(a)?.tier ?? null)
+      || (a.created_at < b.created_at ? 1 : -1))
+  }, [rows, filter])
 
   return (
     <div className="min-h-screen bg-[#f5f5f3]">
@@ -164,26 +183,38 @@ export default function InquiriesClient() {
           </div>
         )}
 
-        <div className="flex gap-1.5 mb-3 flex-wrap">
-          {FILTERS.map(f => (
-            <button key={f.id} onClick={() => setFilter(f.id)}
-              className={`text-[12px] px-3 py-1 rounded-full border ${filter === f.id ? 'bg-[#111110] text-white border-[#111110]' : 'bg-white text-[#6b6b66] border-[#e4e4e0] hover:text-[#111110]'}`}>
-              {f.label}
-            </button>
+        <div className="flex gap-1 mb-3 flex-wrap items-center">
+          {INQUIRY_STATUSES.map((st, n) => (
+            <div key={st.value} className="flex items-center gap-1">
+              {n > 0 && <span className="text-[11px] text-[#c4c4bf]">{n === 4 ? '/' : '→'}</span>}
+              <button onClick={() => setFilter(st.value)}
+                className={`text-[12px] px-3 py-1 rounded-full border ${filter === st.value ? 'bg-[#111110] text-white border-[#111110]' : 'bg-white text-[#6b6b66] border-[#e4e4e0] hover:text-[#111110]'}`}>
+                {st.label} <span className={filter === st.value ? 'opacity-70' : 'text-[#9a9a95]'}>{countOf(st.value)}</span>
+              </button>
+            </div>
           ))}
+          <button onClick={() => setFilter('all')}
+            className={`ml-2 text-[12px] px-3 py-1 rounded-full border ${filter === 'all' ? 'bg-[#111110] text-white border-[#111110]' : 'bg-white text-[#6b6b66] border-[#e4e4e0] hover:text-[#111110]'}`}>
+            Все {rows.length}
+          </button>
         </div>
+
+        {thresholds && (
+          <ThresholdsPanel t={thresholds} canEdit={canEditThresholds} onSaved={setThresholds} />
+        )}
 
         {error && <div className="bg-red-50 border border-red-200 text-red-700 text-[13px] rounded-xl px-4 py-3 mb-3">{error}</div>}
         {loading ? (
           <div className="text-[13px] text-[#9a9a95] px-1 py-6">Загружаю…</div>
-        ) : rows.length === 0 && !error ? (
+        ) : visible.length === 0 && !error ? (
           <div className="bg-white border border-[#e4e4e0] rounded-xl px-5 py-6 text-[13px] text-[#6b6b66]">
-            {filter === 'open' ? 'Заявок в работе нет. Новый чат на Авито — «+ Заявка», 20 секунд.' : 'Здесь пока пусто.'}
+            {filter === 'new' ? 'Новых заявок без ответа нет. Новый чат на Авито — «+ Заявка», 20 секунд.' : 'На этой ступени пока пусто.'}
           </div>
         ) : (
           <div className="grid gap-2">
-            {rows.map(i => {
+            {visible.map(i => {
               const st = statusMeta(i.status)
+              const tr = storedTriage(i)
               const late = now ? isOverdue(i, now) : false
               const age = now ? durationLabel(minutesBetween(i.created_at, now)) : ''
               return (
@@ -214,6 +245,11 @@ export default function InquiriesClient() {
                       )}
                     </div>
                   </div>
+                  {tr && (
+                    <p className={`text-[12px] mt-1.5 font-medium ${tr.tier === 'large' ? 'text-emerald-700' : tr.tier === 'batch' ? 'text-[#111110]' : 'text-[#6b6b66]'}`}>
+                      {triageLine(tr)}
+                    </p>
+                  )}
                   {i.request && <p className="text-[13px] text-[#111110] mt-2 whitespace-pre-line line-clamp-4">{i.request}</p>}
 
                   <div className="flex gap-1.5 mt-3 flex-wrap items-center">
@@ -311,6 +347,70 @@ function NotifyPanel() {
           ))}
           <p className="text-[11px] text-[#9a9a95] mt-1">
             Получатель видит телефон и запрос клиента. Если отмечен ровно один сотрудник (не владелец), заявки из чатов Авито назначаются ему.
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Пороги уровня заявки (этап В5). Видят все, кто видит заявки, — иначе на экране не
+// объяснить, почему «партия»; меняет только владелец: это решение о том, что считать
+// промышленным заказом, а не настройка интерфейса. Пока значения поставил не владелец,
+// рядом стоит «стартовое» — чтобы цифра не выглядела согласованной.
+function ThresholdsPanel({ t, canEdit, onSaved }: {
+  t: Thresholds; canEdit: boolean; onSaved: (v: Thresholds) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [batch, setBatch] = useState(String(t.batchFrom))
+  const [large, setLarge] = useState(String(t.largeFrom))
+  const [saving, setSaving] = useState(false)
+
+  async function save() {
+    setSaving(true)
+    const r = await sendOrToast('Пороги не сохранены', '/api/b2b/inquiries/thresholds', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batchFrom: Number(batch), largeFrom: Number(large) }),
+    })
+    setSaving(false)
+    if (!r) return
+    const j = await r.json().catch(() => null) as { thresholds?: Thresholds } | null
+    if (j?.thresholds) onSaved(j.thresholds)
+    toast.success('Пороги сохранены')
+    setOpen(false)
+  }
+
+  return (
+    <div className="bg-white border border-[#e4e4e0] rounded-xl px-4 py-3 mb-4">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[12px] text-[#111110]">
+          <span className="font-semibold">Уровень заявки:</span>{' '}
+          {TIER_LABEL.batch} от {t.batchFrom} шт, {TIER_LABEL.large} от {t.largeFrom} шт
+          {t.isStarter && <span className="ml-1.5 text-[11px] text-amber-600">стартовое — не ваше значение</span>}
+        </span>
+        {canEdit && (
+          <button onClick={() => setOpen(o => !o)} className="text-[11px] font-semibold text-blue-600 shrink-0">
+            {open ? 'Свернуть' : 'Изменить'}
+          </button>
+        )}
+      </div>
+      {open && canEdit && (
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div>
+            <label className={label}>Партия от, шт</label>
+            <input className={`${input} w-28`} inputMode="numeric" value={batch} onChange={e => setBatch(e.target.value)} />
+          </div>
+          <div>
+            <label className={label}>Крупное от, шт</label>
+            <input className={`${input} w-28`} inputMode="numeric" value={large} onChange={e => setLarge(e.target.value)} />
+          </div>
+          <button onClick={save} disabled={saving}
+            className="text-[12px] font-semibold text-white bg-[#111110] px-3 py-2 rounded-lg hover:bg-[#2a2a28] disabled:opacity-40">
+            {saving ? 'Сохраняю…' : 'Сохранить'}
+          </button>
+          <p className="text-[11px] text-[#9a9a95] basis-full">
+            Порог меняет сортировку и подпись у новых заявок. Уже разобранные заявки остаются с прежней отметкой:
+            их уровень считался по порогу, который стоял в момент разбора.
           </p>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   extractVolume, tierOf, specGaps, buildTriage, triageLine, STARTER_THRESHOLDS,
+  storedTriage, tierRank,
 } from '@/lib/b2b/inquiryTriage'
 
 // Оракул — настоящие сообщения из чатов кабинета GLASMEN, прочитанные 27.11.2026.
@@ -130,5 +131,34 @@ describe('buildTriage — мнение модели не двигает уров
     const t = buildTriage('', null)
     expect(t.units).toBeNull()
     expect(t.tier).toBe('small')
+  })
+})
+
+describe('разметка из базы (экран заявок, этап В5)', () => {
+  it('без triaged_at строки светофора нет — это «не разбирали», а не «мелочь»', () => {
+    expect(storedTriage({ triage_tier: 'large', triaged_at: null })).toBeNull()
+    expect(storedTriage({ triaged_at: '2026-11-30T10:00:00Z', triage_tier: null })).toBeNull()
+  })
+
+  it('колонки заявки собираются обратно в строку', () => {
+    const t = storedTriage({
+      triage_segment: 'manufacturer', triage_tier: 'large', triage_units: 224,
+      triage_repeat: 'repeat', triage_gaps: ['sizes', 'thickness'], triaged_at: '2026-11-30T10:00:00Z',
+    })
+    expect(t && triageLine(t)).toBe('🏭 Производство · 224 шт · повторяется · не хватает: размеры, толщина')
+  })
+
+  it('мусор в колонках не ломает строку: сегмент «не ясно», неизвестный пробел отброшен', () => {
+    const t = storedTriage({
+      triage_segment: 'фабрика', triage_tier: 'batch', triage_units: 11,
+      triage_repeat: 'иногда', triage_gaps: ['sizes', 'цвет'], triaged_at: '2026-11-30T10:00:00Z',
+    })
+    expect(t && triageLine(t)).toBe('📦 Не ясно · 11 шт · не хватает: размеры')
+  })
+
+  it('неразмеченная заявка в сортировке ниже размеченной мелочи', () => {
+    expect(tierRank(null)).toBeLessThan(tierRank('small'))
+    expect(tierRank('small')).toBeLessThan(tierRank('batch'))
+    expect(tierRank('batch')).toBeLessThan(tierRank('large'))
   })
 })

@@ -5,6 +5,8 @@ import {
   normalizeInquiryInput, hasWho, statusPatch, isInquiryStatus, inquiryTitle, OPEN_STATUSES,
   type Inquiry,
 } from '@/lib/b2b/inquiries'
+import { STARTER_THRESHOLDS } from '@/lib/b2b/inquiryTriage'
+import { isOwnerRole } from '@/lib/getRole'
 import { inquiryNotifyText } from '@/lib/b2b/avitoInquiry'
 import { notifyInquiryRecipients } from '@/lib/b2b/inquiryNotify'
 
@@ -14,7 +16,7 @@ export const dynamic = 'force-dynamic'
 // 20261002_b2b_inquiries.sql): владелец видит весь поток, сотрудник — свои и назначенные.
 // Гейт роли здесь тот же, что у страницы: /api не наследует гейт экрана.
 
-const COLS = 'id, created_at, updated_at, source, contact_name, company, phone, request, chat_url, listing, status, answered_at, closed_at, lost_reason, b2b_client_id, created_by, assigned_to, avito_chat_id, last_message_at'
+const COLS = 'id, created_at, updated_at, source, contact_name, company, phone, request, chat_url, listing, status, answered_at, closed_at, lost_reason, b2b_client_id, created_by, assigned_to, avito_chat_id, last_message_at, triage_segment, triage_tier, triage_units, triage_repeat, triage_gaps, triaged_at'
 
 async function gate() {
   const sb = await createClient()
@@ -25,7 +27,10 @@ async function gate() {
   if (!canAccessRoute(profile?.role as string | undefined, '/b2b-crm/inquiries')) {
     return { err: NextResponse.json({ error: 'Нет доступа к заявкам' }, { status: 403 }) } as const
   }
-  return { sb, user, managerCode: (profile?.manager_code as number | null) ?? null } as const
+  return {
+    sb, user, role: profile?.role as string | undefined,
+    managerCode: (profile?.manager_code as number | null) ?? null,
+  } as const
 }
 
 export async function GET(req: NextRequest) {
@@ -38,7 +43,17 @@ export async function GET(req: NextRequest) {
   else if (status !== 'all') return NextResponse.json({ error: 'Неизвестный статус' }, { status: 400 })
   const { data, error } = await q
   if (error) return NextResponse.json({ error: `Заявки не прочитаны: ${error.message}` }, { status: 500 })
-  return NextResponse.json({ inquiries: data ?? [], me: g.user.id })
+  // Пороги уровня отдаём вместе со списком: иначе на экране не объяснить, почему «партия».
+  // Читаем клиентом вошедшего — политика чтения в миграции 20261127_b2b_inquiry_triage.sql.
+  const { data: th } = await g.sb.from('b2b_inquiry_triage_settings')
+    .select('batch_from, large_from, is_starter').eq('id', true).maybeSingle()
+  const thresholds = th
+    ? { batchFrom: Number(th.batch_from), largeFrom: Number(th.large_from), isStarter: !!th.is_starter }
+    : { ...STARTER_THRESHOLDS, isStarter: true }
+  return NextResponse.json({
+    inquiries: data ?? [], me: g.user.id, thresholds,
+    canEditThresholds: isOwnerRole(g.role),
+  })
 }
 
 export async function POST(req: NextRequest) {

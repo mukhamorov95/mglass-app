@@ -134,7 +134,45 @@ export type Triage = {
 export const SEGMENT_LABEL: Record<InquirySegment, string> =
   Object.fromEntries(INQUIRY_SEGMENTS.map(s => [s.value, s.label])) as Record<InquirySegment, string>
 
-const TIER_MARK: Record<InquiryTier, string> = { small: '·', batch: '📦', large: '🏭' }
+export const TIER_MARK: Record<InquiryTier, string> = { small: '·', batch: '📦', large: '🏭' }
+export const TIER_LABEL: Record<InquiryTier, string> = { small: 'мелочь', batch: 'партия', large: 'крупное' }
+
+export const isInquiryTier = (v: unknown): v is InquiryTier =>
+  v === 'small' || v === 'batch' || v === 'large'
+
+// Порядок в списке заявок: крупное выше партии, партия выше мелочи, неразмеченная —
+// ниже всех размеченных, потому что про неё неизвестно ничего, а не «известно, что мелочь».
+export const tierRank = (t: InquiryTier | null): number =>
+  t === 'large' ? 3 : t === 'batch' ? 2 : t === 'small' ? 1 : 0
+
+type TriageRow = {
+  triage_segment?: string | null
+  triage_tier?: string | null
+  triage_units?: number | null
+  triage_repeat?: string | null
+  triage_gaps?: string[] | null
+  triaged_at?: string | null
+}
+
+/**
+ * Разметка, записанная в строку заявки, обратно в Triage. null — заявка не разбиралась
+ * (пустой triaged_at): это не «мелочь», и на экране такая заявка остаётся без строки.
+ * sizesCount и maxSideMm в базу не писались: они нужны были только для вывода уровня.
+ */
+export function storedTriage(row: TriageRow): Triage | null {
+  if (!row.triaged_at || !isInquiryTier(row.triage_tier)) return null
+  const gaps = (row.triage_gaps ?? []).filter((g): g is SpecGap => g in GAP_LABEL)
+  return {
+    segment: isInquirySegment(row.triage_segment) ? row.triage_segment : 'unclear',
+    tier: row.triage_tier,
+    units: typeof row.triage_units === 'number' ? row.triage_units : null,
+    sizesCount: 0,
+    maxSideMm: null,
+    repeat: row.triage_repeat === 'once' || row.triage_repeat === 'repeat' ? row.triage_repeat : 'unknown',
+    gaps,
+    reason: 'разметка из базы',
+  }
+}
 
 /** Строка для Telegram и для списка заявок: «🏭 Производство · 224 шт · не хватает: размеры, толщина». */
 export function triageLine(t: Triage): string {
