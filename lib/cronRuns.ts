@@ -19,6 +19,7 @@ export const CRON_JOBS: { job: string; title: string; maxHours: number }[] = [
   { job: 'pbx-calls-sync', title: 'Звонки АТС → pbx_calls (каждые 10 мин)', maxHours: 1 },
   { job: 'ai-recommendations', title: 'AI-рекомендации (9:00)', maxHours: 26 },
   { job: 'live-health', title: 'Проверка «Всё ли работает» (9:30, 14:30)', maxHours: 26 },
+  { job: 'gcal-installations', title: 'Выезды из календаря офиса (каждые 2 часа)', maxHours: 4 },
 ]
 
 type Row = { job: string; last_started_at?: string; last_ok_at?: string; last_error?: string | null; last_error_at?: string; last_ms?: number; updated_at: string }

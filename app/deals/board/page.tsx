@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { formatPhone, phoneKey, telHref, waHref } from '@/lib/b2c/phoneKey'
+import RetailContourState from '@/components/RetailContourState'
 
 // Доска сделок — тот же список /deals, но по этажам пути денег: просчёт → КП →
 // договор → оплата → готово. Этаж приходит с сервера вычисленным по реальным
@@ -154,6 +155,7 @@ export default function DealBoardPage() {
       <div className="flex items-end justify-between gap-4 flex-wrap mb-4">
         <div>
           <h1 className="text-[24px] font-bold text-[#111110]">{showArchive ? 'Архив сделок' : showLost ? 'Отказы' : 'Сделки'}</h1>
+          {!showArchive && !showLost && <RetailContourState what="deals" />}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <input

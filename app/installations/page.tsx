@@ -37,6 +37,22 @@ type Inst = {
   amount_note: string | null
 }
 
+type SyncState = { lastCardDate: string | null; lastOkAt: string | null; lastError: string | null; lastErrorAt: string | null }
+
+// Перенос идёт каждые 2 часа: успеха больше шести часов нет — считаем, что встал.
+// «Ошибки нет» само по себе не доказательство: крон может быть не включён вовсе.
+const syncStale = (s: SyncState) =>
+  !s.lastOkAt || Date.now() - Date.parse(s.lastOkAt) > 6 * 3600_000
+  || Boolean(s.lastError && s.lastErrorAt && (!s.lastOkAt || Date.parse(s.lastErrorAt) > Date.parse(s.lastOkAt)))
+const whenLabel = (iso: string | null) => {
+  if (!iso) return '—'
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000)
+  if (mins < 2) return 'только что'
+  if (mins < 60) return `${mins} мин назад`
+  const h = Math.round(mins / 60)
+  return h < 24 ? `${h} ч назад` : new Date(iso).toLocaleDateString('ru-RU')
+}
+
 type Kind = 'install' | 'claim' | 'rework' | 'stage'
 const KIND: Record<Kind, { label: string; cls: string } | null> = {
   install: null,
@@ -120,6 +136,7 @@ export default function InstallationsPage() {
   const [newCrew, setNewCrew] = useState('')
   const [crewsOpen, setCrewsOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [sync, setSync] = useState<SyncState | null>(null)
 
   // Голосовой ввод заявки: зажал → надиктовал → поля заполнились сами
   // (Whisper → Claude, /api/installations/parse-voice). Заполняются только
@@ -196,6 +213,15 @@ export default function InstallationsPage() {
     }))
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setFormOpen(true)
+  }, [])
+
+  // Граница данных календаря: по какую дату перенесены выезды и жив ли перенос.
+  // Без неё пустой месяц читается как «выездов не было» (так и вышло с 26.10 по 30.11).
+  useEffect(() => {
+    void fetch('/api/installations/sync-state')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => setSync(d as SyncState | null))
+      .catch(() => {})
   }, [])
 
   const load = useCallback(async () => {
@@ -341,6 +367,14 @@ export default function InstallationsPage() {
             <p className="text-[12px] text-[#6b6b66] mt-1.5">
               Выездов за месяц {monthInsts.length}: монтажей {kindCount('install')} · рекламаций <span className={kindCount('claim') ? 'text-red-700 font-semibold' : ''}>{kindCount('claim')}</span> · доделок {kindCount('rework')} · этапов {kindCount('stage')}
             </p>
+            {sync && (syncStale(sync)
+              ? <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2 max-w-[560px]">
+                  ⚠️ Перенос из календаря офиса не идёт{sync.lastError ? `: ${sync.lastError}` : '.'}
+                  {sync.lastCardDate ? ` Выезды из календаря в приложении — по ${sync.lastCardDate}; назначенное позже сюда не попало.` : ''}
+                </p>
+              : <p className="text-[12px] text-[#9a9a95] mt-1.5">
+                  Из календаря офиса: выезды по {sync.lastCardDate ?? '—'}, перенос прошёл {whenLabel(sync.lastOkAt)}
+                </p>)}
           </div>
           <button onClick={openCreate} className="px-4 py-2.5 rounded-xl bg-[#111110] text-white text-[13px] font-semibold hover:opacity-90">
             ＋ Заявка на монтаж
