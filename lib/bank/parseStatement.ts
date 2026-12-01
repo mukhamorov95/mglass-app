@@ -181,6 +181,11 @@ const COL = {
   docNo: ['номер документа', 'номер', '№ документа'],
 }
 
+// Заголовок денежной колонки ищем по тем же словам, что и сами колонки ниже:
+// выписка ООО приходит с «Дебет»/«Кредит», и детектор, знавший только
+// «сумма/приход/расход», отвергал её целиком — «это точно выписка?».
+export const MONEY_HEAD = [...COL.amount, ...COL.credit, ...COL.debit]
+
 function splitCsvLine(line: string, sep: string): string[] {
   const out: string[] = []
   let cell = '', quoted = false
@@ -217,7 +222,7 @@ function parseCsv(text: string): ParseResult {
 
   const headIdx = lines.findIndex(l => {
     const c = splitCsvLine(l, sep).map(x => x.toLowerCase())
-    return c.some(x => x.includes('дата')) && c.some(x => x.includes('сумма') || x.includes('приход') || x.includes('расход'))
+    return c.some(x => x.includes('дата')) && c.some(x => MONEY_HEAD.some(n => x.includes(n)))
   })
   if (headIdx < 0) return { ok: false, error: 'Не нашлись колонки «дата» и «сумма» — это точно выписка?' }
 
