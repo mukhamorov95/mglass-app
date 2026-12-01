@@ -76,7 +76,7 @@ export default function ShipmentPrintPage({ params }: { params: Promise<{ id: st
               <th className="py-1.5 pr-2 text-right whitespace-nowrap">Шт.</th>
               <th className="py-1.5 pr-2 text-right whitespace-nowrap">Вес</th>
               {money && <th className="py-1.5 pr-2 text-right whitespace-nowrap">Сумма</th>}
-              <th className="py-1.5 text-center whitespace-nowrap">Погружено</th>
+              <th className="py-1.5 pl-6 text-right whitespace-nowrap w-[26mm]">Погружено</th>
             </tr>
           </thead>
           {groups.map(({ order_id, lines }, i) => {
@@ -102,7 +102,8 @@ export default function ShipmentPrintPage({ params }: { params: Promise<{ id: st
                     <td className="py-1.5 pr-2 text-right whitespace-nowrap">{l.qty < l.lineQty ? `${l.qty} из ${l.lineQty}` : l.qty}</td>
                     <td className="py-1.5 pr-2 text-right whitespace-nowrap">{fmtKg(l.weight)}</td>
                     {money && <td className="py-1.5 pr-2 text-right whitespace-nowrap">{l.own_cost ? <span className="text-[#9a9a95]">({fmtRub(l.amount)})</span> : fmtRub(l.amount)}</td>}
-                    <td className="py-1.5 text-center"><span className="inline-block w-4 h-4 border border-[#111110]" /></td>
+                    {/* Клетка прижата вправо: слева остаётся поле, в котором цех пишет ручкой пометки («УП») */}
+                    <td className="py-1.5 pl-6 text-right"><span className="inline-block w-4 h-4 border border-[#111110]" /></td>
                   </tr>
                 ))}
               </tbody>
