@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { createClient } from '@/lib/supabase-browser'
 import Link from 'next/link'
 import LaunchOrderModal from '@/components/LaunchOrderModal'
+import RetailContourState from '@/components/RetailContourState'
 import type { LaunchOrderPayload } from '@/components/LaunchOrderModal'
 import type { FinancialSettings } from '@/lib/types'
 import { computeMarginStatus, MARGIN_STATUS_LABELS } from '@/lib/types'
@@ -459,6 +460,7 @@ export default function CalculationsClient({ isAdmin, canViewAll, usersMap, allS
           <div>
             <h1 className="text-[18px] font-bold text-[#111110]">Расчёты</h1>
             <p className="text-[12px] text-[#9a9a95] mt-0.5">{calcs.length} расчётов</p>
+            <RetailContourState what="calculations" />
           </div>
           <div className="flex gap-1.5">
             {[
