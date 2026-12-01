@@ -48,6 +48,10 @@ export default function ShipmentPrintPage({ params }: { params: Promise<{ id: st
     const order = data.orders.find(o => o.id === orderId)
     if (!order) return null
     const v = orderInShipment(order.lines, key => here.filter(l => l.key === key).reduce((n, l) => n + l.qty, 0), s.status === 'shipped')
+    // Весь заказ уехал одной машиной — это самый частый случай, и две строки
+    // «в этой отгрузке весь заказ, после отправки заказ отгружен полностью»
+    // переносом съедали шапку. Длинный текст нужен только когда заказ делится.
+    if (v.wholeHere && v.remaining === 0 && v.earlier === 0) return 'весь заказ'
     const text = orderInShipmentText(v, s.status === 'shipped', !!order.rest_off)
     const parts = [text.here, text.earlier, text.after].filter(Boolean)
       .map(x => String(x).charAt(0).toLowerCase() + String(x).slice(1))
