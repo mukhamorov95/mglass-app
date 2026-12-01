@@ -112,10 +112,16 @@ export const ORDER_HIDDEN_LABEL: Record<OrderHidden, string> = {
   archived: 'В архиве', quote: 'Просчёт, не запущен', historical: 'Старый заказ, импорт',
 }
 
+// Заказом делает запуск в производство, и в статусе это ровно две записи. Перечисляем
+// их, а не статусы просчёта: 30.11 партнёр отправил просчёт из кабинета на согласование,
+// статус стал `pending_approval` — его в списке «не заказ» не было, и просчёт от 09.09
+// появился в отгрузке Шовер Гласс заказом 005438, которого никогда не существовало.
+const ORDER_STATUSES = new Set(['confirmed', 'sent'])
+
 type HiddenNotes = { status?: string; historical?: boolean }
 export function orderHidden(archivedAt: string | null | undefined, notes: HiddenNotes): OrderHidden | null {
   if (archivedAt) return 'archived'
-  if (notes.status === 'quote') return 'quote'
+  if (notes.status && !ORDER_STATUSES.has(notes.status)) return 'quote'
   return notes.historical ? 'historical' : null
 }
 
