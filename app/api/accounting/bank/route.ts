@@ -5,6 +5,7 @@ import { FIN_ROLES } from '@/lib/accounting/roles'
 import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { parseStatement, dedupe } from '@/lib/bank/parseStatement'
+import { statementCsvFromGrid } from '@/lib/bank/xlsxStatement'
 import { unitMismatch } from '@/lib/bank/accountUnit'
 import { applyBankOrderPayment, applyBankPayment, loadOpenInvoices, postBankRow, type BankRow } from '@/lib/accounting/bankPost'
 import { allocateAdvances, createAdvance, loadAdvanceSummaries, voidAdvance, type AdvanceSummary } from '@/lib/accounting/clientAdvance'
@@ -27,11 +28,23 @@ async function syncStages(svc: ReturnType<typeof createServiceClient>, warnings:
 }
 
 // Банки отдают 1С-обмен в windows-1251; utf-8 распознаём по отсутствию «замен».
-async function decode(file: File): Promise<string> {
+// Выписка ООО приходит .xlsx — лист переводим в CSV и дальше разбираем так же.
+async function decode(file: File): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const buf = new Uint8Array(await file.arrayBuffer())
+  const zip = buf[0] === 0x50 && buf[1] === 0x4b                       // PK — .xlsx
+  const xls = buf[0] === 0xd0 && buf[1] === 0xcf                       // старый .xls
+  if (zip || xls || /\.xlsx?$/i.test(file.name)) {
+    const XLSX = await import('xlsx')
+    const wb = XLSX.read(buf, { type: 'array', cellDates: true })
+    const ws = wb.Sheets[wb.SheetNames[0]]
+    if (!ws) return { ok: false, error: 'В файле нет ни одного листа' }
+    const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, blankrows: false })
+    const res = statementCsvFromGrid(grid as Parameters<typeof statementCsvFromGrid>[0])
+    return res.ok ? { ok: true, text: res.csv } : res
+  }
   const utf = new TextDecoder('utf-8').decode(buf)
-  if (!utf.includes('�')) return utf
-  try { return new TextDecoder('windows-1251').decode(buf) } catch { return utf }
+  if (!utf.includes('�')) return { ok: true, text: utf }
+  try { return { ok: true, text: new TextDecoder('windows-1251').decode(buf) } } catch { return { ok: true, text: utf } }
 }
 
 async function whoAmI() {
@@ -53,7 +66,9 @@ export async function POST(req: NextRequest) {
   const unit = String(form?.get('unit') ?? 'ip') === 'ooo' ? 'ooo' : 'ip'
   if (!file) return NextResponse.json({ error: 'Нужен файл выписки' }, { status: 400 })
 
-  const parsed = parseStatement(await decode(file))
+  const decoded = await decode(file)
+  if (!decoded.ok) return NextResponse.json({ error: decoded.error }, { status: 400 })
+  const parsed = parseStatement(decoded.text)
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
   const wrongUnit = unitMismatch(parsed.accounts, unit)
   if (wrongUnit) return NextResponse.json({ error: wrongUnit }, { status: 400 })

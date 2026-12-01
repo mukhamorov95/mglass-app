@@ -112,7 +112,7 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
     }
     const j = r ? await r.json().catch(() => ({})) : {}
     if (!r || !r.ok) { setErr(r ? (j.error ?? `Не разобралось (${r.status})`) : 'Сервер не ответил — проверьте связь'); setMsg(null); return }
-    const fmt = j.format === '1c' ? '1С-обмен' : 'CSV'
+    const fmt = j.format === '1c' ? '1С-обмен' : /\.xlsx?$/i.test(file.name) ? 'Лист Excel' : 'CSV'
     if (j.empty) {
       const rec = j.reconcile
       setMsg(`${fmt}: движений за день нет${rec?.closing != null ? ` · остаток на счёте ${RUB(rec.closing)}` : ''}`)
@@ -187,9 +187,9 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
       <div className="bg-white rounded-xl border border-[#e4e4e0] p-4">
         <p className="text-[13px] text-[#111110] font-medium">Загрузить выписку · {unit === 'ip' ? 'ИП' : 'ООО'}</p>
         <p className="text-[12px] text-[#9a9a95] mt-0.5">
-          Файл из банка: 1С-обмен (.txt) или выгрузка CSV. Повторная загрузка того же периода дубли не создаст.
+          Файл из банка: лист Excel (.xlsx), 1С-обмен (.txt) или выгрузка CSV. Повторная загрузка того же периода дубли не создаст.
         </p>
-        <input ref={fileRef} type="file" accept=".txt,.csv,text/plain,text/csv" className="hidden"
+        <input ref={fileRef} type="file" accept=".xlsx,.xls,.txt,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv" className="hidden"
           onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
         <button onClick={() => fileRef.current?.click()}
           className="mt-3 px-4 py-2 rounded-lg bg-[#111110] text-white text-[13px] font-semibold">
