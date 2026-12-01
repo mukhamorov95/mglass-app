@@ -126,6 +126,18 @@ describe('отгрузка по изделиям: расчёт', () => {
     expect(orderHidden(null, { status: 'quote' })).toBe('quote')
     expect(orderHidden(null, { historical: true })).toBe('historical')
     expect(orderHidden(null, { status: 'sent' })).toBeNull()
+    expect(orderHidden(null, { status: 'confirmed' })).toBeNull()
+    // Заказ без статуса — старый импорт, он не просчёт
+    expect(orderHidden(null, {})).toBeNull()
+  })
+
+  it('просчёт на согласовании у партнёра — не заказ, в отгрузку не попадает', () => {
+    // 30.11.2026: партнёр отправил просчёт из кабинета, статус стал pending_approval,
+    // и в списке отгрузки Шовер Гласс появился «заказ 005438», которого не было.
+    expect(orderHidden(null, { status: 'pending_approval' })).toBe('quote')
+    expect(orderHidden(null, { status: 'agreed' })).toBe('quote')
+    // Любой новый статус, который ещё не стал запуском, тоже не заказ
+    expect(orderHidden(null, { status: 'in_review' })).toBe('quote')
   })
 
   it('больше, чем есть, взять нельзя', () => {

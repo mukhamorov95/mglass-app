@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { reader, referenceErrors, reviseReference, type Reference, type Param } from '@/lib/economics/engine/reference'
 import { consumption, drillBand, type PartSpec, type TechProfile } from '@/lib/economics/engine/technology'
 import { resourceRates, CENTERS } from '@/lib/economics/engine/rates'
@@ -224,8 +224,21 @@ describe('мощность', () => {
 
 describe('границы данных', () => {
   const read = (p: string) => readFileSync(p, 'utf8')
-  it('окладов и закрытых сумм нет ни в коде движка, ни в открытом справочнике', () => {
-    const files = readdirSync('lib/economics/engine').map(f => read(`lib/economics/engine/${f}`)).join('\n') + read('docs/economics/reference/tech.v1.json')
+  // `docs/economics/` закрыта .gitignore, поэтому в CI и в чистом клоне её нет вовсе.
+  // Проверка справочника идёт там, где он лежит — на машине, где его правят; код движка
+  // проверяется всегда. Раньше обе проверки падали на отсутствии папки, и CI был красным
+  // на каждом PR: страж, который не проходит никогда, не ловит ничего.
+  const REF_DIR = 'docs/economics/reference'
+  const hasRef = existsSync(REF_DIR)
+
+  it('окладов и закрытых сумм нет в коде движка', () => {
+    const files = readdirSync('lib/economics/engine').map(f => read(`lib/economics/engine/${f}`)).join('\n')
+    expect(files).not.toMatch(/\b(130000|160000|140000|700000|225000|110000)\b/)
+    expect(files).not.toMatch(/Эльзат|Адилет|Никита|Слава|Сергей|Вера|Нуржан|Дмитрий/)
+  })
+
+  it.skipIf(!hasRef)('окладов и закрытых сумм нет в открытом справочнике', () => {
+    const files = readdirSync(REF_DIR).filter(f => /\.json$/.test(f)).map(f => read(`${REF_DIR}/${f}`)).join('\n')
     expect(files).not.toMatch(/\b(130000|160000|140000|700000|225000|110000)\b/)
     expect(files).not.toMatch(/Эльзат|Адилет|Никита|Слава|Сергей|Вера|Нуржан|Дмитрий/)
   })
@@ -233,9 +246,12 @@ describe('границы данных', () => {
     const files = readdirSync('lib/economics/engine').map(f => read(`lib/economics/engine/${f}`)).join('\n')
     expect(files).not.toMatch(/supabase|createClient|fetch\(|calcItem|computeQuoteItem/)
   })
-  it('закрытый справочник не лежит в открытой папке и не добавлен в git', () => {
-    // В открытой папке лежат только версии технического справочника: финансовый — в private/.
-    expect(readdirSync('docs/economics/reference').filter(f => !/^tech\.v\d+\.json$/.test(f))).toEqual([])
+  it('папка экономики закрыта от git', () => {
     expect(read('.gitignore')).toMatch(/docs\/economics/)
+  })
+
+  it.skipIf(!hasRef)('закрытый справочник не лежит в открытой папке', () => {
+    // В открытой папке лежат только версии технического справочника: финансовый — в private/.
+    expect(readdirSync(REF_DIR).filter(f => !/^tech\.v\d+\.json$/.test(f))).toEqual([])
   })
 })
