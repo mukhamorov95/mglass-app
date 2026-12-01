@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { matchInvoice, rowEffect, searchInvoices, type OpenInvoice } from '@/lib/accounting/bankMatch'
+import { invoiceNoIn, matchInvoice, rowEffect, searchInvoices, type OpenInvoice } from '@/lib/accounting/bankMatch'
 import { postBankRow, loadOpenInvoices, type BankRow } from '@/lib/accounting/bankPost'
 import { loadPostedPaymentIds } from '@/lib/accounting/postedPayments'
 import { MANUAL_SOURCE } from '@/lib/money/invoiceManualPayment'
@@ -23,6 +23,30 @@ describe('подбор счёта к строке выписки — проти�
 
   it('сумма больше остатка — не автоподбор (решает человек)', () => {
     expect(matchInvoice({ amount: 100000, inn: '7700000001', purpose: 'счёт 57' }, [inv({ paid: 40000, remainder: 60000 })])).toBeNull()
+  })
+
+  it('лишние нули перед номером не мешают: счёт 05795, в назначении 005795', () => {
+    // Разобрано на живой выписке: платёж не привязался вовсе — цифра перед номером
+    // рвала границу, и счёт с ровно такой суммой оставался неоплаченным.
+    expect(invoiceNoIn('05795', 'Оплата по счету № 005795 от 26.10.2026 г., за стеклоизделия')).toBe(true)
+    expect(invoiceNoIn('05795', 'Оплата по счету № 05795')).toBe(true)
+    const m = matchInvoice(
+      { amount: 12173, inn: '7700000001', purpose: 'Оплата по счету № 005795 от 26.10.2026 г.' },
+      [inv({ no: '05795', amount: 12173, remainder: 12173 })])
+    expect(m).toMatchObject({ invoice: { no: '05795' }, strong: true, rest: 0 })
+  })
+
+  it('нулей меньше, чем в номере, — не номер: ядро не ловит сумму НДС в том же назначении', () => {
+    // «05409» без нулей совпало бы с «НДС 22%, 5409,09» и подобрало бы чужой счёт.
+    expect(invoiceNoIn('05409', 'Авансовый платеж по договору. В том числе НДС 22%, 5409,09')).toBe(false)
+    expect(invoiceNoIn('05409', 'Оплата по счету 05409')).toBe(true)
+    // И номер не склеивается с соседней цифрой
+    expect(invoiceNoIn('05795', 'счёт 105795')).toBe(false)
+  })
+
+  it('сводный счёт с длинным тире находится и с лишними нулями в обеих половинах', () => {
+    expect(invoiceNoIn('05867–05965', 'Частичная оплата по счету № 05867-05965 от 25.11.2026 г.')).toBe(true)
+    expect(invoiceNoIn('05867–05965', 'оплата по счету № 005867-005965')).toBe(true)
   })
 
   it('одна сумма без ИНН и номера — не признак', () => {
