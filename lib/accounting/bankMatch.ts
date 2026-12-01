@@ -56,9 +56,18 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // Тире любое: в приложении сводный счёт «05167–05400», клиент пишет «05167-05400».
 const dashes = (s: string) => s.replace(/[‐‑‒–—−]/g, '-')
 
+// Лишние нули перед номером не меняют номер: счёт 05795 клиент пишет «по счету № 005795»,
+// и до правки такой платёж не находился вовсе — цифра перед номером рвала границу.
+// Нулей разрешаем БОЛЬШЕ, чем в номере, но не меньше: ядро «5409» без нулей совпадало бы
+// с суммой НДС в том же назначении («НДС 22%, 5409,09») и подбирало чужой счёт.
+const zeroTolerant = (no: string) => escRe(no).replace(/\d+/g, d => {
+  const z = (d.match(/^0+(?=\d)/) ?? [''])[0].length
+  return z ? `0{${z},}${d.slice(z)}` : d
+})
+
 export function invoiceNoIn(no: string, purpose: string | null): boolean {
   if (!no || no === '—' || !purpose) return false
-  return new RegExp(`(^|\\D)${escRe(dashes(no))}(\\D|$)`).test(dashes(purpose))
+  return new RegExp(`(^|\\D)${zeroTolerant(dashes(no))}(\\D|$)`).test(dashes(purpose))
 }
 
 export const orderNo = (id: number) => String(id).padStart(5, '0')
