@@ -62,6 +62,7 @@ import {
 } from '@/lib/b2bCalculator'
 import { buildPriceSnapshot } from '@/lib/b2b/priceSnapshot'
 import { MANUAL_PRICE_REASONS, manualReasonBlocker, manualReasonLabel, needsManualReason, reasonTally } from '@/lib/b2b/manualReason'
+import { findCorpusDefault, temperingHint, type CorpusDefault } from '@/lib/b2b/corpusDefaults'
 import { applyAutoWasteToItems } from '@/lib/autoWasteApply'
 import { rankMap, sortByDirectory } from '@/lib/glass/materialOrder'
 import { defaultAt, defaultPick } from '@/lib/glass/clientMaterials'
@@ -290,6 +291,11 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   const [fQty, setFQty]               = useState('1')
   const [fWaste, setFWaste]           = useState(15)
   const [fTempering, setFTempering]   = useState(true)
+  // Д5 (docs/intake/INTAKE_ROUTE.md): состав по умолчанию из корпуса просчётов.
+  // Замер 02.12.2026: единственное правило, которое проходит порог, — закалка
+  // (91–100 % у стекла, 0 % у зеркала). Правило в коде ему не противоречит, но
+  // теперь оно измерено, видно менеджеру со знаменателем и подхватит смену корпуса.
+  const [corpusDefaults, setCorpusDefaults] = useState<CorpusDefault[] | null>(null)
   const [fFacet, setFFacet]           = useState(false)
   const [fFacetMm, setFFacetMm]       = useState<number>(10)
   const [fHoles, setFHoles]           = useState(false)
@@ -610,6 +616,17 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading])
 
+  // Д5: корпус читаем один раз за сессию. Не ответил — экран просто ничего не
+  // подсказывает: подстановка без знаменателя была бы догадкой, выданной за правило.
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/b2b/corpus-defaults')
+      .then(r => r.ok ? r.json() as Promise<{ defaults?: CorpusDefault[] }> : null)
+      .then(j => { if (alive && j?.defaults) setCorpusDefaults(j.defaults) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+
   // Defence in depth: if mglass_only and someone (URL param, loaded order,
   // restored draft) sets clientId to a non-M-GLASS client, snap it back.
   useEffect(() => {
@@ -691,6 +708,7 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     const mat = defaultAt(sortByPriority(categoryMaterials), fSuperCat, t)
     if (mat) { setFMatId(mat.id); setFWaste(mat.waste_percent) }
     else { setFMatId(null) }
+    applyCorpusTempering(mat?.id ?? null, t)
   }
 
   // Превращает calculated/film-услуги в fixed/per_m2 перед передачей в calcItem
@@ -745,6 +763,15 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     const mat = materials.find(m => m.id === id)
     setFMatId(id)
     if (mat) setFWaste(mat.passthrough ? 10 : mat.waste_percent)
+    applyCorpusTempering(id, mat?.thickness ?? fThickness)
+  }
+
+  // Д5: закалка по корпусу. Корпус молчит (мало похожих позиций или доля в середине) —
+  // остаётся правило категории: стекло закаливается, зеркало нет.
+  function applyCorpusTempering(matId: number | null, thickness: number | null) {
+    const d = findCorpusDefault(corpusDefaults, matId, thickness)
+    if (d && d.tempering.verdict !== 'unknown') setFTempering(d.tempering.verdict === 'on')
+    else setFTempering(fSuperCat === 'стекло')
   }
 
   function toggleService(id: number) {
@@ -2655,6 +2682,13 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                 <TreatToggle on={fSandblast} onChange={setFSandblast} label="Песочка" tone="violet" />
                 <TreatToggle on={fTriplex} onChange={setFTriplex} label="Триплекс" tone="indigo" />
               </div>
+
+              {/* Д5: правило закалки — со знаменателем из корпуса. Подпись есть только
+                  когда правило измерено: «по умолчанию» без числа — это догадка. */}
+              {(() => {
+                const hint = temperingHint(findCorpusDefault(corpusDefaults, fMatId, fThickness))
+                return hint ? <p className="text-[11px] text-[#9a9a95] -mt-1">По корпусу просчётов: {hint}. Снимите, если не нужно.</p> : null
+              })()}
 
               {/* Отверстия и вырезы — одна работа одного человека (сверловщик), и
                   включают они один и тот же этап маршрута. Порознь они читались как

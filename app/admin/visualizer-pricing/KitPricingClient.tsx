@@ -18,6 +18,7 @@ import { buildDataHealth } from '@/lib/configurator/dataHealth'
 import { SHAPE_LIST } from '@/lib/configurator/hardwareShapes'
 import { allParts } from '@/lib/configurator/parts/registry'
 import { CatalogPicker } from './CatalogPicker'
+import { libraryGaps, librarySummary } from '@/lib/configurator/libraryCompleteness'
 
 // Формы 3D — единый источник в hardwareShapes.ts (их определяет вкладка 3D). Не копируем
 // список сюда: добавили форму там — она появляется у Веры сама, без правок этого файла.
@@ -412,6 +413,29 @@ export function KitPricingClient({ initial, finance }: { initial: Record<Tier, T
           ↳ Заполнить из «{tier === 'budget' ? 'Премиум' : 'Бюджет'}» (позиции и комплекты)
         </button>
       </div>
+
+      {/* Д6 (docs/intake/INTAKE_ROUTE.md): позиция без цены по продаваемому цвету даёт
+          меньшую себестоимость, а не ошибку — один раз это уже стоило снятия
+          /calculator/shower. Пробел называется здесь, где позиции и заводят. */}
+      {(() => {
+        const gaps = libraryGaps(cur.library.items)
+        return (
+          <div className={`mb-5 rounded-lg border px-3 py-2 text-[12px] ${gaps.length > 0 ? 'bg-red-50 border-red-200' : 'bg-[#f8f8f7] border-[#f0f0ec]'}`}>
+            <span className="font-semibold text-[#111110]">Библиотека {tier === 'budget' ? 'Бюджет' : 'Премиум'}:</span>{' '}
+            <span className={gaps.length > 0 ? 'text-red-700 font-semibold' : 'text-[#6b6b66]'}>
+              {librarySummary(cur.library.items, gaps)}
+            </span>
+            {gaps.length > 0 && (
+              <ul className="mt-1 space-y-0.5">
+                {gaps.slice(0, 8).map((g, i) => (
+                  <li key={`${g.id}-${i}`} className="text-[11px] text-red-700">• {g.name} — {g.what}</li>
+                ))}
+                {gaps.length > 8 && <li className="text-[11px] text-red-700">…и ещё {gaps.length - 8}</li>}
+              </ul>
+            )}
+          </div>
+        )
+      })()}
 
       {view === 'health' && health && (
         <div className="space-y-4 max-w-[980px]">
