@@ -35,6 +35,11 @@ export type MirrorInputs = {
   frameAssemblyMinuteRate?: number      // cost ₽/мин from production_settings
   frameAssemblySaleMinuteRate?: number  // sale ₽/мин = cost × (1+overhead%) × (1+margin%)
   buttonType: 'none' | 'sensor' | 'wave'
+  // Кнопка и пескоструй живут НЕ в materials: кнопка — в mirror_lighting_components
+  // (component_type = 'sensor'), ставка пескоструя — в услугах B2B. Раньше их искали
+  // в materials, не находили никогда и подставляли числа из кода.
+  buttonComponent?: MirrorLightingComponent | null
+  sandblastRate?: { name: string; costPerM2: number } | null
   hasSandblast: boolean
   hasSubstrate: boolean
   substratePrice: number
@@ -94,6 +99,9 @@ export type MirrorResult = {
   managerUpsellBonus: number
   managerBonus: number
   belowMinMargin: boolean
+  // Чего не хватило в справочниках. Непустой список = цена неполная, и экран обязан
+  // это показать: молча подставленное число неотличимо от заведённой себестоимости.
+  missing: string[]
   clientText: string
 }
 
@@ -135,6 +143,7 @@ export function calculateMirror(
   }
 
   const lines: CostLine[] = []
+  const missing: string[] = []
 
   // Mirror material
   const mirrorCalcPrice =
@@ -198,36 +207,38 @@ export function calculateMirror(
   }
 
   // Button
-  if (inputs.buttonType === 'wave') {
-    const sensor = findMat(materials, 'Датчик взмаха')
-    const price = sensor?.cost_price ?? 800
-    lines.push({ name: sensor ? dn(sensor) : 'Датчик взмаха', qty: 1, unit: 'шт', price, total: price })
-  } else if (inputs.buttonType === 'sensor') {
-    const btn = findMat(materials, 'Сенсорная кнопка')
-    const price = btn?.cost_price ?? 400
-    lines.push({ name: btn ? dn(btn) : 'Сенсорная кнопка', qty: 1, unit: 'шт', price, total: price })
+  if (inputs.buttonType !== 'none') {
+    const what = inputs.buttonType === 'wave' ? 'Датчик взмаха' : 'Сенсорная кнопка'
+    const btn = inputs.buttonComponent
+    if (btn && btn.cost_price > 0) {
+      lines.push({ name: dn(btn), qty: 1, unit: 'шт', price: btn.cost_price, total: btn.cost_price })
+    } else {
+      missing.push(`${what}: нет цены в справочнике комплектующих подсветки`)
+    }
   }
 
   // Mirror kit accessories
   const kit = findMat(materials, 'Комплектующие зеркала')
   if (kit) lines.push({ name: dn(kit), qty: 1, unit: 'шт', price: kit.cost_price, total: kit.cost_price })
+  else missing.push('Комплектующие зеркала: нет строки в справочнике материалов')
 
   // Assembly
   const assembly = inputs.hasSandblast
     ? (findMat(materials, 'Сборка зеркала с пескоструем') ?? findMat(materials, 'Сборка зеркала'))
     : findMat(materials, 'Сборка зеркала')
   if (assembly) lines.push({ name: dn(assembly), qty: 1, unit: 'шт', price: assembly.cost_price, total: assembly.cost_price })
+  else missing.push('Сборка зеркала: нет строки в справочнике материалов')
 
-  // Sandblasting
+  // Sandblasting — ставка из справочника услуг B2B (там пескоструй и заведён:
+  // «по трафарету» и «полное матирование» стоят по-разному). Нет ставки — строки нет
+  // и цена помечена неполной; подставлять число из кода здесь больше нельзя.
   if (inputs.hasSandblast) {
-    const sb = findMat(materials, 'Пескоструй')
-    // Запасные 1 200 ₽/м² — не цена из справочника, а число в коде. Цифру не
-    // трогаем (менять цену молча нельзя), но в названии строки говорим, откуда
-    // она: иначе в разбивке она неотличима от заведённой себестоимости.
-    // B2B-расчёт (calculateMirrorUnified) такой строки вообще не ставит.
-    const sbPrice = sb ? sb.cost_price : 1200
-    const sbName  = sb ? dn(sb) : 'Пескоструйный рисунок (цена по умолчанию — нет в справочнике)'
-    lines.push({ name: sbName, qty: Number(area.toFixed(3)), unit: 'м²', price: sbPrice, total: Math.round(area * sbPrice) })
+    const rate = inputs.sandblastRate
+    if (rate && rate.costPerM2 > 0) {
+      lines.push({ name: rate.name, qty: Number(area.toFixed(3)), unit: 'м²', price: rate.costPerM2, total: Math.round(area * rate.costPerM2) })
+    } else {
+      missing.push('Пескоструй: нет ставки ₽/м² в справочнике услуг')
+    }
   }
 
   // Substrate
@@ -431,6 +442,7 @@ export function calculateMirror(
     managerUpsellBonus,
     managerBonus,
     belowMinMargin,
+    missing,
     clientText: textParts.join('\n'),
   }
 }

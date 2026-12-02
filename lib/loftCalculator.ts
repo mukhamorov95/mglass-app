@@ -211,11 +211,11 @@ export function calculateLoft(
     const paintMin = services.find(s => s.name.toLowerCase().includes('покраска') && s.name.toLowerCase().includes('мин'))
     const paintSqm = services.find(s => s.name.toLowerCase().includes('покраска лофт') && !s.name.toLowerCase().includes('мин'))
     if (paintSqm) {
-      const paintCost = Math.max(
-        paintMin?.cost_price ?? 10000,
-        area * paintSqm.cost_price
-      )
-      const isMin = paintCost === (paintMin?.cost_price ?? 10000)
+      // Минимум за заказ — только из справочника услуг. Запасных 10 000 ₽ в коде
+      // больше нет: без строки минимум просто не применяется, и это видно в составе.
+      const minCost = Number(paintMin?.cost_price) > 0 ? Number(paintMin!.cost_price) : 0
+      const paintCost = Math.max(minCost, area * paintSqm.cost_price)
+      const isMin = minCost > 0 && paintCost === minCost
       lines.push({
         name: 'Покраска',
         qty: isMin ? 1 : Number(area.toFixed(3)),

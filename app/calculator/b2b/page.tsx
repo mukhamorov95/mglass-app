@@ -917,6 +917,10 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     const heater = fmHeaterId ? heaterOptions(factoryData).find(h => h.id === fmHeaterId) ?? null : null
     const heaterN = heater ? Math.max(1, Math.round(Number(fmHeaterQty) || 1)) : 0
     const problems = [
+      // Д2 (docs/intake/INTAKE_ROUTE.md): пробелы справочника, которые нашёл сам
+      // просчёт, — такой же блокиратор, как незаполненный вырез. Иначе позиция
+      // уходит в КП с себестоимостью без кнопки, пескоструя или ставки рамы.
+      ...(factoryQuote?.missing ?? []),
       ...cutoutProblems(cut, cutoutPrices),
       ...holeProblems(fmHoleGroups.length > 0, holes, fmMm, holePrices),
     ]
@@ -2478,6 +2482,14 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                           </div>
                         ))}
                         <p className="text-[10px] text-[#9a9a95]">Идут сверху цены изделия — и для M-Glass, и для сторонних.</p>
+                      </div>
+                    )}
+                    {fKind === 'fmirror' && !!fmExtras?.problems.length && (
+                      <div className="border-t border-amber-200 pt-1 space-y-0.5">
+                        <p className="text-[11px] font-semibold text-amber-700">Нет цены в справочнике — просчёт неполный:</p>
+                        {fmExtras.problems.map((m, i) => (
+                          <p key={i} className="text-[11px] text-amber-700 leading-snug">• {m}</p>
+                        ))}
                       </div>
                     )}
                     {fKind === 'fmirror' && fmExtrasError && <p className="text-[12px] text-red-600 leading-snug">{fmExtrasError}</p>}

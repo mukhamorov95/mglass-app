@@ -84,19 +84,26 @@ function db() {
 
 async function loadAll() {
   const supabase = db()
-  const [{ data: mats }, { data: svcs }, { data: fins }, { data: gm }, { data: lc }] = await Promise.all([
+  const [{ data: mats }, { data: svcs }, { data: fins }, { data: gm }, { data: lc }, { data: sand }] = await Promise.all([
     supabase.from('materials').select('*').eq('active', true),
     supabase.from('services').select('*').eq('active', true),
     supabase.from('financial_settings').select('*'),
     supabase.from('glass_price_matrix').select('*').order('name'),
     supabase.from('mirror_lighting_components').select('*').eq('active', true).order('sort_order').order('id'),
+    // Ставка пескоструя живёт в справочнике услуг B2B, а не в materials: там такой
+    // строки нет вовсе, и раньше цена подставлялась из кода.
+    supabase.from('b2b_services').select('id, name, cost_price, type, active').ilike('name', '%пескостру%').eq('active', true),
   ])
+  const sandRows = (sand ?? []) as { name: string; cost_price: number | null; type: string }[]
+  const sandRow = sandRows.find(r => r.type === 'per_m2' && Number(r.cost_price) > 0 && /трафарет|рисун|частичн/i.test(r.name))
+    ?? sandRows.find(r => r.type === 'per_m2' && Number(r.cost_price) > 0)
   return {
     materials:          (mats ?? []) as Material[],
     services:           (svcs ?? []) as Service[],
     settings:           (fins ?? []) as FinancialSettings[],
     glassMatrix:        (gm ?? []) as GlassMatrixRow[],
     lightingComponents: (lc ?? []) as LightingRow[],
+    sandblastRate:      sandRow ? { name: sandRow.name, costPerM2: Number(sandRow.cost_price) } : null,
   }
 }
 
@@ -166,7 +173,7 @@ export async function quickCalc(
     options = { ...options, width2: Math.round(options.width2 * 10) }
   }
 
-  const { materials, services, settings, glassMatrix, lightingComponents } = await loadAll()
+  const { materials, services, settings, glassMatrix, lightingComponents, sandblastRate } = await loadAll()
 
   if (type === 'mirror') {
     // Строка financial_settings для зеркал — одна на все экраны (lib/mirror/mirrorFinance):
@@ -227,6 +234,14 @@ export async function quickCalc(
     let selLedStrip:    MirrorLightingComponent | null = null
     let selPowerSupply: MirrorLightingComponent | null = null
     let selDiffuser:    MirrorLightingComponent | null = null
+    // Кнопка — из того же справочника комплектующих (component_type = 'sensor');
+    // датчик взмаха ищем по названию, своего типа у него нет.
+    const btnType = options.buttonType ?? 'none'
+    const lcButton = btnType === 'none' ? null
+      : btnType === 'wave'
+        ? (lightingComponents.find(c => /взмах|бесконтакт/i.test(c.name) && c.cost_price > 0) ?? null)
+        : (lightingComponents.find(c => c.component_type === 'sensor' && c.cost_price > 0) ?? null)
+    const selButton = lcButton ? toLightingComponent(lcButton) : null
 
     if (options.hasLighting) {
       const lcFrame = lightingComponents.find(c => c.component_type === 'frame')
@@ -287,6 +302,8 @@ export async function quickCalc(
       powerSupply: options.hasLighting ? selPowerSupply : null,
       diffuser:    options.hasLighting ? selDiffuser    : null,
       buttonType: options.buttonType ?? 'none',
+      buttonComponent: selButton,
+      sandblastRate,
       hasSandblast: Boolean(options.hasSandblast),
       hasSubstrate: isRound || Boolean(options.hasSubstrate),
       substratePrice: options.substratePrice ?? 2000,
@@ -305,6 +322,9 @@ export async function quickCalc(
     }
     const result = calculateMirror(inputs, materials, services)
     if (!result) return null
+    // Д2 (docs/intake/INTAKE_ROUTE.md): пробел справочника — предупреждение рядом
+    // с ценой, а не тихо пропущенная строка себестоимости.
+    for (const m of result.missing) mirrorWarnings.push(m)
     return {
       price:        result.grandTotal,
       finalPrice:   result.finalPrice,

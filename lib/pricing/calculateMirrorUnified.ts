@@ -60,6 +60,10 @@ export type CalculateMirrorUnifiedInputs = {
   frameAssemblyMinuteRate?: number
 
   buttonType:   'none' | 'sensor' | 'wave'
+  // Кнопка живёт не в materials, а в справочнике комплектующих подсветки
+  // (mirror_lighting_components, component_type = 'sensor'). Раньше её искали
+  // среди materials, где такой строки нет вовсе, — и кнопка считалась в ноль.
+  buttonComponent?: MirrorLightingComponent | null
   hasSandblast: boolean
   // Ставка пескоструя ₽/м² (себестоимость) с названием работы. Приходит из
   // справочника услуг B2B, где пескоструй и заведён: «по трафарету» и «полное
@@ -123,6 +127,11 @@ export type CalculateMirrorUnifiedResult = {
   margin:          number   // effectiveMarginPercent from financial model
   belowMinMargin:  boolean
 
+  /** Д1/Д2 (docs/intake/INTAKE_ROUTE.md): что выбрано в расчёте, но не имеет цены
+   *  в справочнике. Строки в себестоимости такая позиция не даёт, поэтому молчать
+   *  о ней нельзя — иначе занижение выглядит как законная цена. */
+  missing: string[]
+
   managerBaseCommission: number
   managerUpsellBonus:    number
   managerBonus:          number
@@ -180,6 +189,7 @@ export function calculateMirrorUnified(
   const billingArea   = area * (1 + totalWastePct / 100)
 
   const lines: CostLine[] = []
+  const missing: string[] = []
 
   // 1. Mirror substrate
   lines.push({
@@ -233,6 +243,8 @@ export function calculateMirrorUnified(
         total: Math.round(lightM * inputs.diffuser.cost_price),
       })
     }
+    if (!inputs.ledStrip)    missing.push('Светодиодная лента: не выбрана или нет цены')
+    if (!inputs.powerSupply) missing.push('Блок питания: не подобран под нужную мощность')
     // Lighting consumables — provod, термоусадка, разъёмы, изоляция и т.д.
     // Засеяны в commit 38f727a (V2-only, is_v2_only=true; live их не видит).
     const lightingConsumables = findMat(materials, 'Расходники подсветки')
@@ -247,17 +259,15 @@ export function calculateMirrorUnified(
     }
   }
 
-  // 3. Button — no hardcoded fallback. Missing material = no row,
-  //    surfacing the gap in the directory instead of papering over it.
-  if (inputs.buttonType === 'wave') {
-    const sensor = findMat(materials, 'Датчик взмаха')
-    if (sensor) {
-      lines.push({ name: dn(sensor), qty: 1, unit: 'шт', price: sensor.cost_price, total: sensor.cost_price })
-    }
-  } else if (inputs.buttonType === 'sensor') {
-    const btn = findMat(materials, 'Сенсорная кнопка')
-    if (btn) {
+  // 3. Кнопка. Цена — из справочника комплектующих подсветки; её передаёт вызывающий.
+  //    Нет строки — нет и цены: говорим об этом, а не считаем кнопку в ноль.
+  if (inputs.buttonType !== 'none') {
+    const what = inputs.buttonType === 'wave' ? 'Датчик взмаха' : 'Сенсорная кнопка'
+    const btn = inputs.buttonComponent
+    if (btn && btn.cost_price > 0) {
       lines.push({ name: dn(btn), qty: 1, unit: 'шт', price: btn.cost_price, total: btn.cost_price })
+    } else {
+      missing.push(`${what}: нет цены в справочнике комплектующих подсветки`)
     }
   }
 
@@ -265,6 +275,8 @@ export function calculateMirrorUnified(
   const kit = findMat(materials, 'Комплектующие зеркала')
   if (kit) {
     lines.push({ name: dn(kit), qty: 1, unit: 'шт', price: kit.cost_price, total: kit.cost_price })
+  } else {
+    missing.push('Комплектующие зеркала: нет активной строки в справочнике материалов')
   }
 
   // 5. Assembly — branch order: lighting first, then sandblast, then plain.
@@ -281,6 +293,7 @@ export function calculateMirrorUnified(
   } else {
     assembly = findMat(materials, 'Сборка зеркала')
   }
+  if (!assembly) missing.push('Сборка зеркала: нет активной строки в справочнике материалов')
   if (assembly) {
     lines.push({ name: dn(assembly), qty: 1, unit: 'шт', price: assembly.cost_price, total: assembly.cost_price })
   }
@@ -301,6 +314,8 @@ export function calculateMirrorUnified(
         price: rate.price,
         total: Math.round(area * rate.price),
       })
+    } else {
+      missing.push('Пескоструй: нет ставки ₽/м² в справочнике услуг')
     }
   }
 
@@ -552,6 +567,7 @@ export function calculateMirrorUnified(
 
     margin:         fm.effectiveMarginPercent,
     belowMinMargin,
+    missing,
 
     managerBaseCommission,
     managerUpsellBonus,
