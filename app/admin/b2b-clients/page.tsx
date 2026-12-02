@@ -8,6 +8,8 @@ import { createClient } from '@/lib/supabase-browser'
 // (email → ссылка set-password, пароль задаёт клиент). Статистика: только РЕАЛЬНЫЕ
 // заказы (launched_at IS NOT NULL) — просчёты не считаются.
 
+import { DISCOUNT_CHANGE_REASONS, discountChangeBlocker, discountChanged, type DiscountChangeReason } from '@/lib/b2b/discountChange'
+
 type Row = {
   id: number; name: string; contact: string | null; phone: string | null
   discount: number; active: boolean; notes: string | null
@@ -19,7 +21,7 @@ type SortKey = 'sum' | 'count' | 'name' | 'last' | 'discount'
 type MonthStats = { [clientId: number]: { [month: number]: number } }
 
 const MONTHS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
-const EMPTY = { name: '', contact: null as string | null, phone: null as string | null, discount_percent: 0, active: true, notes: null as string | null }
+const EMPTY = { name: '', contact: null as string | null, phone: null as string | null, discount_percent: 0, active: true, notes: null as string | null, discount_reason: null as DiscountChangeReason | null }
 
 const fmtMoney = (n: number) => n > 0 ? Math.round(n).toLocaleString('ru-RU') + ' ₽' : '—'
 const fmtDate = (s: string | null) => s ? new Date(s).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: '2-digit' }) : '—'
@@ -37,6 +39,8 @@ export default function B2BClientsPage() {
 
   // ── Форма добавления/редактирования ──
   const [form, setForm] = useState(EMPTY)
+  // Прежняя скидка карточки: причину спрашиваем только когда цифра реально поменялась.
+  const [discountBefore, setDiscountBefore] = useState(0)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -132,14 +136,29 @@ export default function B2BClientsPage() {
 
   async function handleSave() {
     if (!form.name.trim()) return
+    // Д4 (docs/intake/INTAKE_ROUTE.md): скидка карточки действует сразу на все будущие
+    // просчёты клиента, поэтому меняется с причиной. Право и лимит проверяет триггер
+    // guard_b2b_client_money в базе — здесь только говорим это словами заранее.
+    const blocker = discountChangeBlocker({
+      before: discountBefore, after: form.discount_percent, reason: form.discount_reason, isOwner: true,
+    })
+    if (blocker) { setError(blocker); return }
     setSaving(true); setError(null)
     const supabase = createClient()
-    const payload = { ...form, discount_percent: Number(form.discount_percent) }
+    const changed = discountChanged(discountBefore, form.discount_percent)
+    const payload = {
+      ...form,
+      discount_percent: Number(form.discount_percent),
+      // Причина уходит тем же UPDATE, что и значение: триггер журнала пишет автора,
+      // «было → стало» и причину одной записью, которую нельзя разорвать.
+      discount_reason: changed ? form.discount_reason : undefined,
+    }
+    if (payload.discount_reason === undefined) delete (payload as { discount_reason?: unknown }).discount_reason
     const { error } = editingId !== null
       ? await supabase.from('b2b_clients').update(payload).eq('id', editingId)
       : await supabase.from('b2b_clients').insert(payload)
     if (error) { setError(error.message); setSaving(false); return }
-    setEditingId(null); setForm(EMPTY); setSaving(false); loadOverview()
+    setEditingId(null); setForm(EMPTY); setDiscountBefore(0); setSaving(false); loadOverview()
   }
 
   async function toggleActive(id: number, active: boolean) {
@@ -149,7 +168,8 @@ export default function B2BClientsPage() {
 
   function startEdit(r: Row) {
     setEditingId(r.id)
-    setForm({ name: r.name, contact: r.contact, phone: r.phone, discount_percent: r.discount, active: r.active, notes: r.notes })
+    setDiscountBefore(r.discount)
+    setForm({ name: r.name, contact: r.contact, phone: r.phone, discount_percent: r.discount, active: r.active, notes: r.notes, discount_reason: null })
     setError(null); setTab('clients')
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
@@ -278,6 +298,31 @@ export default function B2BClientsPage() {
                 <label className="block text-[11px] font-semibold text-[#8a8a85] uppercase tracking-widest mb-1.5">Скидка (%)</label>
                 <input type="number" min="0" max="100" step="0.5" className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[14px] font-mono text-[#111110] outline-none focus:border-[#111110]" value={form.discount_percent} onChange={e => setForm({ ...form, discount_percent: Number(e.target.value) })} />
               </div>
+              {/* Д4: цифра поменялась — нужна причина. Появляется только тогда, когда
+                  она действительно нужна, и уходит в журнал одной записью со значением. */}
+              {discountChanged(discountBefore, form.discount_percent) && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#8a8a85] uppercase tracking-widest mb-1.5">
+                    Почему меняем скидку {discountBefore}% → {form.discount_percent}%
+                  </label>
+                  <div className="flex flex-wrap gap-1">
+                    {DISCOUNT_CHANGE_REASONS.map(r => (
+                      <button key={r.value} type="button" title={r.hint}
+                        onClick={() => setForm({ ...form, discount_reason: r.value })}
+                        className={`h-8 px-3 rounded-lg text-[12px] font-medium border transition-all ${
+                          form.discount_reason === r.value
+                            ? 'bg-[#111110] text-white border-[#111110]'
+                            : 'bg-white border-[#e4e4e0] text-[#6b6b66] hover:border-[#b8b8b4]'
+                        }`}>
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-[#9a9a95] mt-1">
+                    Скидка карточки действует на все будущие просчёты клиента — причина попадёт в журнал действий вместе с автором.
+                  </p>
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] font-semibold text-[#8a8a85] uppercase tracking-widest mb-1.5">Примечание</label>
                 <input className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[14px] text-[#111110] outline-none focus:border-[#111110]" value={form.notes ?? ''} onChange={e => setForm({ ...form, notes: e.target.value || null })} placeholder="Необязательно" />
@@ -286,7 +331,7 @@ export default function B2BClientsPage() {
             {error && <p className="mt-3 text-[13px] text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
             <div className="flex gap-2 mt-4">
               <button onClick={handleSave} disabled={saving || !form.name.trim()} className="bg-[#111110] text-white text-[13px] font-medium px-4 py-2 rounded-lg hover:bg-[#2a2a28] disabled:opacity-40">{saving ? 'Сохранение...' : editingId !== null ? 'Сохранить' : 'Добавить'}</button>
-              {editingId !== null && <button onClick={() => { setEditingId(null); setForm(EMPTY); setError(null) }} className="bg-[#f0f0ec] text-[#111110] text-[13px] font-medium px-4 py-2 rounded-lg hover:bg-[#e8e8e4]">Отмена</button>}
+              {editingId !== null && <button onClick={() => { setEditingId(null); setForm(EMPTY); setDiscountBefore(0); setError(null) }} className="bg-[#f0f0ec] text-[#111110] text-[13px] font-medium px-4 py-2 rounded-lg hover:bg-[#e8e8e4]">Отмена</button>}
             </div>
           </div>
 

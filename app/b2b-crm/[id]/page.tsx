@@ -12,6 +12,7 @@ import {
   B2B_SEGMENTS, B2B_STATUSES, B2B_SCORES, B2B_INTERACTION_TYPES, B2B_SOURCES, sourceLabel,
 } from '@/lib/types'
 import type { ClientAnalysis } from '@/app/api/ai/analyze-client/route'
+import { DISCOUNT_CHANGE_REASONS, discountChangeBlocker, discountChanged, type DiscountChangeReason } from '@/lib/b2b/discountChange'
 
 type OutreachTemplate = {
   id: number
@@ -90,6 +91,10 @@ export default function B2BClientCardPage() {
   const [toast, setToast]             = useState<string | null>(null)
   const [clientVersion, setClientVersion] = useState<string | null>(null)
   const savingRef = useRef(false)
+
+  // Д4 (docs/intake/INTAKE_ROUTE.md): скидка карточки действует на все будущие
+  // просчёты клиента, поэтому меняется с причиной из закрытого списка.
+  const [discountReason, setDiscountReason] = useState<DiscountChangeReason | null>(null)
 
   function showToast(msg: string) { setToast(msg); setTimeout(() => setToast(null), 4000) }
 
@@ -199,6 +204,14 @@ export default function B2BClientCardPage() {
 
   async function saveClient() {
     if (!client) return
+    // Право и лимит проверяет триггер guard_b2b_client_money в базе; здесь говорим
+    // словами заранее и требуем причину — без неё след в журнале был бы немым.
+    const discBlocker = discountChangeBlocker({
+      before: client.discount_percent, after: editCRM.discount_percent, reason: discountReason,
+      // Лимит менеджера экран не знает — его проверяет триггер в базе, и его
+      // сообщение уходит пользователю в обработчике ошибки ниже.
+    })
+    if (discBlocker) { showToast(discBlocker); return }
     setSavingClient(true)
     savingRef.current = true
     const { sb } = createScopedClient(orgId)
@@ -208,6 +221,11 @@ export default function B2BClientCardPage() {
       contact:          editCRM.contact || null,
       phone:            editCRM.phone || null,
       discount_percent: Number(editCRM.discount_percent ?? 0),
+      // Причина уходит тем же UPDATE, что и значение: журнал пишет автора,
+      // «было → стало» и причину одной записью.
+      ...(discountChanged(client.discount_percent, editCRM.discount_percent)
+        ? { discount_reason: discountReason }
+        : {}),
       crm_segment:      editCRM.segment ?? null,
       crm_status:       editCRM.status ?? null,
       crm_score:        editCRM.score ?? null,
@@ -340,7 +358,7 @@ export default function B2BClientCardPage() {
                   )}
                 </div>
                 <button
-                  onClick={() => { setEditing(!editing); setEditCRM({ ...crm, name: client.name, contact: client.contact ?? '', phone: client.phone ?? '', discount_percent: client.discount_percent }) }}
+                  onClick={() => { setEditing(!editing); setDiscountReason(null); setEditCRM({ ...crm, name: client.name, contact: client.contact ?? '', phone: client.phone ?? '', discount_percent: client.discount_percent }) }}
                   className="text-[11px] font-medium text-[#6b6b66] border border-[#e4e4e0] px-2.5 py-1 rounded-lg hover:bg-[#f8f8f7] transition-colors shrink-0">
                   {editing ? 'Отмена' : 'Изменить'}
                 </button>
@@ -414,6 +432,27 @@ export default function B2BClientCardPage() {
                       />
                     </div>
                   ))}
+                  {discountChanged(client.discount_percent, editCRM.discount_percent) && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2">
+                      <label className="block text-[10px] font-semibold text-[#8a6a2a] uppercase tracking-widest mb-1">
+                        Почему меняем скидку {client.discount_percent}% → {Number(editCRM.discount_percent ?? 0)}%
+                      </label>
+                      <div className="flex flex-wrap gap-1">
+                        {DISCOUNT_CHANGE_REASONS.map(r => (
+                          <button key={r.value} type="button" title={r.hint}
+                            onClick={() => setDiscountReason(r.value)}
+                            className={`h-7 px-2.5 rounded-lg text-[11px] font-medium border transition-all ${
+                              discountReason === r.value
+                                ? 'bg-[#111110] text-white border-[#111110]'
+                                : 'bg-white border-[#e4e4e0] text-[#6b6b66] hover:border-[#b8b8b4]'
+                            }`}>
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-[#8a6a2a] mt-1">Попадёт в журнал действий вместе с автором.</p>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest mb-1">Сегмент</label>
                     <select className="w-full bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] text-[#111110] outline-none focus:border-[#111110]"

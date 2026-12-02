@@ -4,6 +4,7 @@
 // Чистые функции — тест __tests__/activityLogView.test.ts.
 
 import { COST_RU, type CostKey } from '@/lib/sales/marginFields.mjs'
+import { discountReasonLabel } from './b2b/discountChange'
 
 export type LogEntry = {
   id: number
@@ -30,6 +31,7 @@ export const TABLES: Record<string, string> = {
   b2b_rates: 'Ставки B2B',
   manager_schedules: 'Графики менеджеров',
   user: 'Пользователи и права',
+  b2b_clients: 'Клиенты B2B',
 }
 
 const COLUMNS: Record<string, string> = {
@@ -45,6 +47,9 @@ const COLUMNS: Record<string, string> = {
   margin: 'маржа', items: 'позиции', content: 'текст', spec: 'спецификация', work_from: 'начало дня', work_to: 'конец дня',
   work_days: 'рабочие дни', is_seller: 'продавец', starts_on: 'вышел с', base_salary_rub: 'оклад', commission_tiers: 'шкала комиссии',
   archived_at: 'в архиве', deal_id: 'сделка', label: 'название',
+  // Д4: скидка клиента и причина её смены — журнал по b2b_clients.
+  discount_percent: 'скидка клиента', discount_reason: 'причина скидки',
+  contact: 'контакт', phone: 'телефон', inn: 'ИНН', notes: 'заметки',
 }
 
 // Ключи jsonb-колонок (права пользователя): показываем только изменённые, по-русски.
@@ -67,6 +72,11 @@ const VERB: Record<string, { text: string; tone: 'add' | 'edit' | 'del' }> = {
 export function fmtValue(v: unknown, column?: string): string {
   if (v == null || v === '') return '—'
   if (column === 'status' && typeof v === 'string') return v === 'closed' ? 'закрыт' : v === 'open' ? 'в работе' : v
+  // Д4: причина смены скидки хранится кодом — в журнале человек должен прочесть слова.
+  if (column === 'discount_reason') {
+    const label = discountReasonLabel(v)
+    if (label) return label
+  }
   if (typeof v === 'boolean') return v ? 'да' : 'нет'
   if (typeof v === 'number') return v.toLocaleString('ru-RU')
   if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && v.length < 16) return Number(v).toLocaleString('ru-RU')
