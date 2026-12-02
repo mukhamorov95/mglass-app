@@ -56,7 +56,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100
 // Снять авто-корректировку — позиции возвращаются к прайсу. Ручные договорные
 // цены (manualAuto≠true) остаются нетронутыми.
 export function clearAutoOverride(items: B2BOrderItem[]): B2BOrderItem[] {
-  return items.map(it => it.manualAuto ? { ...it, manualTotal: null, manualAuto: false } : it)
+  return items.map(it => it.manualAuto ? { ...it, manualTotal: null, manualAuto: false, manualReason: null } : it)
 }
 
 // Принимает и «лёгкий» тип позиции из списков просчётов — нужен только флаг.
@@ -124,7 +124,9 @@ export function distributeTargetTotal(rawItems: B2BOrderItem[], target: number):
   }
 
   const out = [...items]
-  for (const p of parts) out[p.i] = { ...out[p.i], manualTotal: p.floor, manualAuto: true }
+  // Д3: цену поставила система, значит причины у неё нет. Старую причину от прежней
+  // ручной правки не тащим — иначе авто-цена едет с подписью «торг».
+  for (const p of parts) out[p.i] = { ...out[p.i], manualTotal: p.floor, manualAuto: true, manualReason: null }
 
   const appliedTotal = out.reduce((s, it) => s + effectiveItemTotal(it, 0), 0)
 

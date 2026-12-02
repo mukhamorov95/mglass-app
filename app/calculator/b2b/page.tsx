@@ -61,6 +61,7 @@ import {
   type B2BOrderItem, type B2BOrderTotals, type FacetPrice, type MinPriceReason,
 } from '@/lib/b2bCalculator'
 import { buildPriceSnapshot } from '@/lib/b2b/priceSnapshot'
+import { MANUAL_PRICE_REASONS, manualReasonBlocker, manualReasonLabel, needsManualReason, reasonTally } from '@/lib/b2b/manualReason'
 import { applyAutoWasteToItems } from '@/lib/autoWasteApply'
 import { rankMap, sortByDirectory } from '@/lib/glass/materialOrder'
 import { defaultAt, defaultPick } from '@/lib/glass/clientMaterials'
@@ -221,6 +222,9 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   const [items, setItems]           = useState<B2BOrderItem[]>([])
   // Инлайн-редактирование «Итого» позиции (договорная цена): localId редактируемой строки
   const [editTotalId, setEditTotalId] = useState<string | null>(null)
+  // Д3: выбор причины договорной цены — открывается сразу после ввода суммы,
+  // чтобы требование причины не превращалось в тупик у кнопки «Сохранить».
+  const [reasonOpenId, setReasonOpenId] = useState<string | null>(null)
   // Раскрытая себестоимость позиции: состав изделия или статьи стекла.
   const [costOpenId, setCostOpenId] = useState<string | null>(null)
   // Мультивыбор позиций + массовая смена материала/толщины/типа.
@@ -1222,7 +1226,7 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
       applyMinPrice: item.applyMinPrice !== false, comment: item.comment || undefined,
       dismissedSurcharges: new Set<number>(),
     }, { facetPrices, surchargeRules, rates, cutoutPrices, holePrices })
-    return { ...calc, localId: item.localId, manualTotal: item.manualTotal ?? null }
+    return { ...calc, localId: item.localId, manualTotal: item.manualTotal ?? null, manualReason: item.manualReason ?? null }
   }
 
   function applyBulkMaterial() {
@@ -1335,7 +1339,7 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     setItems(prev => prev.map(i => i.localId === editingLocalId
       // Договорную цену позиции сохраняем: менеджер согласовал её с клиентом,
       // а правка комментария или количества её молча откатывала к расчётной.
-      ? { ...calc, localId: editingLocalId, manualTotal: i.manualTotal ?? null }
+      ? { ...calc, localId: editingLocalId, manualTotal: i.manualTotal ?? null, manualReason: i.manualReason ?? null }
       : i))
     setEditingLocalId(null)
     setSavedOrderId(null)
@@ -1600,6 +1604,11 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
       setSaveError(MGLASS_SCOPE_ERROR)
       return
     }
+    // Д3 (docs/intake/INTAKE_ROUTE.md): договорная цена без причины не сохраняется.
+    // Без причины правку поверх прайса нельзя ни объяснить, ни использовать — торг
+    // не отличить от ошибки справочника.
+    const reasonBlocker = manualReasonBlocker(items)
+    if (reasonBlocker) { setSaveError(reasonBlocker); return }
     setSaving(true)
     setSaveError(null)
     setSavedAsPending(false)
@@ -2936,6 +2945,33 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                   )
                 })()}
 
+                {/* Д3: договорные цены — не немая дыра. Видно сразу, сколько позиций
+                    и на какую сумму ушло мимо прайса, и по какой причине. */}
+                {(() => {
+                  const tally = reasonTally(items)
+                  if (tally.length === 0) return null
+                  const total = tally.reduce((a, x) => a + x.sum, 0)
+                  const count = tally.reduce((a, x) => a + x.count, 0)
+                  const noReason = tally.find(x => x.reason === 'none')
+                  return (
+                    <div className={`rounded-lg px-3 py-2 text-[12px] border ${noReason ? 'bg-red-50 border-red-200' : 'bg-[#f8f8f7] border-[#f0f0ec]'}`}>
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-semibold text-[#111110]">Договорные цены</span>
+                        <span className="text-[#6b6b66]">{count} поз.</span>
+                        <span className="ml-auto font-mono font-semibold text-[#111110]">{fmt(total)}</span>
+                      </div>
+                      <p className="text-[11px] text-[#6b6b66] mt-0.5">
+                        {tally.map(x => `${x.reason === 'none' ? 'без причины' : manualReasonLabel(x.reason)} — ${x.count}`).join(' · ')}
+                      </p>
+                      {noReason && (
+                        <p className="text-[11px] font-semibold text-red-600 mt-0.5">
+                          Без причины просчёт не сохранится — нажмите «укажите причину» у суммы позиции.
+                        </p>
+                      )}
+                    </div>
+                  )
+                })()}
+
                 {discount > maxDiscount && !isAdmin && (
                   <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-[12px] text-amber-700 font-medium">
                     ⚠️ Скидка клиента {discount}% превышает ваш ориентир {maxDiscount}%. Просчёт сохранится и сразу готов к запуску.
@@ -3245,7 +3281,7 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                             <td className="px-3 py-2.5 text-right font-mono text-[#6b6b66]">{discount > 0 ? `${discount}%` : '—'}</td>
                             <td onClick={e => { e.stopPropagation(); setEditTotalId(item.localId) }}
                               title="Клик — вписать договорную цену позиции (пусто = вернуть расчёт)"
-                              className="px-3 py-2.5 text-right font-mono font-semibold text-[#111110] whitespace-nowrap cursor-text hover:bg-amber-50/60">
+                              className="relative px-3 py-2.5 text-right font-mono font-semibold text-[#111110] whitespace-nowrap cursor-text hover:bg-amber-50/60">
                               {editTotalId === item.localId ? (
                                 <input type="number" autoFocus
                                   defaultValue={item.manualTotal ?? itemAfterDiscount}
@@ -3254,10 +3290,15 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                                   onBlur={e => {
                                     const raw = e.target.value.trim()
                                     const v = raw === '' ? null : Math.round(Number(raw))
+                                    const set = v != null && isFinite(v) && v > 0 ? v : null
                                     setItems(prev => prev.map(x => x.localId === item.localId
-                                      ? { ...x, manualTotal: v != null && isFinite(v) && v > 0 ? v : null }
+                                      // Цену убрали — причина уезжает вместе с ней: иначе у
+                                      // прайсовой строки останется подпись о торге.
+                                      ? { ...x, manualTotal: set, manualAuto: false, manualReason: set == null ? null : (x.manualReason ?? null) }
                                       : x))
                                     setEditTotalId(null)
+                                    // Д3: сумма вписана — сразу спрашиваем причину, пока менеджер здесь.
+                                    setReasonOpenId(set != null && !item.manualReason ? (item.localId ?? null) : null)
                                     setSavedOrderId(null)   // цена изменилась — просчёт снова можно сохранить
                                   }}
                                   className="w-24 border border-amber-400 rounded-lg px-2 py-1 text-right font-mono text-[12px] outline-none bg-white" />
@@ -3267,6 +3308,41 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                                     {itemAfterDiscount.toLocaleString('ru-RU')} ₽
                                   </span>
                                   <span className="text-amber-700">{item.manualTotal.toLocaleString('ru-RU')} ₽ ✏️</span>
+                                  {/* Д3: причина договорной цены. Нет причины — просчёт не сохранится,
+                                      поэтому требование видно прямо у суммы, а не только у кнопки. */}
+                                  {!item.manualAuto && (
+                                    needsManualReason(item) ? (
+                                      <span onClick={e => { e.stopPropagation(); setReasonOpenId(item.localId ?? null) }}
+                                        className="block text-[10px] font-semibold text-red-600 leading-tight cursor-pointer hover:underline">
+                                        укажите причину
+                                      </span>
+                                    ) : (
+                                      <span onClick={e => { e.stopPropagation(); setReasonOpenId(item.localId ?? null) }}
+                                        className="block text-[10px] text-[#9a9a95] leading-tight cursor-pointer hover:text-[#111110]">
+                                        {manualReasonLabel(item.manualReason)}
+                                      </span>
+                                    )
+                                  )}
+                                  {reasonOpenId === item.localId && (
+                                    <div onClick={e => e.stopPropagation()}
+                                      className="absolute right-2 z-20 mt-1 w-60 bg-white border border-[#e4e4e0] rounded-xl shadow-lg p-2 text-left">
+                                      <p className="text-[10px] font-semibold text-[#9a9a95] uppercase tracking-wider px-1 pb-1">Причина договорной цены</p>
+                                      {MANUAL_PRICE_REASONS.map(r => (
+                                        <button key={r.value}
+                                          onClick={() => {
+                                            setItems(prev => prev.map(x => x.localId === item.localId ? { ...x, manualReason: r.value } : x))
+                                            setReasonOpenId(null)
+                                            setSavedOrderId(null)
+                                          }}
+                                          className={`w-full text-left px-2 py-1.5 rounded-lg transition-colors ${
+                                            item.manualReason === r.value ? 'bg-[#111110] text-white' : 'hover:bg-[#f5f5f3]'
+                                          }`}>
+                                          <span className="block text-[12px] font-medium">{r.label}</span>
+                                          <span className={`block text-[10px] ${item.manualReason === r.value ? 'opacity-60' : 'text-[#9a9a95]'}`}>{r.hint}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
                                 </>
                               ) : item.minPriceApplied && item.originalLinePrice !== undefined
                                 ? (
