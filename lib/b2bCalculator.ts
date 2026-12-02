@@ -1,6 +1,7 @@
 import type { B2BMaterial, B2BService } from './types'
 import { DEFAULT_B2B_RATES, type B2BRates, type MinPriceReason } from './b2b/rates'
 import { sheetAreaM2, wholeSheetsFor } from './b2b/wholeSheet'
+import type { ManualPriceReason } from './b2b/manualReason'
 
 export const VAT = 22  // ставка НДС, %
 
@@ -142,6 +143,10 @@ export type B2BOrderItem = {
   // (lib/b2b/priceOverride.ts). Такую цену система вправе пересчитать сама;
   // manualTotal без этого флага — договорная цена, выставленная руками.
   manualAuto?: boolean
+  // Д3 (docs/intake/INTAKE_ROUTE.md): причина договорной цены из закрытого списка
+  // (lib/b2b/manualReason.ts). Без неё правка поверх прайса — немая дыра: торг не
+  // отличить от ошибки справочника, и справочник не починить. У manualAuto не нужна.
+  manualReason?: ManualPriceReason | null
   // А12: цена позиции пришла из индивидуального прайса клиента. Скидка клиента к
   // ней не применяется — это уже конечная договорённость, иначе скидка задвоится.
   clientPriced?: boolean
