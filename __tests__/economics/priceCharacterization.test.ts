@@ -102,7 +102,12 @@ describe('изделия производства: цена цеха и сост
     matrix: [{ name: 'Серебро', price_type: 'cost', category: 'mirror', waste_pct: 10, t4: 1000, t5: null, t6: null, t8: null, t10: null }],
     mirrorCfg: cfg, loftCfg: cfg, mirrorNames: ['Серебро'],
     loftGlasses: [{ id: 5, name: 'Стекло тест 8 мм', cost_price: 1800 }],
-    loftRates: new Proxy({}, { get: () => 100 }), frameRates: {}, decorFrames: [], frameSupplierRows: [], minuteRates: null,
+    // Ставки металлической рамы — как в mirror_frame_rates на проде (сверено 02.12.2026).
+    // Пустой справочник здесь раньше подменялся запасными числами из кода; теперь
+    // расчёт ставит 0 и называет пробел, поэтому фикстура несёт настоящие ставки.
+    loftRates: new Proxy({}, { get: () => 100 }),
+    frameRates: { metal: 2000, cutting: 2000, welding: 2500, painting: 4000, assembly: 1500 },
+    decorFrames: [], frameSupplierRows: [], minuteRates: null,
   } as unknown as FactoryData
 
   it('зеркало с подсветкой и в металлической раме', () => {

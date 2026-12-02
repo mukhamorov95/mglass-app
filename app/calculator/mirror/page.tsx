@@ -29,7 +29,10 @@ import {
 
 type RawComponent = {
   id: number
-  component_type: 'frame' | 'led_strip' | 'power_supply' | 'diffuser'
+  // Кнопки и датчики живут в этом же справочнике (component_type = 'sensor'),
+  // а подогрев — 'heating'. Раньше тип перечислял только подсветку, и строки
+  // кнопок в выборку не попадали вовсе.
+  component_type: 'frame' | 'led_strip' | 'power_supply' | 'diffuser' | 'sensor' | 'button' | 'heating' | 'dimmer' | 'connector' | 'wire'
   name: string
   short_name: string | null
   description: string | null
@@ -179,6 +182,7 @@ export default function MirrorCalculatorPage() {
   const [matrix, setMatrix]           = useState<GlassMatrixRow[]>([])
   const [modifiers, setModifiers]     = useState<WasteModifier[]>([])
   const [components, setComponents]   = useState<RawComponent[]>([])
+  const [sandblastRate, setSandblastRate] = useState<{ name: string; costPerM2: number } | null>(null)
   const [mirrorFrames, setMirrorFrames] = useState<MirrorFrame[]>([])
   const [prodSettings, setProdSettings] = useState<ProductionSettings>(DEFAULT_PRODUCTION_SETTINGS)
   const [pricingConfig, setPricingConfig] = useState<PricingV2Config | null>(null)
@@ -261,7 +265,7 @@ export default function MirrorCalculatorPage() {
           const { data: prof } = await sb.from('users').select('role').eq('id', user.id).maybeSingle()
           setRole((prof as { role?: string } | null)?.role ?? null)
         }
-        const [{ data: mats }, { data: svcs }, { data: fins }, { data: pts }, { data: comps }, { data: mframes }, { data: psData }, { data: facetData }, mx, mods, delivRes, { data: priceCfg }] = await Promise.all([
+        const [{ data: mats }, { data: svcs }, { data: fins }, { data: pts }, { data: comps }, { data: mframes }, { data: psData }, { data: facetData }, { data: sandRows }, mx, mods, delivRes, { data: priceCfg }] = await Promise.all([
           sb.from('materials').select('*').eq('active', true).order('category').order('name'),
           sb.from('services').select('*').eq('active', true),
           sb.from('financial_settings').select('*'),
@@ -270,6 +274,9 @@ export default function MirrorCalculatorPage() {
           sb.from('mirror_frames').select('*').eq('active', true).order('sort_order').order('id'),
           sb.from('production_settings').select('*').eq('id', 1).maybeSingle(),
           sb.from('facet_prices').select('*').eq('active', true).order('type_mm'),
+          // Ставка пескоструя заведена в справочнике услуг B2B, а не в materials:
+          // там строки «Пескоструй» нет вовсе, и цена подставлялась из кода.
+          sb.from('b2b_services').select('id, name, cost_price, type, active').ilike('name', '%пескостру%').eq('active', true),
           loadGlassMatrix(),
           loadWasteModifiers(),
           fetch('/api/admin/pricing-formula'),
@@ -284,6 +291,14 @@ export default function MirrorCalculatorPage() {
         const rawComps = (comps ?? []) as RawComponent[]
         setComponents(rawComps)
         setMirrorFrames((mframes ?? []) as MirrorFrame[])
+        {
+          const rows = (sandRows ?? []) as { name: string; cost_price: number | null; type: string }[]
+          // Берём «по трафарету / рисунок / частичное» — именно его делает цех по
+          // умолчанию; сплошное матирование стоит иначе и выбирается в B2B-вкладке.
+          const row = rows.find(r => r.type === 'per_m2' && Number(r.cost_price) > 0 && /трафарет|рисун|частичн/i.test(r.name))
+            ?? rows.find(r => r.type === 'per_m2' && Number(r.cost_price) > 0)
+          setSandblastRate(row ? { name: row.name, costPerM2: Number(row.cost_price) } : null)
+        }
         if (psData) setProdSettings(psData as ProductionSettings)
         if (facetData) setFacetPrices((facetData as FacetPrice[]).filter(f => f.active !== false))
         if (priceCfg) {
@@ -445,6 +460,14 @@ export default function MirrorCalculatorPage() {
   const frameSaleMinuteRate = frameMinuteRate *
     (1 + prodSettings.overhead_percent / 100) *
     (1 + prodSettings.default_margin_percent / 100)
+  // Кнопка — строка справочника комплектующих подсветки. Датчик взмаха ищем по
+  // названию: отдельного component_type под него нет. Нет строки — расчёт скажет,
+  // чего не хватает, вместо того чтобы подставить число из кода.
+  const sensorRows = components.filter(c => c.component_type === 'sensor' && c.cost_price > 0)
+  const waveRow    = components.find(c => /взмах|бесконтакт/i.test(c.name) && c.cost_price > 0) ?? null
+  const buttonComponent = buttonType === 'none' ? null
+    : buttonType === 'wave' ? waveRow : (sensorRows[0] ?? null)
+
   const selectedPartner = partners.find(p => p.id === partnerId) ?? null
   const minMargin       = strategy.min_margin
   const standardMargin  = strategy.target_margin
@@ -467,7 +490,9 @@ export default function MirrorCalculatorPage() {
     mirrorFrame: selectedMirrorFrame,
     frameAssemblyMinuteRate: frameMinuteRate,
     frameAssemblySaleMinuteRate: frameSaleMinuteRate,
-    buttonType, hasSandblast, hasSubstrate,
+    buttonType, buttonComponent: buttonComponent ? toLC(buttonComponent) : null,
+    sandblastRate,
+    hasSandblast, hasSubstrate,
     substratePrice: Number(substratePrice) || 0,
     hasFacet, facetTypeMm: hasFacet ? facetTypeMm : null,
     facetCostPerM: (() => { const fp = facetPrices.find(f => f.type_mm === facetTypeMm); return fp ? fp.cost_price + fp.transport_cost : 0 })(),
@@ -484,7 +509,7 @@ export default function MirrorCalculatorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [width, height, mirrorName, mirrorMm, mirrorCostPerM2, mirrorSalePerM2, mirrorWastePct, shapeModPct,
      shape, hasLighting, voltage, frameId, ledStripId, psuId, diffuserId,
-     buttonType, hasSandblast, hasSubstrate, substratePrice,
+     buttonType, buttonComponent, sandblastRate, hasSandblast, hasSubstrate, substratePrice,
      hasFacet, facetTypeMm, facetPrices,
      hasFrame, mirrorFrameId,
      hasInstallation, hasDelivery, kmFromMkad, deliveryCost, partnerId, discount, margin, expensesPercent, materials, services],
@@ -676,12 +701,8 @@ export default function MirrorCalculatorPage() {
                `Стоимость:\n${quotePrice.toLocaleString('ru-RU')} ₽`)
   })()
 
-  const sensorBtn     = materials.find(m => m.name.toLowerCase().includes('сенсорная кнопка') && m.active)
-  const waveBtn       = materials.find(m => m.name.toLowerCase().includes('датчик взмаха')    && m.active)
   const installSvc    = services.find(s => s.name.toLowerCase().includes('монтаж зеркала'))
   const deliverySvc   = services.find(s => s.name.toLowerCase().includes('доставка'))
-  const sandblastMat  = materials.find(m => m.name.toLowerCase().includes('пескоструй') && m.active)
-  const sandblastPrice = sandblastMat?.cost_price ?? 1200
 
   // Snapshot V2 commercial pipeline для сохранения в cost_breakdown.pricing_meta.
   // Используется и в add-to-cart, и в save — пишется в обе ветки одинаково.
@@ -1111,13 +1132,13 @@ export default function MirrorCalculatorPage() {
                     isOpen={lightOpen.has('btn')}
                     onToggle={() => toggleLight('btn')}
                     summary={buttonType === 'none' ? 'Не нужна' : buttonType === 'sensor' ? 'Сенсорная' : 'Взмах руки'}
-                    badge={buttonType !== 'none' ? (buttonType === 'sensor' ? `${sensorBtn?.cost_price ?? 400} ₽` : `${waveBtn?.cost_price ?? 800} ₽`) : undefined}
+                    badge={buttonType !== 'none' ? (buttonComponent ? `${buttonComponent.cost_price} ₽` : 'нет цены') : undefined}
                   >
                     <div className="flex gap-1 pt-1">
                       {([
                         { v: 'none',   l: 'Не нужна',   p: 0 },
-                        { v: 'sensor', l: 'Сенсорная',  p: sensorBtn?.cost_price ?? 400 },
-                        { v: 'wave',   l: 'Взмах руки', p: waveBtn?.cost_price ?? 800 },
+                        { v: 'sensor', l: 'Сенсорная',  p: sensorRows[0]?.cost_price ?? 0 },
+                        { v: 'wave',   l: 'Взмах руки', p: waveRow?.cost_price ?? 0 },
                       ] as { v: 'none' | 'sensor' | 'wave'; l: string; p: number }[]).map(b => (
                         <button key={b.v} onClick={() => setButtonType(b.v)}
                           className={`flex-1 h-8 rounded-lg text-[11px] font-medium border transition-all ${
@@ -1139,7 +1160,9 @@ export default function MirrorCalculatorPage() {
             <div className="p-4">
               <SectionLabel>Опции</SectionLabel>
               <div className="space-y-2.5">
-                <OptionRow label="Пескоструйный рисунок" desc={`${sandblastPrice.toLocaleString('ru-RU')} ₽/м²`} value={hasSandblast} onClick={() => setHasSandblast(!hasSandblast)} />
+                <OptionRow label="Пескоструйный рисунок"
+                  desc={sandblastRate ? `${sandblastRate.costPerM2.toLocaleString('ru-RU')} ₽/м²` : 'нет ставки в справочнике услуг'}
+                  value={hasSandblast} onClick={() => setHasSandblast(!hasSandblast)} />
                 <div className="flex items-center justify-between">
                   <OptionRow
                     label={shape === 'complex' ? 'Подложка (авто: сложная форма)' : 'Подложка'}
@@ -1358,6 +1381,18 @@ export default function MirrorCalculatorPage() {
                         V2 недоступна: {v2Commercial.reason}. КП будет создано по live-цене.
                       </p>
                     </>
+                  )}
+
+                  {/* Д2 (docs/intake/INTAKE_ROUTE.md): выбрано в комплектации, но цены в
+                      справочнике нет — в себестоимость не вошло. Видно сразу, до разбивки:
+                      иначе занижение выглядит как законная цена. */}
+                  {result.missing.length > 0 && (
+                    <div className="mt-3 px-3 py-2 bg-amber-50 rounded-lg border border-amber-200 space-y-0.5">
+                      <p className="text-[11px] font-semibold text-amber-800">Нет цены в справочнике — просчёт неполный:</p>
+                      {result.missing.map((m, i) => (
+                        <p key={i} className="text-[11px] text-amber-700 leading-snug">• {m}</p>
+                      ))}
+                    </div>
                   )}
 
                   <div className="mt-3 pt-3 border-t border-[#f2f2f0] flex items-center justify-between gap-3">

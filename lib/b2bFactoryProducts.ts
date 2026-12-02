@@ -210,6 +210,9 @@ export type FactoryQuote = {
   marginPercent: number      // производственная маржа из конфига
   shape?: 'rect' | 'curved'  // криволинейный рез → станция «Криволинейка»
   costLines?: { name: string; qty: number; unit: string; price?: number; total: number }[] // состав себестоимости (для владельца)
+  /** Д2 (docs/intake/INTAKE_ROUTE.md): выбрано в комплектации, но цены в справочнике
+   *  нет — в себестоимость не попало. Молчать нельзя: занижение выглядит как цена. */
+  missing?: string[]
 }
 
 // Опции комплектации для UI: ленты (температура/вольтаж) и профили из справочника
@@ -271,10 +274,21 @@ export function calcFactoryMirror(
   // Мощность считаем от ДЛИНЫ ПОДСВЕТКИ, а не от периметра: иначе на зеркале
   // с подсветкой по двум сторонам подбирается блок вдвое мощнее и дороже нужного.
   const lightM = lightingLengthM(p.widthMm, p.heightMm, p.lightSides)
-  const needW = (led?.power_per_meter ?? 10) * lightM
+  // Вт/м берём у самой ленты. Запасных 10 Вт/м больше нет: с ними лента без
+  // заполненной мощности подбирала блок питания по выдуманной цифре.
+  const ledWattsPerM = Number(led?.power_per_meter) > 0 ? Number(led!.power_per_meter) : 0
+  const needW = ledWattsPerM * lightM
   const psus = d.components.filter(c => c.component_type === 'power_supply' && c.voltage === voltage)
   const psu = psus.find(c => (c.max_power ?? 0) >= needW) ?? psus[psus.length - 1] ?? null
   const diffuser = d.components.find(c => c.component_type === 'diffuser') ?? null
+  // Кнопка — строка справочника комплектующих подсветки. Датчик взмаха ищем по
+  // названию: отдельного component_type под него нет, и пока владелец его не
+  // завёл, расчёт обязан об этом сказать, а не считать кнопку в ноль.
+  const buttonComponent = p.buttonType === 'none' ? null
+    : (p.buttonType === 'wave'
+        ? d.components.find(c => /взмах|бесконтакт/i.test(c.name) && (c.cost_price ?? 0) > 0)
+        : d.components.find(c => c.component_type === 'sensor' && (c.cost_price ?? 0) > 0)
+      ) ?? null
 
   const res = calculateMirrorUnified({
     width: p.widthMm, height: p.heightMm, shape: p.curved ? 'complex' : 'rectangle',
@@ -285,7 +299,8 @@ export function calcFactoryMirror(
     ledStrip:    p.hasLighting ? (led ? toLC(led) : null) : null,
     powerSupply: p.hasLighting ? (psu ? toLC(psu) : null) : null,
     diffuser:    p.hasLighting ? (diffuser ? toLC(diffuser) : null) : null,
-    buttonType: p.buttonType, hasSandblast: !!p.sandblast,
+    buttonType: p.buttonType, buttonComponent: buttonComponent ? toLC(buttonComponent) : null,
+    hasSandblast: !!p.sandblast,
     sandblastRate: p.sandblast
       ? (d.sandblastRates.find(r => r.mode === (p.sandblastMode === 'full' ? 'full' : 'stencil'))
          ?? d.sandblastRates[0] ?? null)
@@ -308,15 +323,27 @@ export function calcFactoryMirror(
 
   // Металлическая рама: сварной каркас из холоднокатанного листа. v1 — плоские
   // ставки из mirror_frame_rates (владелец калибрует в /admin/mirror-frame-rates).
+  // Ставки берём только из mirror_frame_rates (владелец калибрует их в
+  // /admin/mirror-frame-rates). Запасных чисел в коде нет: пустая ставка — это
+  // пробел справочника, и расчёт его называет.
+  const missing: string[] = [...res.missing]
   const FR = d.frameRates ?? {}
-  const fr = (k: string, def: number) => { const v = Number(FR[k]); return Number.isFinite(v) && v > 0 ? v : (FR[k] != null ? 0 : def) }
+  const fr = (k: string, what: string) => {
+    const v = Number(FR[k])
+    if (Number.isFinite(v) && v > 0) return v
+    missing.push(`${what}: нет ставки в справочнике металлической рамы`)
+    return 0
+  }
   const frameLines = p.metalFrame ? [
-    { name: 'Металл на раму (холоднокатанный лист)', qty: 1, unit: '₽', total: fr('metal', 2000) },
-    { name: 'Резка / раскрой полос',                 qty: 1, unit: '₽', total: fr('cutting', 2000) },
-    { name: 'Сварка каркаса',                        qty: 1, unit: '₽', total: fr('welding', 2500) },
-    { name: 'Покраска порошковая (RAL)',             qty: 1, unit: '₽', total: fr('painting', 4000) },
-    { name: 'Сборка зеркала в раме',                 qty: 1, unit: '₽', total: fr('assembly', 1500) },
+    { name: 'Металл на раму (холоднокатанный лист)', qty: 1, unit: '₽', total: fr('metal', 'Металл на раму') },
+    { name: 'Резка / раскрой полос',                 qty: 1, unit: '₽', total: fr('cutting', 'Резка полос') },
+    { name: 'Сварка каркаса',                        qty: 1, unit: '₽', total: fr('welding', 'Сварка каркаса') },
+    { name: 'Покраска порошковая (RAL)',             qty: 1, unit: '₽', total: fr('painting', 'Покраска порошковая') },
+    { name: 'Сборка зеркала в раме',                 qty: 1, unit: '₽', total: fr('assembly', 'Сборка зеркала в раме') },
   ] : []
+  if (p.hasLighting && ledWattsPerM === 0) {
+    missing.push('Светодиодная лента: не заполнена мощность Вт/м — блок питания подобран наугад')
+  }
   const frameCost = frameLines.reduce((s, l) => s + l.total, 0)
   const directCost = res.directCost + frameCost
 
@@ -357,6 +384,7 @@ export function calcFactoryMirror(
     transferPricePiece: Math.round(directCost * (1 + d.mirrorCfg.transferUpliftPercent / 100)),
     marginPercent: d.mirrorCfg.productionMarginPercent,
     shape: p.curved ? 'curved' : 'rect',
+    missing,
     costLines: [
       ...res.costLines.map(l => ({ name: l.name, qty: l.qty, unit: l.unit, price: l.price, total: Math.round(l.total) })),
       ...frameLines,
