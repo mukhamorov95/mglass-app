@@ -60,6 +60,7 @@ import {
   calcItem, calcTotals, effectiveItemTotal, itemMarginPct, orderMarginPct, VAT,
   type B2BOrderItem, type B2BOrderTotals, type FacetPrice, type MinPriceReason,
 } from '@/lib/b2bCalculator'
+import { buildPriceSnapshot } from '@/lib/b2b/priceSnapshot'
 import { applyAutoWasteToItems } from '@/lib/autoWasteApply'
 import { rankMap, sortByDirectory } from '@/lib/glass/materialOrder'
 import { defaultAt, defaultPick } from '@/lib/glass/clientMaterials'
@@ -1624,8 +1625,15 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     }
     const orderNotes = JSON.stringify({ ...baseNotes, ...notesPatch })
 
+    // Д1 (docs/intake/INTAKE_ROUTE.md): кладём рядом с суммами ставки, по которым они
+    // получены. Без снимка после смены прайса просчёт нельзя ни пересчитать, ни объяснить.
+    const priceSnapshot = buildPriceSnapshot(itemsAuto, {
+      materials, services, facetPrices, holePrices, rates, finance: { vatPercent: VAT },
+    })
+
     const commonFields = {
       client_id: clientId,
+      price_snapshot: priceSnapshot,
       client_name: selectedClient?.name ?? noClientName(lead.contact),
       discount_percent: discount,
       margin_percent: avgMargin,
