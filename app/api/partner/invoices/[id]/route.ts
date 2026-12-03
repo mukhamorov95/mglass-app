@@ -3,10 +3,11 @@ import { createClient as createServerClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { denyUnless, resolvePartnerMember } from '@/lib/partnerClient'
 import { documentSafeOrder } from '@/lib/b2b/publicQuote'
-import { invoiceBasis, mergeInvoiceOrders, type InvoiceOrder } from '@/lib/b2b/invoiceMath'
+import { invoiceBasis, invoiceBreakdown, mergeInvoiceOrders, type InvoiceOrder } from '@/lib/b2b/invoiceMath'
 import { partnerOrderNo } from '@/lib/partner/format'
 
-// Документ объединённого счёта для кабинета: строки всех заказов счёта, номер и дата — из реестра.
+// Документ объединённого счёта для кабинета: строки всех заказов счёта с заголовком группы и
+// разбивкой по заказам внизу (для УПД); номер и дата — из реестра.
 // Числа — из сохранённых заказов (как у счёта одного заказа), себестоимость наружу не уходит.
 
 const REQ = 'full_name,inn,kpp,ogrn,legal_address,bank_account,bank_name,bik,corr_account,supply_contract_no,supply_contract_date'
@@ -43,5 +44,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     order, client: safeClient, entities: ents ?? [], payerEntityId: inv.payer_entity_id ?? null,
     orders: orders.map(o => ({ id: o.id, no: o.no })),
     basis: invoiceBasis(orders),
+    // Разбивка по заказам — в документ: по ней бухгалтерия разносит оплату и выписывает УПД.
+    breakdown: invoiceBreakdown(orders),
   })
 }
