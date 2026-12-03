@@ -403,6 +403,9 @@ export function calcFactoryLoft(
     // Стекло опционально — цех продаёт и голый каркас (заказчик стеклит сам
     // либо стекло идёт отдельной позицией просчёта).
     withGlass?: boolean
+    // Деталировка: ширины стёкол, стойки между секциями, отверстия из чертежа.
+    paneWidthsMm?: number[]; mullions?: boolean
+    bonkaPointsOverride?: number; anchorPointsOverride?: number
   },
   d: FactoryData,
 ): FactoryQuote | null {
@@ -417,6 +420,8 @@ export function calcFactoryLoft(
     widthMm: p.widthMm, heightMm: p.heightMm,
     construction: p.construction, doors: p.doors, fixedParts: p.fixedParts, rows: p.rows,
     handle: p.handle, softClose: p.softClose,
+    paneWidthsMm: p.paneWidthsMm, mullions: p.mullions,
+    bonkaPointsOverride: p.bonkaPointsOverride, anchorPointsOverride: p.anchorPointsOverride,
     glassCostPerM2: glass?.cost_price ?? 0, glassName: glass?.name ?? '',
     withGlass,
     tempering: p.tempering, temperingCostPerM2: temperSvc?.cost_price ?? 0,
@@ -460,6 +465,8 @@ export function calcFactoryLoft(
     prodPricePiece: Math.round(fm.basePrice),
     transferPricePiece: Math.round(directCost * (1 + d.loftCfg.transferUpliftPercent / 100)),
     marginPercent: d.loftCfg.productionMarginPercent,
+    // Д2: работа, которой нет ставки, не считается в ноль молча — просчёт её называет.
+    missing: res.missing,
     costLines: [
       ...res.costLines.map(l => ({ name: l.name, qty: l.qty, unit: l.unit, price: l.price, total: l.total })),
       ...packagingLine,
