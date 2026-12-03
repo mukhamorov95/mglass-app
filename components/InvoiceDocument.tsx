@@ -1,11 +1,11 @@
 'use client'
 
-import { forwardRef, useEffect, useMemo, useState } from 'react'
+import { Fragment, forwardRef, useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import { SELLER_B2B } from '@/lib/companyRequisites'
 import { paymentQrStringFor } from '@/lib/paymentQr'
 import { rublesInWords } from '@/lib/numToWords'
-import { computeInvoiceTotals, itemName, paymentPurpose, type InvoiceOrder, type InvoiceRequisites } from '@/lib/b2b/invoiceMath'
+import { computeInvoiceTotals, itemName, paymentPurpose, type InvoiceBreakdownRow, type InvoiceOrder, type InvoiceRequisites } from '@/lib/b2b/invoiceMath'
 
 // Единый рендер «Счёт-спецификации» — один источник правды для документа.
 // Используют менеджерская страница (/b2b-quotes/[id]/invoice) и кабинет партнёра
@@ -29,7 +29,10 @@ const InvoiceDocument = forwardRef<HTMLDivElement, {
   order: InvoiceOrder; requisites: InvoiceRequisites; buyerName: string
   // Объединённый счёт: «Оплата заказов № …» — строкой в документе, номера заказов — в назначении платежа QR.
   basis?: string | null; orderNos?: string[]
-}>(function InvoiceDocument({ order, requisites: req, buyerName, basis, orderNos }, ref) {
+  // Разбивка по заказам: сумма и НДС каждого заказа счёта. Бухгалтерия выписывает УПД на
+  // каждый заказ отдельно, поэтому в объединённом счёте это обязательная часть документа.
+  breakdown?: InvoiceBreakdownRow[]
+}>(function InvoiceDocument({ order, requisites: req, buyerName, basis, orderNos, breakdown }, ref) {
   const totals = useMemo(() => computeInvoiceTotals(order), [order])
   const [qr, setQr] = useState('')
 
@@ -58,6 +61,7 @@ const InvoiceDocument = forwardRef<HTMLDivElement, {
         #invoice-document .bank td, #invoice-document .items th, #invoice-document .items td { border: 1px solid #333; padding: 4px 6px; }
         #invoice-document .items th { background: #f0f0ee; font-weight: 700; font-size: 11px; text-align: center; }
         #invoice-document .items td { font-size: 11px; vertical-align: top; }
+        #invoice-document .items .ordhead td { background: #eef3fa; font-weight: 700; font-size: 10.5px; }
         @media print {
           body * { visibility: hidden !important; }
           #invoice-document, #invoice-document * { visibility: visible !important; }
@@ -155,7 +159,9 @@ const InvoiceDocument = forwardRef<HTMLDivElement, {
               const sumNoDisc = it.saleIncVat ?? 0
               const price = qty ? sumNoDisc / qty : sumNoDisc
               const sum = totals.lineSums[i]
-              return (
+              // Объединённый счёт: над первой строкой каждого заказа — его заголовок с суммой.
+              const head = it.orderNo && it.orderNo !== totals.items[i - 1]?.orderNo ? it.orderNo : null
+              const row = (
                 <tr key={i}>
                   <td className="text-center">{i + 1}</td>
                   <td>{itemName(it)}{it.comment ? <span className="block text-[9px] text-[#666] italic mt-0.5">{it.comment}</span> : null}</td>
@@ -167,6 +173,20 @@ const InvoiceDocument = forwardRef<HTMLDivElement, {
                   <td className="text-center">{sumNoDisc > 0 && sum < sumNoDisc ? `${Math.round((1 - sum / sumNoDisc) * 1000) / 10}%` : '—'}</td>
                   <td className="text-right">{money2(sum)}</td>
                 </tr>
+              )
+              if (!head) return row
+              const b = (breakdown ?? []).find(r => r.no === head)
+              return (
+                <Fragment key={`g${i}`}>
+                  <tr className="ordhead">
+                    <td colSpan={8}>
+                      Заказ № {head}
+                      {b?.theirNo ? ` · ваш № ${b.theirNo}` : ''}
+                      {b ? ` · ${money2(b.total)} ₽` : ''}
+                    </td>
+                  </tr>
+                  {row}
+                </Fragment>
               )
             })}
           </tbody>
@@ -181,9 +201,47 @@ const InvoiceDocument = forwardRef<HTMLDivElement, {
         </table>
 
         <div className="mt-2 text-[11px]">
-          Всего наименований {totals.items.length}, на сумму {money2(totals.totalPay)} руб.<br />
+          Всего наименований {totals.items.length}{(breakdown?.length ?? 0) > 1 ? ` (заказов ${breakdown!.length})` : ''}, на сумму {money2(totals.totalPay)} руб.<br />
           <b>{rublesInWords(totals.totalPay)}</b>
         </div>
+
+        {(breakdown?.length ?? 0) > 1 && (
+          <div className="mt-4">
+            <div className="text-[11px] font-bold mb-1">Разбивка счёта по заказам</div>
+            <table className="items">
+              <thead>
+                <tr>
+                  <th style={{ width: 26 }}>№</th>
+                  <th style={{ width: 110 }}>Заказ №</th>
+                  <th>Ваш номер заказа</th>
+                  <th style={{ width: 64 }}>Позиций</th>
+                  <th style={{ width: 104 }}>Сумма</th>
+                  <th style={{ width: 104 }}>В т.ч. НДС 22%</th>
+                </tr>
+              </thead>
+              <tbody>
+                {breakdown!.map((b, i) => (
+                  <tr key={b.id}>
+                    <td className="text-center">{i + 1}</td>
+                    <td>{b.no}</td>
+                    <td>{b.theirNo || '—'}</td>
+                    <td className="text-center">{b.positions}</td>
+                    <td className="text-right">{money2(b.total)}</td>
+                    <td className="text-right">{money2(b.vat)}</td>
+                  </tr>
+                ))}
+                <tr className="ordhead">
+                  <td colSpan={4}>Итого по счёту</td>
+                  <td className="text-right">{money2(breakdown!.reduce((s, b) => s + b.total, 0))}</td>
+                  <td className="text-right">{money2(breakdown!.reduce((s, b) => s + b.vat, 0))}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="mt-1 text-[10px] text-[#333]">
+              Счёт объединяет {breakdown!.length} заказов. Отгрузочные документы (УПД) оформляются на каждый заказ отдельно — суммами из этой таблицы.
+            </div>
+          </div>
+        )}
 
         <ol className="mt-3 text-[10px] text-[#333] leading-snug list-decimal pl-4 space-y-0.5">
           <li>Общая стоимость Товара по Спецификации: {money2(totals.totalPay)} руб., в т.ч. НДС 22%.</li>

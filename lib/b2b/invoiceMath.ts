@@ -12,6 +12,9 @@ export type InvoiceOrderItem = {
   manualTotal?: number | null
   // Цена из прайса клиента — скидка заказа к ней не применяется (как в b2bCalculator).
   clientPriced?: boolean
+  // Объединённый счёт: номер заказа, из которого пришла строка. Нужен документу, чтобы
+  // сгруппировать строки по заказам — бухгалтерия выписывает УПД на каждый заказ отдельно.
+  orderNo?: string
 }
 export type InvoiceOrder = {
   id: number; custom_number: string | null; discount_percent: number
@@ -67,10 +70,9 @@ export function mergeInvoiceOrders(
   for (const o of orders) {
     const t = computeInvoiceTotals(o)
     total += t.totalPay
-    t.items.forEach((it, i) => items.push({
-      ...it, manualTotal: t.lineSums[i],
-      comment: [`заказ ${o.no}`, it.comment].filter(Boolean).join(' · '),
-    }))
+    // Номер заказа — полем, а не припиской к комментарию: документ ставит заголовок группы
+    // над строками заказа, и дубль «заказ 05970» в каждой строке только мешал бы читать.
+    t.items.forEach((it, i) => items.push({ ...it, manualTotal: t.lineSums[i], orderNo: o.no }))
   }
   total = Math.round(total * 100) / 100
   return {
@@ -78,6 +80,35 @@ export function mergeInvoiceOrders(
     total_sale_inc_vat: total, total_after_discount: total,
     notes: JSON.stringify({ quote_date: head.issuedAt }), created_at: head.issuedAt,
   }
+}
+
+// Разбивка объединённого счёта по заказам (владелец 03.12.2026). Счёт один, а УПД бухгалтерия
+// выписывает на КАЖДЫЙ заказ отдельно — значит в самом счёте должно быть написано, сколько из
+// его суммы приходится на каждый заказ и какой там НДС. Без этой таблицы разносить оплату и
+// выписывать УПД приходится, пересчитывая строки руками.
+export type InvoiceBreakdownRow = {
+  id: number; no: string; theirNo?: string | null
+  positions: number; total: number; vat: number
+}
+
+export function invoiceBreakdown(orders: (InvoiceOrder & { no: string; theirNo?: string | null })[]): InvoiceBreakdownRow[] {
+  const rows = orders.map(o => {
+    const t = computeInvoiceTotals(o)
+    return {
+      id: o.id, no: o.no, theirNo: o.theirNo ?? null,
+      positions: t.items.length, total: t.totalPay, vat: t.vat,
+    }
+  })
+  // НДС заказов, сложенный копейка в копейку, расходится с НДС счёта на копейку округления.
+  // Две разные цифры НДС в одном документе читаются как ошибка, поэтому разницу сажаем в
+  // последнюю строку — тем же приёмом, что и суммы строк заказа.
+  if (rows.length) {
+    const total = Math.round(rows.reduce((s, r) => s + r.total, 0) * 100) / 100
+    const vatOfInvoice = Math.round(total * 22 / 122 * 100) / 100
+    const vatOfRows = Math.round(rows.reduce((s, r) => s + r.vat, 0) * 100) / 100
+    rows[rows.length - 1].vat = Math.round((rows[rows.length - 1].vat + (vatOfInvoice - vatOfRows)) * 100) / 100
+  }
+  return rows
 }
 
 // Основание объединённого счёта (Шовер Гласс 25.11): номера заказов в назначение платежа —

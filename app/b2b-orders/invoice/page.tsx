@@ -227,6 +227,22 @@ export default function BatchInvoicePage() {
     acc.push(i === 0 ? 0 : acc[i - 1] + (orders[i - 1].items?.length ?? 0))
     return acc
   }, [])
+  // Разбивка по заказам. НДС заказов, сложенный копейка в копейку, расходится с НДС счёта на
+  // копейку округления; две разные цифры НДС в одном документе читаются как ошибка, поэтому
+  // разницу сажаем в последнюю строку — как и разницу сумм строк внутри заказа.
+  const orderBreakdown = orders.map(o => {
+    const total = o.total_after_discount || o.total_sale_inc_vat || 0
+    return {
+      id: o.id, no: orderNo(o), clientName: o.client_name,
+      theirNo: (o.client_order_number ?? '').trim() || null,
+      positions: o.items?.length ?? 0, total, vat: Math.round(total * 22 / 122 * 100) / 100,
+    }
+  })
+  if (orderBreakdown.length) {
+    const sumVat = Math.round(orderBreakdown.reduce((s, b) => s + b.vat, 0) * 100) / 100
+    const last = orderBreakdown[orderBreakdown.length - 1]
+    last.vat = Math.round((last.vat + (vat - sumVat)) * 100) / 100
+  }
 
   return (
     <>
@@ -401,6 +417,48 @@ export default function BatchInvoicePage() {
           Всего наименований {itemCount} (заказов {orders.length}), на сумму {money2(grandTotal)} руб.<br />
           <b>{rublesInWords(grandTotal)}</b>
         </div>
+
+        {/* Разбивка по заказам (владелец 03.12.2026): УПД выписывается на каждый заказ отдельно,
+            поэтому в счёте написано, сколько из его суммы приходится на заказ и какой там НДС. */}
+        {orders.length > 1 && (
+          <div className="mt-4">
+            <div className="text-[11px] font-bold mb-1">Разбивка счёта по заказам</div>
+            <table className="items">
+              <thead>
+                <tr>
+                  <th style={{ width: 26 }}>№</th>
+                  <th style={{ width: 110 }}>Заказ №</th>
+                  <th>Заказчик</th>
+                  <th>Номер заказчика</th>
+                  <th style={{ width: 64 }}>Позиций</th>
+                  <th style={{ width: 104 }}>Сумма</th>
+                  <th style={{ width: 104 }}>В т.ч. НДС 22%</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orderBreakdown.map((b, i) => (
+                  <tr key={b.id}>
+                    <td className="text-center">{i + 1}</td>
+                    <td>{b.no}</td>
+                    <td>{b.clientName}</td>
+                    <td>{b.theirNo || '—'}</td>
+                    <td className="text-center">{b.positions}</td>
+                    <td className="text-right">{money2(b.total)}</td>
+                    <td className="text-right">{money2(b.vat)}</td>
+                  </tr>
+                ))}
+                <tr className="ordhead">
+                  <td colSpan={5}>Итого по счёту</td>
+                  <td className="text-right">{money2(grandTotal)}</td>
+                  <td className="text-right">{money2(vat)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="mt-1 text-[10px] text-[#333]">
+              Счёт объединяет {orders.length} заказов. Отгрузочные документы (УПД) оформляются на каждый заказ отдельно — суммами из этой таблицы.
+            </div>
+          </div>
+        )}
 
         <ol className="mt-3 text-[10px] text-[#333] leading-snug list-decimal pl-4 space-y-0.5">
           <li>Общая стоимость Товара по счёту: {money2(grandTotal)} руб., в т.ч. НДС 22%.</li>
