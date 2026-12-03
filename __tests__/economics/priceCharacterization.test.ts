@@ -105,7 +105,16 @@ describe('изделия производства: цена цеха и сост
     // Ставки металлической рамы — как в mirror_frame_rates на проде (сверено 02.12.2026).
     // Пустой справочник здесь раньше подменялся запасными числами из кода; теперь
     // расчёт ставит 0 и называет пробел, поэтому фикстура несёт настоящие ставки.
-    loftRates: new Proxy({}, { get: () => 100 }),
+    // Ставки лофта — синтетические (по 100), но ПЕРЕЧИСЛЕНЫ поимённо: прежний
+    // Proxy отвечал «100» на любой ключ, включая шаги отверстий в миллиметрах,
+    // и превращал геометрию в деньги (bonka_step_mm = 100 мм → 81 отверстие).
+    loftRates: {
+      profile_40x20: 100, profile_shtapik: 100, bonka: 100, seal: 100, strip_pritvor: 100,
+      hinge: 100, handle_set: 100, push_handle: 100, track_kit: 100, soft_close: 100,
+      consumables_m: 100, weld_m2: 100, paint_oven: 100, glazing_m2: 100, glazing_glass: 100,
+      glass_edge_m: 100, anchor_point: 100,
+      glass_waste_pct: 10, bonka_step_mm: 300, anchor_step_mm: 800,
+    },
     frameRates: { metal: 2000, cutting: 2000, welding: 2500, painting: 4000, assembly: 1500 },
     decorFrames: [], frameSupplierRows: [], minuteRates: null,
   } as unknown as FactoryData

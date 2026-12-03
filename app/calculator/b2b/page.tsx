@@ -282,6 +282,13 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   // Стекло в лофте опционально: цех продаёт и голый каркас, а стекло тогда
   // считается отдельной позицией просчёта.
   const [flWithGlass, setFlWithGlass] = useState(true)
+  // Деталировка стационарной перегородки: ширины стёкол через запятую (0914-4:
+  // «420, 1150, 420»), стойки 40×20 между секциями и отверстия из чертежа.
+  // Пусто — делим проём поровну и считаем отверстия по шагу.
+  const [flPanes, setFlPanes] = useState('')
+  const [flMullions, setFlMullions] = useState(false)
+  const [flBonka, setFlBonka] = useState('')
+  const [flAnchors, setFlAnchors] = useState('')
   const [flParsing, setFlParsing] = useState(false)
   const [flParseNote, setFlParseNote] = useState<string | null>(null)
   const [fThickness, setFThickness]   = useState<number | null>(null)
@@ -881,6 +888,10 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
         rows: Number(flRows) || 1,
         handle: flHandle, softClose: flSoftClose,
         glassId: flGlassId, tempering: flTempering, withGlass: flWithGlass,
+        paneWidthsMm: flPanes.split(/[,;\s]+/).map(Number).filter(n => Number.isFinite(n) && n > 0),
+        mullions: flMullions,
+        bonkaPointsOverride: Number(flBonka) > 0 ? Number(flBonka) : undefined,
+        anchorPointsOverride: Number(flAnchors) > 0 ? Number(flAnchors) : undefined,
       }, factoryData)
     }
     return null
@@ -2430,6 +2441,29 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                       Лофт-сетка: горизонтальные перемычки делят каждую створку на N стёкол по высоте
                       (напр. 4 стекла = 3 перемычки). «Глухая часть» — секция, которая не открывается.
                     </p>
+                    {/* Деталировка стационарной: у реальных перегородок секции разной ширины,
+                        рама одна по периметру, а отверстия в чертеже посчитаны. */}
+                    {flConstruction === 'fixed' && (
+                      <div className="border border-[#e4e4e0] rounded-lg p-3 space-y-2">
+                        <div className="text-[12px] font-medium text-[#6e6e73]">Из деталировки (если чертёж уже есть)</div>
+                        <input value={flPanes} onChange={e => setFlPanes(e.target.value)} placeholder="Ширины стёкол через запятую, мм — напр. 420, 1150, 420"
+                          className="w-full bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input type="number" min={0} value={flBonka} onChange={e => setFlBonka(e.target.value)} placeholder="Отв. штапика к раме"
+                            className="bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                          <input type="number" min={0} value={flAnchors} onChange={e => setFlAnchors(e.target.value)} placeholder="Отв. к стене / полу"
+                            className="bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                        </div>
+                        <label className="flex items-center gap-2 text-[12px] text-[#6b6b66] cursor-pointer">
+                          <input type="checkbox" checked={flMullions} onChange={e => setFlMullions(e.target.checked)} className="accent-[#111110]" />
+                          Стойки 40×20 между секциями
+                        </label>
+                        <p className="text-[11px] text-[#9a9a95] leading-snug">
+                          Пусто — делим проём поровну и считаем отверстия по шагу. У стационарной рама
+                          одна по периметру: секции делит штапик, стойки ставим только если их варят.
+                        </p>
+                      </div>
+                    )}
                     <div className="flex items-center gap-4 flex-wrap">
                       {flConstruction === 'swing' && (
                         <div className="flex items-center gap-2">
