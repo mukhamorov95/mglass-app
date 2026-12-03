@@ -6,6 +6,7 @@
 import { NextResponse } from 'next/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { checkWazzupSecret, wazzupWebhookSecret } from '@/lib/wazzupWebhookSecret'
+import { extractAttachments, messageType } from '@/lib/wazzup/attachments'
 
 export const maxDuration = 15
 
@@ -16,32 +17,12 @@ function db() {
   )
 }
 
-// В БД avito_messages_raw.message_type CHECK разрешает только этот набор. Wazzup
-// же шлёт свои типы (image/document/sticker/location/contact/…). Раньше сырой
-// msg.type уходил в insert как есть → CHECK violation → 400 → сообщение молча
-// терялось (continue в приёмнике). Нормализуем в разрешённый набор.
-const ALLOWED_MSG_TYPES = new Set(['text', 'photo', 'audio', 'file', 'video', 'system', 'unknown'])
-function normalizeMessageType(raw: string): string {
-  const k = raw.toLowerCase()
-  if (k === 'image' || k === 'picture' || k === 'sticker') return 'photo'
-  if (k === 'voice' || k === 'ptt') return 'audio'
-  if (k === 'document') return 'file'
-  if (ALLOWED_MSG_TYPES.has(k)) return k
-  return 'unknown'
-}
-function detectMessageType(msg: Record<string, unknown>): string {
-  if (msg.type && msg.type !== 'text') return normalizeMessageType(String(msg.type))
-  const attachments = msg.attachments as Array<Record<string, unknown>> | undefined
-  if (attachments?.length) {
-    const kind = String(attachments[0].type ?? '')
-    if (kind === 'image' || kind === 'photo') return 'photo'
-    if (kind === 'audio' || kind === 'voice') return 'audio'
-    if (kind === 'video') return 'video'
-    return 'file'
-  }
-  if (msg.text) return 'text'
-  return 'unknown'
-}
+// В БД avito_messages_raw.message_type CHECK разрешает только набор
+// text/photo/audio/file/video/system/unknown. Wazzup шлёт свои типы
+// (image/document/sticker/location/…), и раньше сырой msg.type уходил в insert как
+// есть → CHECK violation → 400 → сообщение молча терялось. Нормализация теперь живёт
+// в lib/wazzup/attachments.ts рядом с разбором вложений, под тестами.
+
 
 function isOutgoing(msg: Record<string, unknown>): boolean {
   return (
@@ -168,10 +149,14 @@ export async function POST(req: Request) {
         if (dup) continue
       }
 
-      const msgType   = detectMessageType(msg)
+      const msgType   = messageType(msg)
       const contact   = msg.contact as Record<string, unknown> | undefined
       const text      = typeof msg.text === 'string' && msg.text ? msg.text : null
-      const attachments = (msg.attachments as unknown[]) ?? null
+      // Wazzup присылает файл как contentUri на самом сообщении, а не массивом
+      // `attachments` — из-за чтения несуществующего ключа колонка была пуста у всех
+      // входящих, включая 281 файл и 1 139 фото (замер 03.12.2026). Разбор —
+      // lib/wazzup/attachments.ts, прошлые строки дозаполнены миграцией.
+      const attachments = extractAttachments(msg)
 
       // ── 1. Save raw message ──────────────────────────────────────────────────
       const { data: saved, error: saveErr } = await supabase

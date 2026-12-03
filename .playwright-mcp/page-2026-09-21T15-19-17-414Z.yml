@@ -1,0 +1,418 @@
+- generic [active] [ref=e1]:
+  - link "К содержимому" [ref=e2] [cursor=pointer]:
+    - /url: "#main"
+  - banner [ref=e3]:
+    - generic [ref=e4]:
+      - link "M-Glass — зеркала на заказ, на главную" [ref=e5] [cursor=pointer]:
+        - /url: /
+        - generic [ref=e8]:
+          - generic [ref=e9]: M-Glass
+          - generic [ref=e10]: зеркала на заказ
+      - group [ref=e12]:
+        - generic "Открыть меню" [ref=e13] [cursor=pointer]
+  - main [ref=e16]:
+    - navigation "Навигационная цепочка" [ref=e18]:
+      - list [ref=e19]:
+        - listitem [ref=e20]:
+          - link "Зеркала на заказ" [ref=e21] [cursor=pointer]:
+            - /url: /
+        - listitem [ref=e22]:
+          - generic [aria-hidden] [ref=e23]: /
+          - generic [ref=e24]: Зеркала с подсветкой на заказ
+    - generic [ref=e26]:
+      - generic [ref=e27]:
+        - generic [ref=e28]: Исполнение
+        - heading "Зеркала с подсветкой на заказ" [level=1] [ref=e29]
+        - paragraph [ref=e30]: Свечение за зеркалом, свет на лицо или оба контура — собираем под вашу стену и ваши размеры
+        - generic [ref=e31]:
+          - link "Рассчитать стоимость" [ref=e32] [cursor=pointer]:
+            - /url: "#zayavka"
+          - link "+7 (495) 148-65-78" [ref=e33] [cursor=pointer]:
+            - /url: tel:+74951486578
+      - img "Прямоугольное зеркало с тёплой подсветкой за зеркалом над тумбой в ванной" [ref=e35]
+    - list [ref=e38]:
+      - listitem [ref=e39]:
+        - generic [ref=e40]: Три типа света
+        - generic [ref=e41]: Аура за зеркалом, фронтальная через пескоструй или оба контура в одном полотне
+      - listitem [ref=e42]:
+        - generic [ref=e43]: Плотная лента
+        - generic [ref=e44]: 2835, 120 светодиодов на метр — без пятен и точек за рассеивателем
+      - listitem [ref=e45]:
+        - generic [ref=e46]: Блок с запасом
+        - generic [ref=e47]: Подбираем с запасом мощности 30%, чтобы блок не работал на пределе
+      - listitem [ref=e48]:
+        - generic [ref=e49]: Сенсор и подогрев
+        - generic [ref=e50]: Включение касанием, регулировка яркости, подогрев от запотевания
+    - generic [ref=e53]:
+      - paragraph [ref=e54]: "Подсветка меняет всё зеркало, а не одну строку в заказе. Поэтому мы начинаем не с размера, а с вопроса, какой свет вам нужен: мягкий фон на стене, рабочий свет на лицо или оба сразу. От ответа зависит, будет ли на полотне матовая полоса, нужен ли профиль с рассеивателем, какая лента и какой блок питания."
+      - paragraph [ref=e55]: Делаем прямоугольные, круглые, овальные и фигурные зеркала с подсветкой — для ванной, прихожей, спальни и гардеробной. Размер — по вашему проёму, а не из каталога.
+    - generic [ref=e57]:
+      - heading "Какую подсветку выбрать" [level=2] [ref=e58]
+      - generic [ref=e59]:
+        - paragraph [ref=e60]: "Если зеркало висит над раковиной и вы в нём бреетесь или краситесь, нужен свет на лицо — фронтальная подсветка. Если зеркало в прихожей или спальне и важен вид, а не рабочий свет, достаточно ауры: она подсвечивает стену и делает интерьер мягче."
+        - paragraph [ref=e61]: "В ванной часто выбирают оба контура: вечером включают только ауру как ночник, утром — фронтальный свет. Для двух контуров удобен двойной сенсор: у каждого света своя зона касания."
+    - generic [ref=e63]:
+      - heading "Что нужно подготовить на ремонте" [level=2] [ref=e64]
+      - list [ref=e65]:
+        - listitem [ref=e66]: Вывод питания за зеркалом — место скажем после расчёта размеров
+        - listitem [ref=e68]: Если выбрали подогрев — его питание от того же вывода
+        - listitem [ref=e70]: "Ровная стена в зоне зеркала: для ауры зазор от стены задают втулки, перекос будет виден по неровному свечению"
+    - generic [ref=e73]:
+      - generic [ref=e74]:
+        - heading "Три вида подсветки" [level=2] [ref=e75]
+        - paragraph [ref=e76]: "Тип света выбираем первым: он меняет состав зеркала, а не одну строку в расчёте"
+      - generic [ref=e77]:
+        - article [ref=e78]:
+          - img "Прямоугольное зеркало с тёплой подсветкой за зеркалом над тумбой в ванной" [ref=e80]
+          - generic [ref=e81]:
+            - heading "Аура — свечение за зеркалом" [level=3] [ref=e82]
+            - paragraph [ref=e83]: "Светодиодная лента идёт по тыльному периметру, а само зеркало отстоит от стены на втулках. Свет не бьёт в глаза, а мягко расходится по стене вокруг полотна — зеркало как будто парит. Рассеиватель не нужен: стена сама рассеивает свет."
+            - list [ref=e84]:
+              - listitem [ref=e85]:
+                - generic [aria-hidden] [ref=e86]: —
+                - text: лента по тыльному периметру
+              - listitem [ref=e87]:
+                - generic [aria-hidden] [ref=e88]: —
+                - text: втулки для зазора от стены
+              - listitem [ref=e89]:
+                - generic [aria-hidden] [ref=e90]: —
+                - text: блок питания и выключатель
+        - article [ref=e91]:
+          - img "Прямоугольное зеркало с фронтальной подсветкой через матовую полосу по периметру" [ref=e93]
+          - generic [ref=e94]:
+            - heading "Фронтальная — свет на лицо" [level=3] [ref=e95]
+            - paragraph [ref=e96]: На зеркале делают матовую пескоструйную полосу, а за ней в алюминиевом профиле с рассеивателем ставят ленту. Свет выходит ровной полосой без точек диодов и падает прямо на лицо — удобно для макияжа и бритья.
+            - list [ref=e97]:
+              - listitem [ref=e98]:
+                - generic [aria-hidden] [ref=e99]: —
+                - text: пескоструйная полоса на полотне
+              - listitem [ref=e100]:
+                - generic [aria-hidden] [ref=e101]: —
+                - text: лента в профиле с рассеивателем
+              - listitem [ref=e102]:
+                - generic [aria-hidden] [ref=e103]: —
+                - text: блок питания и выключатель
+        - article [ref=e104]:
+          - img "Фигурное зеркало со скруглённым краем и мягкой подсветкой за зеркалом" [ref=e106]
+          - generic [ref=e107]:
+            - heading "Аура и фронтальная вместе" [level=3] [ref=e108]
+            - paragraph [ref=e109]: "Два контура в одном зеркале: мягкий свет на стену и рабочий свет на лицо. Это две ленты, поэтому блок питания подбирают под их общую мощность, а сборка сложнее, чем у одного контура."
+            - list [ref=e110]:
+              - listitem [ref=e111]:
+                - generic [aria-hidden] [ref=e112]: —
+                - text: две ленты — тыльная и фронтальная
+              - listitem [ref=e113]:
+                - generic [aria-hidden] [ref=e114]: —
+                - text: блок под суммарную мощность
+              - listitem [ref=e115]:
+                - generic [aria-hidden] [ref=e116]: —
+                - text: сборка двух контуров
+      - list [ref=e117]:
+        - listitem [ref=e118]:
+          - generic [aria-hidden] [ref=e119]: ✓
+          - text: Лента 2835, 120 светодиодов на метр, 9,6 Вт/м — плотная, без заметных точек за рассеивателем
+        - listitem [ref=e120]:
+          - generic [aria-hidden] [ref=e121]: ✓
+          - text: Свет нейтральный или тёплый, напряжение 12 или 24 В
+        - listitem [ref=e122]:
+          - generic [aria-hidden] [ref=e123]: ✓
+          - text: "Блок питания берём с запасом мощности 30%: лента нагружает его не больше чем на 70%, поэтому блок меньше греется"
+        - listitem [ref=e124]:
+          - generic [aria-hidden] [ref=e125]: ✓
+          - text: Включение кнопкой или сенсором; сенсор может плавно включать свет и менять яркость
+    - generic [ref=e127]:
+      - generic [ref=e128]:
+        - heading "Какие зеркала делаем" [level=2] [ref=e129]
+        - paragraph [ref=e130]: Все виды режем по вашим размерам, обрабатываем кромку, ставим в раму и подсвечиваем
+      - table [ref=e132]:
+        - rowgroup [ref=e133]:
+          - row [ref=e134]:
+            - columnheader "Зеркало" [ref=e135]
+            - columnheader "Толщина" [ref=e136]
+            - columnheader "Особенность" [ref=e137]
+        - rowgroup [ref=e138]:
+          - row [ref=e139]:
+            - rowheader "Серебро" [ref=e140]
+            - cell "4, 5, 6 мм" [ref=e141]
+            - cell "Классическое зеркало с серебряным покрытием — точное отражение, подходит почти для любой задачи" [ref=e142]
+          - row [ref=e143]:
+            - rowheader "Осветлённое" [ref=e144]
+            - cell "4, 6 мм" [ref=e145]
+            - cell "На осветлённом стекле без зеленоватого оттенка — цвета в отражении чище, заметно на больших полотнах" [ref=e146]
+          - row [ref=e147]:
+            - rowheader "Бронза" [ref=e148]
+            - cell "4, 6 мм" [ref=e149]
+            - cell "Тонированное тёплое отражение — мягче и спокойнее обычного, хорошо с деревом и латунью" [ref=e150]
+          - row [ref=e151]:
+            - rowheader "Графит" [ref=e152]
+            - cell "4, 6 мм" [ref=e153]
+            - cell "Тонированное серое отражение — строгий вид для тёмных и минималистичных интерьеров" [ref=e154]
+          - row [ref=e155]:
+            - rowheader "Состаренное" [ref=e156]
+            - cell "4 мм" [ref=e157]
+            - cell "Зеркало с рисунком «патины» — для классики, лофта и декоративных панно" [ref=e158]
+    - generic [ref=e160]:
+      - generic [ref=e161]:
+        - heading "Из чего складывается цена" [level=2] [ref=e162]
+        - paragraph [ref=e163]: Пришлите размеры и исполнение — посчитаем стоимость по вашему зеркалу, а не по каталогу
+      - generic [ref=e164]:
+        - generic [ref=e165]:
+          - heading "Площадь и толщина" [level=3] [ref=e166]
+          - paragraph [ref=e167]: Основа цены — квадратные метры полотна; зеркало 6 мм дороже 4 мм.
+        - generic [ref=e168]:
+          - heading "Вид зеркала" [level=3] [ref=e169]
+          - paragraph [ref=e170]: Серебро дешевле осветлённого, тонированного и состаренного.
+        - generic [ref=e171]:
+          - heading "Форма и кромка" [level=3] [ref=e172]
+          - paragraph [ref=e173]: Круг, овал и фигурный рез сложнее прямоугольника; фацет считается отдельно.
+        - generic [ref=e174]:
+          - heading "Подсветка" [level=3] [ref=e175]
+          - paragraph [ref=e176]: Тип подсветки, длина ленты, блок питания и способ включения. Два контура дороже одного.
+        - generic [ref=e177]:
+          - heading "Рама и опции" [level=3] [ref=e178]
+          - paragraph [ref=e179]: Рама, подогрев от запотевания, пескоструйный рисунок, отверстия и вырезы.
+        - generic [ref=e180]:
+          - heading "Монтаж и доставка" [level=3] [ref=e181]
+          - paragraph [ref=e182]: Зависят от размера полотна, этажа и основания стены.
+    - generic [ref=e184]:
+      - heading "Как заказать зеркало" [level=2] [ref=e186]
+      - list [ref=e187]:
+        - listitem [ref=e188]:
+          - generic [ref=e189]: "01"
+          - heading "Заявка" [level=3] [ref=e190]
+          - paragraph [ref=e191]: Пришлите размеры, фото стены или эскиз — либо просто опишите задачу. Подскажем форму, толщину и подсветку.
+        - listitem [ref=e192]:
+          - generic [ref=e193]: "02"
+          - heading "Расчёт" [level=3] [ref=e194]
+          - paragraph [ref=e195]: "Считаем стоимость по вашим размерам и выбранному исполнению: полотно, обработка, подсветка, рама, монтаж."
+        - listitem [ref=e196]:
+          - generic [ref=e197]: "03"
+          - heading "Замер" [level=3] [ref=e198]
+          - paragraph [ref=e199]: Если нужен монтаж, замерщик проверяет стену, розетки и выводы под питание, уточняет размеры на месте.
+        - listitem [ref=e200]:
+          - generic [ref=e201]: "04"
+          - heading "Изготовление" [level=3] [ref=e202]
+          - paragraph [ref=e203]: Режем полотно по размеру, обрабатываем кромку, делаем пескоструй и фацет, собираем подсветку и раму.
+        - listitem [ref=e204]:
+          - generic [ref=e205]: "05"
+          - heading "Доставка и монтаж" [level=3] [ref=e206]
+          - paragraph [ref=e207]: "Привозим и вешаем: на зеркальный клей или механический крепёж — в зависимости от основания стены и веса полотна."
+    - generic [ref=e209]:
+      - generic [ref=e210]:
+        - heading "Наши работы" [level=2] [ref=e211]
+        - link "Все работы →" [ref=e212] [cursor=pointer]:
+          - /url: /raboty
+      - generic [ref=e213]:
+        - figure "Прямоугольное зеркало с тёплой аурой" [ref=e214]:
+          - img "Прямоугольное зеркало с тёплой подсветкой за зеркалом над тумбой в ванной" [ref=e216]
+        - figure "Фронтальная подсветка через матовую полосу" [ref=e218]:
+          - img "Прямоугольное зеркало с фронтальной подсветкой через матовую полосу по периметру" [ref=e220]
+        - figure "Круглое зеркало с подсветкой-аурой" [ref=e222]:
+          - img "Круглое зеркало с подсветкой за зеркалом над подвесной тумбой в ванной" [ref=e224]
+        - figure "Арочные зеркала с подсветкой-аурой" [ref=e226]:
+          - img "Арочные зеркала с подсветкой за зеркалом над двойной раковиной из камня" [ref=e228]
+        - figure "Фигурное зеркало с подсветкой-аурой" [ref=e230]:
+          - img "Фигурное зеркало со скруглённым краем и мягкой подсветкой за зеркалом" [ref=e232]
+        - figure "Зеркало во всю стену с кольцевой подсветкой" [ref=e234]:
+          - img "Зеркальная стена от пола до потолка с кольцевой подсветкой у туалетного столика" [ref=e236]
+    - generic [ref=e239]:
+      - heading "Частые вопросы" [level=2] [ref=e240]
+      - generic [ref=e241]:
+        - group [ref=e242]:
+          - generic [ref=e243] [cursor=pointer]:
+            - heading "Чем аура отличается от фронтальной подсветки?" [level=3] [ref=e244]
+            - generic [aria-hidden] [ref=e245]: +
+        - group [ref=e246]:
+          - generic [ref=e247] [cursor=pointer]:
+            - heading "Можно ли сделать подсветку в зеркале нестандартной формы?" [level=3] [ref=e248]
+            - generic [aria-hidden] [ref=e249]: +
+        - group [ref=e250]:
+          - generic [ref=e251] [cursor=pointer]:
+            - heading "Какой свет лучше — тёплый или нейтральный?" [level=3] [ref=e252]
+            - generic [aria-hidden] [ref=e253]: +
+        - group [ref=e254]:
+          - generic [ref=e255] [cursor=pointer]:
+            - heading "Сколько стоит зеркало с подсветкой?" [level=3] [ref=e256]
+            - generic [aria-hidden] [ref=e257]: +
+        - group [ref=e258]:
+          - generic [ref=e259] [cursor=pointer]:
+            - heading "Зачем блок питания с запасом мощности?" [level=3] [ref=e260]
+            - generic [aria-hidden] [ref=e261]: +
+    - generic [ref=e263]:
+      - heading "Смотрите также" [level=2] [ref=e264]
+      - generic [ref=e265]:
+        - link "Прямоугольное зеркало с фронтальной подсветкой через матовую полосу по периметру Сенсорные зеркала на заказ Свет включается касанием зеркала — без выключателя на стене и с регулировкой яркости Подробнее →" [ref=e266] [cursor=pointer]:
+          - /url: /sensornye-zerkala
+          - img "Прямоугольное зеркало с фронтальной подсветкой через матовую полосу по периметру" [ref=e268]
+          - generic [ref=e269]:
+            - heading "Сенсорные зеркала на заказ" [level=3] [ref=e270]
+            - paragraph [ref=e271]: Свет включается касанием зеркала — без выключателя на стене и с регулировкой яркости
+            - generic [ref=e272]: Подробнее →
+        - link "Зеркало с тёплой подсветкой по контуру на стене из серого керамогранита Зеркала с подогревом (антизапотевание) После горячего душа зеркало остаётся чистым — нагревательный элемент за полотном не даёт осесть пару Подробнее →" [ref=e273] [cursor=pointer]:
+          - /url: /zerkala-s-podogrevom
+          - img "Зеркало с тёплой подсветкой по контуру на стене из серого керамогранита" [ref=e275]
+          - generic [ref=e276]:
+            - heading "Зеркала с подогревом (антизапотевание)" [level=3] [ref=e277]
+            - paragraph [ref=e278]: После горячего душа зеркало остаётся чистым — нагревательный элемент за полотном не даёт осесть пару
+            - generic [ref=e279]: Подробнее →
+        - link "Арочные зеркала с подсветкой за зеркалом над двойной раковиной из камня Зеркала в ванную на заказ Точно по ширине тумбы или ниши — с подсветкой, сенсором и подогревом от запотевания Подробнее →" [ref=e280] [cursor=pointer]:
+          - /url: /zerkala-v-vannuyu
+          - img "Арочные зеркала с подсветкой за зеркалом над двойной раковиной из камня" [ref=e282]
+          - generic [ref=e283]:
+            - heading "Зеркала в ванную на заказ" [level=3] [ref=e284]
+            - paragraph [ref=e285]: Точно по ширине тумбы или ниши — с подсветкой, сенсором и подогревом от запотевания
+            - generic [ref=e286]: Подробнее →
+        - link "Круглое зеркало с подсветкой за зеркалом над подвесной тумбой в ванной Круглые зеркала на заказ Любой диаметр — с аурой за зеркалом, в тонкой металлической раме или с полированной кромкой Подробнее →" [ref=e287] [cursor=pointer]:
+          - /url: /kruglye-zerkala
+          - img "Круглое зеркало с подсветкой за зеркалом над подвесной тумбой в ванной" [ref=e289]
+          - generic [ref=e290]:
+            - heading "Круглые зеркала на заказ" [level=3] [ref=e291]
+            - paragraph [ref=e292]: Любой диаметр — с аурой за зеркалом, в тонкой металлической раме или с полированной кромкой
+            - generic [ref=e293]: Подробнее →
+        - link "Два зеркала-капсулы в тонкой чёрной металлической раме над раковиной Зеркала в раме на заказ Тонкая металлическая рама, алюминиевый профиль или П-профиль — по размеру и в цвет интерьера Подробнее →" [ref=e294] [cursor=pointer]:
+          - /url: /zerkala-v-rame
+          - img "Два зеркала-капсулы в тонкой чёрной металлической раме над раковиной" [ref=e296]
+          - generic [ref=e297]:
+            - heading "Зеркала в раме на заказ" [level=3] [ref=e298]
+            - paragraph [ref=e299]: Тонкая металлическая рама, алюминиевый профиль или П-профиль — по размеру и в цвет интерьера
+            - generic [ref=e300]: Подробнее →
+        - link "Прямоугольное зеркало без рамы и без подсветки на мраморной стене над раковиной Зеркала без подсветки на заказ Классическое полотно точно по размеру проёма — с полированной кромкой, фацетом или в раме Подробнее →" [ref=e301] [cursor=pointer]:
+          - /url: /zerkala-bez-podsvetki
+          - img "Прямоугольное зеркало без рамы и без подсветки на мраморной стене над раковиной" [ref=e303]
+          - generic [ref=e304]:
+            - heading "Зеркала без подсветки на заказ" [level=3] [ref=e305]
+            - paragraph [ref=e306]: Классическое полотно точно по размеру проёма — с полированной кромкой, фацетом или в раме
+            - generic [ref=e307]: Подробнее →
+    - generic [ref=e309]:
+      - generic [ref=e310]: "По исполнению:"
+      - generic [ref=e311]:
+        - link "Зеркала без подсветки на заказ" [ref=e312] [cursor=pointer]:
+          - /url: /zerkala-bez-podsvetki
+        - link "Зеркала в раме на заказ" [ref=e313] [cursor=pointer]:
+          - /url: /zerkala-v-rame
+        - link "Сенсорные зеркала на заказ" [ref=e314] [cursor=pointer]:
+          - /url: /sensornye-zerkala
+        - link "Зеркала с подогревом (антизапотевание)" [ref=e315] [cursor=pointer]:
+          - /url: /zerkala-s-podogrevom
+        - link "Зеркала с фацетом на заказ" [ref=e316] [cursor=pointer]:
+          - /url: /zerkala-s-facetom
+        - link "Зеркала с пескоструйным рисунком" [ref=e317] [cursor=pointer]:
+          - /url: /zerkala-s-peskostrujnym-risunkom
+        - link "Зеркальное панно на заказ" [ref=e318] [cursor=pointer]:
+          - /url: /zerkalnoe-panno
+        - link "Тонированные и декоративные зеркала" [ref=e319] [cursor=pointer]:
+          - /url: /tonirovannye-zerkala
+    - generic [ref=e322]:
+      - generic [ref=e323]:
+        - heading "Рассчитаем зеркало по вашим размерам" [level=2] [ref=e324]
+        - paragraph [ref=e325]: Оставьте телефон и, если знаете, размеры. Перезвоним, уточним исполнение и пришлём стоимость.
+        - paragraph [ref=e326]: "Или позвоните:"
+        - link "+7 (495) 148-65-78" [ref=e327] [cursor=pointer]:
+          - /url: tel:+74951486578
+      - generic [ref=e329]:
+        - generic [ref=e330]:
+          - generic [ref=e331]:
+            - generic [ref=e332]: Имя
+            - textbox "Имя" [ref=e333]
+          - generic [ref=e334]:
+            - generic [ref=e335]: Телефон *
+            - textbox "Телефон *" [ref=e336]:
+              - /placeholder: "+7"
+        - generic [ref=e337]:
+          - generic [ref=e338]: Размеры зеркала, если знаете
+          - textbox "Размеры зеркала, если знаете" [ref=e339]:
+            - /placeholder: например, 800 × 600 мм
+        - generic [ref=e340]:
+          - generic [ref=e341]: Что нужно
+          - textbox "Что нужно" [ref=e342]:
+            - /placeholder: Подсветка, форма, рама, куда вешать
+        - generic [ref=e343]:
+          - checkbox "Согласен на обработку персональных данных по политике конфиденциальности" [ref=e344]
+          - generic [ref=e345]:
+            - text: Согласен на обработку персональных данных по
+            - link "политике конфиденциальности" [ref=e346] [cursor=pointer]:
+              - /url: /politika-konfidencialnosti
+        - button "Получить расчёт" [ref=e347]
+  - contentinfo [ref=e348]:
+    - generic [ref=e349]:
+      - generic [ref=e350]:
+        - link "M-Glass — зеркала на заказ, на главную" [ref=e351] [cursor=pointer]:
+          - /url: /
+          - generic [ref=e354]:
+            - generic [ref=e355]: M-Glass
+            - generic [ref=e356]: зеркала на заказ
+        - paragraph [ref=e357]: Зеркала на заказ по вашим размерам. Москва и Московская область.
+        - link "+7 (495) 148-65-78" [ref=e358] [cursor=pointer]:
+          - /url: tel:+74951486578
+      - generic [ref=e359]:
+        - generic [ref=e360]: Исполнение
+        - list [ref=e361]:
+          - listitem [ref=e362]:
+            - link "Зеркала с подсветкой на заказ" [ref=e363] [cursor=pointer]:
+              - /url: /zerkala-s-podsvetkoj
+          - listitem [ref=e364]:
+            - link "Зеркала без подсветки на заказ" [ref=e365] [cursor=pointer]:
+              - /url: /zerkala-bez-podsvetki
+          - listitem [ref=e366]:
+            - link "Зеркала в раме на заказ" [ref=e367] [cursor=pointer]:
+              - /url: /zerkala-v-rame
+          - listitem [ref=e368]:
+            - link "Сенсорные зеркала на заказ" [ref=e369] [cursor=pointer]:
+              - /url: /sensornye-zerkala
+          - listitem [ref=e370]:
+            - link "Зеркала с подогревом (антизапотевание)" [ref=e371] [cursor=pointer]:
+              - /url: /zerkala-s-podogrevom
+          - listitem [ref=e372]:
+            - link "Зеркала с фацетом на заказ" [ref=e373] [cursor=pointer]:
+              - /url: /zerkala-s-facetom
+          - listitem [ref=e374]:
+            - link "Зеркала с пескоструйным рисунком" [ref=e375] [cursor=pointer]:
+              - /url: /zerkala-s-peskostrujnym-risunkom
+          - listitem [ref=e376]:
+            - link "Зеркальное панно на заказ" [ref=e377] [cursor=pointer]:
+              - /url: /zerkalnoe-panno
+          - listitem [ref=e378]:
+            - link "Тонированные и декоративные зеркала" [ref=e379] [cursor=pointer]:
+              - /url: /tonirovannye-zerkala
+      - generic [ref=e380]:
+        - generic [ref=e381]: Для помещения
+        - list [ref=e382]:
+          - listitem [ref=e383]:
+            - link "Зеркала в ванную на заказ" [ref=e384] [cursor=pointer]:
+              - /url: /zerkala-v-vannuyu
+          - listitem [ref=e385]:
+            - link "Зеркала в прихожую на заказ" [ref=e386] [cursor=pointer]:
+              - /url: /zerkala-v-prihozhuyu
+          - listitem [ref=e387]:
+            - link "Зеркала в полный рост на заказ" [ref=e388] [cursor=pointer]:
+              - /url: /zerkala-v-polnyj-rost
+      - generic [ref=e389]:
+        - generic [ref=e390]: Форма
+        - list [ref=e391]:
+          - listitem [ref=e392]:
+            - link "Круглые зеркала на заказ" [ref=e393] [cursor=pointer]:
+              - /url: /kruglye-zerkala
+          - listitem [ref=e394]:
+            - link "Овальные зеркала на заказ" [ref=e395] [cursor=pointer]:
+              - /url: /ovalnye-zerkala
+          - listitem [ref=e396]:
+            - link "Арочные и фигурные зеркала" [ref=e397] [cursor=pointer]:
+              - /url: /arochnye-zerkala
+    - generic [ref=e398]:
+      - generic [ref=e399]: © 2019–2026 M-Glass. ИП Мухаморов Владислав Сергеевич
+      - generic [ref=e400]:
+        - link "Для спортзала" [ref=e401] [cursor=pointer]:
+          - /url: /zerkala-dlya-sportzala
+        - link "Для салонов красоты" [ref=e402] [cursor=pointer]:
+          - /url: /zerkala-dlya-salonov-krasoty
+        - link "Резка зеркал" [ref=e403] [cursor=pointer]:
+          - /url: /rezka-zerkal
+        - link "Установка зеркал" [ref=e404] [cursor=pointer]:
+          - /url: /ustanovka-zerkal
+        - link "Работы" [ref=e405] [cursor=pointer]:
+          - /url: /raboty
+        - link "Контакты" [ref=e406] [cursor=pointer]:
+          - /url: /kontakty
+        - link "Политика конфиденциальности" [ref=e407] [cursor=pointer]:
+          - /url: /politika-konfidencialnosti
+  - alert [ref=e408]
