@@ -279,9 +279,9 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   const [flSoftClose, setFlSoftClose] = useState(false)
   const [flTempering, setFlTempering] = useState(false)
   const [flGlassId, setFlGlassId] = useState<number | null>(null)
-  // Стекло в лофте опционально: цех продаёт и голый каркас, а стекло тогда
-  // считается отдельной позицией просчёта.
-  const [flWithGlass, setFlWithGlass] = useState(true)
+  // Стекло в лофте по умолчанию НЕ считаем (решение владельца 03.12.2026): заказчик
+  // лофта стеклит сам либо стекло идёт отдельной позицией просчёта. Галку можно вернуть.
+  const [flWithGlass, setFlWithGlass] = useState(false)
   // Деталировка стационарной перегородки: ширины стёкол через запятую (0914-4:
   // «420, 1150, 420»), стойки 40×20 между секциями и отверстия из чертежа.
   // Пусто — делим проём поровну и считаем отверстия по шагу.
