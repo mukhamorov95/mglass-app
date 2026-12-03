@@ -48,6 +48,7 @@ export const SENSITIVE_TABLES = new Set([
   'security_audit_runs',   // сам отчёт прогона — список дыр
   'upd_registry',          // реестр выданных УПД: номера, даты, покупатели, суммы
   'upd_series',            // первый номер серии УПД на год — задаёт бухгалтер
+  'upd_downloads',         // кто и когда забрал УПД: журнал доступа, и тому, за кем он ведётся, не открыт
   'manager_schedules', 'wazzup_outgoing_messages', 'manager_coaching',
   'b2b_rates',        // закалка, кромка, мин. цены — себестоимость B2B
   'coaching_effect',  // результат человека по дням

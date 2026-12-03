@@ -24,7 +24,10 @@ describe('объединённый счёт кабинета', () => {
     const t = computeInvoiceTotals(m)
     expect(t.totalPay).toBe(1390.01)
     expect(Math.round(t.lineSums.reduce((s, x) => s + x, 0) * 100) / 100).toBe(1390.01)
-    expect(m.items[0].comment).toBe('заказ 00001')
+    // С 03.12.2026 номер заказа у строки — поле orderNo, а не приписка к комментарию:
+    // документ ставит заголовок группы над строками заказа (PR #1181).
+    expect(m.items[0].orderNo).toBe('00001')
+    expect(m.items.at(-1)?.orderNo).toBe('00002')
     expect(m.items).toHaveLength(3)
   })
 })
