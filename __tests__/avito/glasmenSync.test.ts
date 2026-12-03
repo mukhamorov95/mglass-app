@@ -4,7 +4,8 @@ import { newMessages, toEvent, shouldNotify, syncGlasmenChats } from '@/lib/avit
 import type { ApplyResult, ApplyOpts } from '@/lib/b2b/avitoInquiryApply'
 import type { AvitoEvent } from '@/lib/b2b/avitoInquiry'
 
-const OWN = 191717891
+// Выдуманный id кабинета: настоящий в репозиторий не кладём.
+const OWN = 100000001
 
 const msg = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   msgId: 'm1', chatId: 'c1', authorId: 777, text: 'привет', at: '2026-12-03T10:00:00.000Z', isSystem: false, ...over,
