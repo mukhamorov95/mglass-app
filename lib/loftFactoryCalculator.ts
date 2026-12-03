@@ -1,7 +1,9 @@
 // Себестоимость лофт-изделий для B2B по реальному конструктиву цеха:
 // несущий профиль 40×20×1.5; штапик 15×15×1.5 С ДВУХ СТОРОН стекла — одна
 // сторона приваривается, вторая прикручивается через бонки с резьбой в 40×20;
-// на штапик клеится Е-уплотнитель (оконный) с обеих сторон; стекло 4 мм.
+// на штапик клеится Е-уплотнитель (оконный) с обеих сторон.
+// Стекло и крепление к стене/полу в лофт НЕ входят (решение владельца 03.12.2026):
+// стекло считают отдельной позицией в калькуляторе, крепит объект другая сторона.
 // Работа сварщика — ₽/м² изделия; покраска порошковая по RAL — ₽/печку
 // (один лофт помещается в одну печку). Ставки — из таблицы loft_rates.
 // Детерминированный чистый TypeScript — никакого LLM в ценах.
@@ -27,17 +29,8 @@ export type LoftFactoryInputs = {
   // Стойки 40×20 между секциями. У стационарной перегородки их по умолчанию НЕТ:
   // на чертеже 0914-4 одна рама по периметру, а секции делит только штапик.
   mullions?: boolean
-  // Отверстия из деталировки — перекрывают расчёт по шагу (на чертеже 28 и 11).
+  // Отверстия штапика из деталировки — перекрывают расчёт по шагу (на чертеже 28).
   bonkaPointsOverride?: number
-  anchorPointsOverride?: number
-  glassCostPerM2: number
-  glassName: string
-  // Стекло опционально: цех продаёт и голый каркас (заказчик стеклит сам либо
-  // стекло считается отдельной позицией). Без него не считаем ни само стекло,
-  // ни закалку, ни остекление-сборку — этой работы физически не будет.
-  withGlass?: boolean
-  tempering: boolean
-  temperingCostPerM2: number
 }
 
 export type LoftCostLine = { name: string; qty: number; unit: string; price: number; total: number; note?: string }
@@ -47,10 +40,10 @@ export type LoftFactoryResult = {
   profileM: number        // пог.м трубы 40×20
   shtapikM: number        // пог.м трубы 15×15 (обе стороны)
   bonkaPoints: number     // точек крепежа штапика (бонка+винт+отверстие)
-  anchorPoints: number    // точек крепления рамы к стене/полу
   glassCount: number
   glassAreaM2: number
-  /** Размеры стёкол по деталировке: что уйдёт в раскрой и в чертёж. */
+  /** Размеры стёкол: в себестоимость лофта они не входят, но по ним считают стекло
+   *  отдельной позицией и по ним же сверяют чертёж. */
   glassPanes: { widthMm: number; heightMm: number; qty: number }[]
   weightKg: number
   costLines: LoftCostLine[]
@@ -150,14 +143,8 @@ export function calcLoftFactory(p: LoftFactoryInputs, rates: LoftRates): LoftFac
   const bonkaPoints = p.bonkaPointsOverride != null && p.bonkaPointsOverride >= 0
     ? Math.round(p.bonkaPointsOverride)
     : Math.ceil(gridPerFaceMm / bonkaStep)
-  // Крепление рамы к стене/полу (на чертеже 11 отверстий + анкер Ø25×95).
-  const anchorStep = rate('anchor_step_mm') > 0 ? rate('anchor_step_mm') : 0
-  const anchorPoints = p.anchorPointsOverride != null && p.anchorPointsOverride >= 0
-    ? Math.round(p.anchorPointsOverride)
-    : (anchorStep > 0 ? Math.ceil(frameMm / anchorStep) : 0)
-  // К стене/полу крепится любая перегородка. Ни числа из деталировки, ни шага в
-  // справочнике — это пробел, а не «креплений нет».
-  if (anchorPoints === 0) missing.push('Крепление рамы к стене/полу: нет числа из деталировки и шага anchor_step_mm в справочнике')
+  // Крепление к стене и полу в цену лофта НЕ входит: монтирует его другая сторона
+  // (решение владельца 03.12.2026). Ни анкеров, ни сверловки под них здесь нет.
   // Е-уплотнитель на оба штапика
   const sealM = shtapikM
   // Притвор (полоса 30×2) — на распашных дверях
@@ -182,14 +169,6 @@ export function calcLoftFactory(p: LoftFactoryInputs, rates: LoftRates): LoftFac
     price: rate('bonka'), total: Math.round(bonkaPoints * rate('bonka')),
     note: p.bonkaPointsOverride != null ? 'из деталировки' : `шаг ${bonkaStep} мм`,
   })
-  if (anchorPoints > 0) {
-    if (rate('anchor_point') > 0) lines.push({
-      name: 'Крепление рамы к стене/полу (анкер, сверловка)', qty: anchorPoints, unit: 'точка',
-      price: rate('anchor_point'), total: Math.round(anchorPoints * rate('anchor_point')),
-      note: p.anchorPointsOverride != null ? 'из деталировки' : `шаг ${anchorStep} мм`,
-    })
-    else missing.push('Крепление рамы к стене/полу: нет ставки anchor_point в справочнике лофта')
-  }
   if (pritvorM > 0 && rate('strip_pritvor') > 0) lines.push({
     name: 'Притвор — полоса 30×2', qty: r2(pritvorM), unit: 'пог.м',
     price: rate('strip_pritvor'), total: Math.round(pritvorM * rate('strip_pritvor')),
@@ -219,11 +198,11 @@ export function calcLoftFactory(p: LoftFactoryInputs, rates: LoftRates): LoftFac
     specParts.push(`стационарная · ${glassW.length} секц.${p.mullions ? ' со стойками 40×20' : ''}`)
   }
 
-  // ── Стекло ────────────────────────────────────────────────────────────
-  const withGlass = p.withGlass !== false
-  const waste = 1 + Math.max(0, rate('glass_waste_pct')) / 100
-  const glassAreaM2 = withGlass ? glassAreaNetM2 * waste : 0
-  // Размеры стёкол — как в деталировке: по ним режут и по ним же сверяют чертёж.
+  // ── Стекло — ТОЛЬКО размеры, без денег ────────────────────────────────
+  // Лофт-изделие продаётся каркасом: стекло считают отдельной позицией в
+  // калькуляторе (решение владельца 03.12.2026). Поэтому ни стекла, ни закалки,
+  // ни полировки кромки, ни остекления в этих строках нет — иначе они попадут
+  // в счёт дважды. Геометрия остаётся: по ней задают сетку штапика и режут стекло.
   const sizes = new Map<string, { widthMm: number; heightMm: number; qty: number }>()
   for (const w of glassW) {
     const key = `${Math.round(w)}×${Math.round(glassHeightMm)}`
@@ -232,22 +211,6 @@ export function calcLoftFactory(p: LoftFactoryInputs, rates: LoftRates): LoftFac
     else sizes.set(key, { widthMm: Math.round(w), heightMm: Math.round(glassHeightMm), qty: rows })
   }
   const glassPanes = [...sizes.values()]
-  if (withGlass) lines.push({
-    name: p.glassName, qty: r2(glassAreaM2), unit: 'м²', price: p.glassCostPerM2,
-    total: Math.round(glassAreaM2 * p.glassCostPerM2),
-    note: `${glassPanes.map(g => `${g.qty}×${g.widthMm}×${g.heightMm}`).join(', ')}, отход ${rate('glass_waste_pct')}%`,
-  })
-  if (withGlass && p.tempering && p.temperingCostPerM2 > 0)
-    lines.push({ name: 'Закалка', qty: r2(glassAreaM2), unit: 'м²', price: p.temperingCostPerM2, total: Math.round(glassAreaM2 * p.temperingCostPerM2) })
-  // Полировка кромки по периметру — требование чертежа. Нет ставки — говорим прямо,
-  // а не считаем в ноль: молча пропущенная работа занижает себестоимость.
-  if (withGlass) {
-    if (rate('glass_edge_m') > 0) lines.push({
-      name: 'Полировка кромки стекла по периметру', qty: r2(glassPerimM), unit: 'пог.м',
-      price: rate('glass_edge_m'), total: Math.round(glassPerimM * rate('glass_edge_m')),
-    })
-    else missing.push('Полировка кромки стекла: нет ставки glass_edge_m в справочнике лофта')
-  }
 
   // ── Работы ────────────────────────────────────────────────────────────
   const metalM = profileM + shtapikM + pritvorM
@@ -258,23 +221,17 @@ export function calcLoftFactory(p: LoftFactoryInputs, rates: LoftRates): LoftFac
     lines.push({ name: 'Работа сварщика', qty: r2(areaM2), unit: 'м²', price: rate('weld_m2'), total: Math.round(areaM2 * rate('weld_m2')) })
   if (rate('paint_oven') > 0)
     lines.push({ name: 'Покраска порошковая (RAL)', qty: 1, unit: 'печка', price: rate('paint_oven'), total: Math.round(rate('paint_oven')) })
-  // Сборка — ₽/м² изделия (ставка glazing_m2); старая ставка ₽/стекло — фолбэк
-  if (withGlass && rate('glazing_m2') > 0)
-    lines.push({ name: 'Остекление и сборка', qty: r2(areaM2), unit: 'м²', price: rate('glazing_m2'), total: Math.round(areaM2 * rate('glazing_m2')) })
-  else if (withGlass && rate('glazing_glass') > 0)
-    lines.push({ name: 'Остекление и сборка', qty: glassCount, unit: 'стекло', price: rate('glazing_glass'), total: Math.round(glassCount * rate('glazing_glass')) })
 
   const totalCost = lines.reduce((s, l) => s + l.total, 0)
-  const weightKg = profileM * W_PROFILE + shtapikM * W_SHTAPIK + (withGlass ? glassAreaNetM2 * 10 : 0)
+  const weightKg = profileM * W_PROFILE + shtapikM * W_SHTAPIK   // каркас без стекла
 
   return {
     areaM2: r2(areaM2),
     profileM: r2(profileM),
     shtapikM: r2(shtapikM),
     bonkaPoints,
-    anchorPoints,
     glassCount,
-    glassAreaM2: r2(glassAreaM2),
+    glassAreaM2: r2(glassAreaNetM2),   // чистая площадь: сколько стекла считать отдельно
     glassPanes,
     weightKg: Math.round(weightKg * 10) / 10,
     costLines: lines,
@@ -285,9 +242,8 @@ export function calcLoftFactory(p: LoftFactoryInputs, rates: LoftRates): LoftFac
       isFixed
         ? `стёкла ${glassPanes.map(g => `${g.qty}×${g.widthMm}`).join(' + ')} × ${Math.round(glassHeightMm)}`
         : `створка ${Math.round(leafW)}×${Math.round(leafH)}`,
-      withGlass ? `${rows} стекла по вертикали` : null,
-      withGlass ? p.glassName : 'без стекла (каркас)',
-      withGlass && p.tempering ? 'закалка' : null,
+      rows > 1 ? `${rows} стекла по вертикали` : null,
+      'каркас без стекла (стекло — отдельная позиция)',
       'покраска RAL',
     ].filter(Boolean).join(' · '),
   }
