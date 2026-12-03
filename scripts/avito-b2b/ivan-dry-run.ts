@@ -53,9 +53,11 @@ async function main() {
     try {
       const turn = await runAvitoManager(history, {}, { knowledge })
       const d = decideNextAction(turn.flags)
-      const reply = d.handoff || turn.needs_human
-        ? handoffReply(turn.reply, !!turn.extracted.phone)
-        : turn.reply
+      // Как в вебхуке: хвост «передаю менеджеру» добавляется только при передаче, а не
+      // при дисквалификации — иначе отказ «не наш профиль» заканчивался бы просьбой
+      // оставить телефон. Условие скопировано из app/api/avito/webhook/route.ts.
+      const handoff = d.action === 'handoff' || d.action === 'close_measure' || turn.needs_human
+      const reply = handoff ? handoffReply(turn.reply, !!turn.extracted.phone) : turn.reply
       console.log(`ИВАН: ${reply}`)
       console.log(`  лимит ${turn.budget} симв., сокращение: ${turn.shortened}`)
       console.log(`  действие кода: ${d.action} (${d.reason}); нужен человек: ${turn.needs_human}`)
