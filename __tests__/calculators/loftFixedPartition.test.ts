@@ -4,7 +4,8 @@ import { calcLoftFactory, type LoftFactoryInputs, type LoftRates } from '@/lib/l
 // Стационарная перегородка по чертежу 0914-4 (Небесный бульвар, 03.12.2026):
 // рама 40×20 — 2050×2624, стёкла 420/1150/420 × 2574 (Аквалайт 4 мм), штапик 15×15
 // с двух сторон (одна грань приварная, вторая на бонках), 28 отверстий штапика к раме
-// и 11 отверстий крепления к стене/полу.
+// и 11 отверстий крепления к стене/полу (их владелец не считает: 03.12.2026
+// лофт продаётся каркасом — стекло отдельной позицией, крепёж к стене не наш).
 //
 // До 03.12.2026 модель строила раму 40×20 ВОКРУГ КАЖДОЙ секции и делила проём поровну:
 // на этом изделии выходило 28,7 пог.м трубы вместо 9,35 и стёкла 608 мм вместо 420/1150.
@@ -12,16 +13,14 @@ import { calcLoftFactory, type LoftFactoryInputs, type LoftRates } from '@/lib/l
 
 const rates: LoftRates = {
   profile_40x20: 80, profile_shtapik: 40, bonka: 13, seal: 70,
-  consumables_m: 45, weld_m2: 1500, paint_oven: 8000, glazing_m2: 500, glass_waste_pct: 10,
+  consumables_m: 45, weld_m2: 1500, paint_oven: 8000,
 }
 
 const drawing: LoftFactoryInputs = {
   widthMm: 2050, heightMm: 2624,
   construction: 'fixed', doors: 0, fixedParts: 3, rows: 1,
-  paneWidthsMm: [420, 1150, 420], bonkaPointsOverride: 28, anchorPointsOverride: 11,
+  paneWidthsMm: [420, 1150, 420], bonkaPointsOverride: 28,
   handle: 'corner', softClose: false,
-  glassCostPerM2: 1000, glassName: 'Аквалайт 4 мм',
-  tempering: true, temperingCostPerM2: 500,
 }
 
 describe('стационарная перегородка 0914-4', () => {
@@ -64,7 +63,6 @@ describe('стационарная перегородка 0914-4', () => {
   it('отверстия берутся из деталировки, когда она есть', () => {
     const r = calcLoftFactory(drawing, rates)!
     expect(r.bonkaPoints).toBe(28)
-    expect(r.anchorPoints).toBe(11)
   })
 
   it('без деталировки отверстия считаются по шагу из справочника', () => {
@@ -74,26 +72,28 @@ describe('стационарная перегородка 0914-4', () => {
     expect(wider.bonkaPoints).toBeLessThan(auto.bonkaPoints)
   })
 
-  it('работа без ставки названа, а не посчитана в ноль', () => {
+  it('в себестоимости каркаса нет ни стекла, ни закалки, ни кромки, ни крепления к стене', () => {
+    // Ставки стекла и анкера в справочнике не действуют: лофт их не считает вовсе.
     const r = calcLoftFactory(drawing, rates)!
-    expect(r.missing.some(m => m.includes('Полировка кромки'))).toBe(true)
-    expect(r.missing.some(m => m.includes('Крепление рамы'))).toBe(true)
-    // Со ставками строки появляются, а предупреждения уходят
-    const full = calcLoftFactory(drawing, { ...rates, glass_edge_m: 150, anchor_point: 200 })!
-    expect(full.missing).toEqual([])
-    expect(full.costLines.map(l => l.name)).toContain('Полировка кромки стекла по периметру')
-    expect(full.totalCost).toBeGreaterThan(r.totalCost)
+    const withGlassRates = calcLoftFactory(drawing, {
+      ...rates, glass_edge_m: 150, anchor_point: 200, glazing_m2: 500, glass_waste_pct: 10,
+    })!
+    expect(withGlassRates.totalCost).toBe(r.totalCost)
+    const names = r.costLines.map(l => l.name).join(' | ')
+    for (const forbidden of ['Аквалайт', 'Закалка', 'Полировка', 'Остекление', 'Крепление']) {
+      expect(names).not.toContain(forbidden)
+    }
+    expect(r.missing).toEqual([])
   })
 
-  it('площадь стекла — по реальным панелям и с отходом справочника', () => {
+  it('площадь стекла остаётся чистой подсказкой для отдельной позиции', () => {
     const r = calcLoftFactory(drawing, rates)!
-    const net = (2 * 0.42 + 1.15) * 2.574
-    expect(r.glassAreaM2).toBeCloseTo(net * 1.1, 1)
+    expect(r.glassAreaM2).toBeCloseTo((2 * 0.42 + 1.15) * 2.574, 2)
   })
 })
 
 describe('створчатые конструкции не задеты', () => {
-  const swing: LoftFactoryInputs = { ...drawing, construction: 'swing', doors: 2, fixedParts: 0, paneWidthsMm: undefined, bonkaPointsOverride: undefined, anchorPointsOverride: undefined }
+  const swing: LoftFactoryInputs = { ...drawing, construction: 'swing', doors: 2, fixedParts: 0, paneWidthsMm: undefined, bonkaPointsOverride: undefined }
 
   it('у распашной створка — настоящая рама, металла больше периметра проёма', () => {
     const r = calcLoftFactory(swing, rates)!

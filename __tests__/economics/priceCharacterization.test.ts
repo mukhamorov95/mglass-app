@@ -101,7 +101,6 @@ describe('изделия производства: цена цеха и сост
       component(3, 'power_supply', 'Блок питания', 400), component(4, 'diffuser', 'Рассеиватель', 100)],
     matrix: [{ name: 'Серебро', price_type: 'cost', category: 'mirror', waste_pct: 10, t4: 1000, t5: null, t6: null, t8: null, t10: null }],
     mirrorCfg: cfg, loftCfg: cfg, mirrorNames: ['Серебро'],
-    loftGlasses: [{ id: 5, name: 'Стекло тест 8 мм', cost_price: 1800 }],
     // Ставки металлической рамы — как в mirror_frame_rates на проде (сверено 02.12.2026).
     // Пустой справочник здесь раньше подменялся запасными числами из кода; теперь
     // расчёт ставит 0 и называет пробел, поэтому фикстура несёт настоящие ставки.
@@ -111,9 +110,8 @@ describe('изделия производства: цена цеха и сост
     loftRates: {
       profile_40x20: 100, profile_shtapik: 100, bonka: 100, seal: 100, strip_pritvor: 100,
       hinge: 100, handle_set: 100, push_handle: 100, track_kit: 100, soft_close: 100,
-      consumables_m: 100, weld_m2: 100, paint_oven: 100, glazing_m2: 100, glazing_glass: 100,
-      glass_edge_m: 100, anchor_point: 100,
-      glass_waste_pct: 10, bonka_step_mm: 300, anchor_step_mm: 800,
+      consumables_m: 100, weld_m2: 100, paint_oven: 100,
+      bonka_step_mm: 300,
     },
     frameRates: { metal: 2000, cutting: 2000, welding: 2500, painting: 4000, assembly: 1500 },
     decorFrames: [], frameSupplierRows: [], minuteRates: null,
@@ -128,7 +126,7 @@ describe('изделия производства: цена цеха и сост
   })
 
   it('лофт', () => {
-    const q = calcFactoryLoft({ widthMm: 1200, heightMm: 2400, construction: 'fixed', doors: 0, fixedParts: 1, rows: 2, handle: 'none' as never, softClose: false, glassId: 5, tempering: false }, data)
+    const q = calcFactoryLoft({ widthMm: 1200, heightMm: 2400, construction: 'fixed', doors: 0, fixedParts: 1, rows: 2, handle: 'none' as never, softClose: false }, data)
     expect(q).not.toBeNull()
     expect({ cost: q!.factoryCostPiece, price: q!.prodPricePiece, lines: q!.costLines }).toMatchSnapshot()
   })
