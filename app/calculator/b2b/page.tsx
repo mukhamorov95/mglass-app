@@ -2563,6 +2563,16 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                       </div>
                     )}
                     {fKind === 'fmirror' && fmExtrasError && <p className="text-[12px] text-red-600 leading-snug">{fmExtrasError}</p>}
+                    {/* Лофт: пробел справочника виден сразу в расчёте, а не только при сохранении —
+                        иначе себестоимость выглядит полной, а работа в ней не посчитана. */}
+                    {fKind === 'floft' && !!factoryQuote.missing?.length && (
+                      <div className="border-t border-amber-200 pt-1 space-y-0.5">
+                        <p className="text-[11px] font-semibold text-amber-700">Нет ставки в справочнике — себестоимость занижена:</p>
+                        {factoryQuote.missing.map((m, i) => (
+                          <p key={i} className="text-[11px] text-amber-700 leading-snug">• {m}</p>
+                        ))}
+                      </div>
+                    )}
                     <p className="text-[10px] text-[#9a9a95]">{factoryQuote.spec}</p>
                     {isAdmin && !!factoryQuote.costLines?.length && (
                       <div className="pt-1 border-t border-[#f0f0ec]">
