@@ -13,6 +13,7 @@ import { confirmDialog } from '@/lib/dialog'
 import { updDocDate } from '@/lib/b2b/updLines'
 import { buildUpdBody, draftUpdView, issuedUpdView, moscowDate, nextUpdNumber, updDateError, updIssueBlockers, type UpdIssued } from '@/lib/b2b/updView'
 import type { UpdSeriesState } from '@/lib/b2b/updRegistry'
+import type { UpdInvoiceRef, UpdPaymentDoc } from '@/lib/b2b/updPaymentRefs'
 
 // А7 маршрута менеджерского контура: УПД у менеджера — тот же документ, что в кабинете
 // партнёра (components/UpdDocument). Этап 7 docs/b2b/ORDER_PANEL_ROUTE.md: пока УПД не выдан,
@@ -41,7 +42,9 @@ type Resp = {
   entities: B2BLegalEntity[]
   payerEntityId?: number | null
 }
-type UpdState = { issued: UpdIssued | null; series: UpdSeriesState[]; pendingSql: boolean; canIssue: boolean }
+type UpdState = { issued: UpdIssued | null; series: UpdSeriesState[]; pendingSql: boolean; canIssue: boolean
+  // Поле 5 (платёжка из выписки) и счёт в основании — считает сервер (Б1, Б2).
+  refs?: { paymentDocs: UpdPaymentDoc[]; invoiceRef: UpdInvoiceRef | null } }
 
 const money2 = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fmtDate = (s: string) => new Date(s).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -99,8 +102,8 @@ export default function ManagerUpdPage() {
   const view = useMemo(() => {
     if (issued) return issuedUpdView(issued)
     if (!data) return null
-    return draftUpdView(data.order, req, buyerName, docDate)
-  }, [issued, data, req, buyerName, docDate])
+    return draftUpdView(data.order, req, buyerName, docDate, upd?.refs)
+  }, [issued, data, req, buyerName, docDate, upd?.refs])
 
   const year = Number(docDate.slice(0, 4))
   const series = upd?.series.find(s => s.year === year) ?? null
@@ -108,7 +111,7 @@ export default function ManagerUpdPage() {
   const dateErr = data ? updDateError(docDate, data.order.created_at, moscowDate()) : null
   const blockers = view && !issued ? updIssueBlockers(view) : []
   // Расхождение заказа с выданным УПД: документ не меняется, но человек должен это видеть.
-  const currentTotal = data && issued ? buildUpdBody(data.order, req, buyerName, issued.doc_date).totals.sumIncVat : null
+  const currentTotal = data && issued ? buildUpdBody(data.order, req, buyerName, issued.doc_date, upd?.refs).totals.sumIncVat : null
 
   async function issue() {
     if (!view || !data || nextNumber == null || issuing) return

@@ -1,7 +1,7 @@
 'use client'
 
 import { forwardRef } from 'react'
-import type { UpdView } from '@/lib/b2b/updView'
+import { updBasisText, updPaymentText, type UpdView } from '@/lib/b2b/updView'
 
 // A11: Универсальный передаточный документ (статус 1). Раскладка — по подписанным УПД
 // компании (№ 455, 463, 519, 532, 08–09.2026; форма в ред. ПП от 23.01.2026 № 26): те же строки,
@@ -18,7 +18,9 @@ function longDate(s: string) {
 
 // draft — водяной знак «ЧЕРНОВИК» печатается тоже: невыданный УПД не должен уйти на подпись.
 const UpdDocument = forwardRef<HTMLDivElement, { view: UpdView; draft?: boolean }>(function UpdDocument({ view, draft = false }, ref) {
-  const { number: num, docDate, seller, buyer: b, contract, lines, totals } = view
+  const { number: num, docDate, seller, buyer: b, lines, totals } = view
+  const basis = updBasisText(view)
+  const paymentDoc = updPaymentText(view)
   const buyer = b.name
   const buyerInnKpp = [b.inn, b.kpp].filter(Boolean).join('/')
   const sellerInnKpp = `${seller.inn}/${seller.kpp}`
@@ -93,7 +95,7 @@ const UpdDocument = forwardRef<HTMLDivElement, { view: UpdView; draft?: boolean 
                 {field('ИНН/КПП продавца:', sellerInnKpp, '2б')}
                 {field('Грузоотправитель и его адрес:', 'он же', '3')}
                 {field('Грузополучатель и его адрес:', [buyer, b.address].filter(Boolean).join(' '), '4')}
-                {field('К платежно-расчетному документу', '№ ______ от ______', '5')}
+                {field('К платежно-расчетному документу', paymentDoc ?? '№ ______ от ______', '5')}
                 {field('Документ об отгрузке:', `Универсальный передаточный документ, № ${num} от ${fmtDate(docDate)}`, '5а')}
               </tbody></table>
               <table><tbody>
@@ -202,7 +204,7 @@ const UpdDocument = forwardRef<HTMLDivElement, { view: UpdView; draft?: boolean 
         </div>
 
         <table className="w-full mt-3"><tbody>
-          <tr><td className="whitespace-nowrap pr-2">Основание передачи (сдачи) / получения (приемки)</td><td className="border-b border-[#999] w-full">{contract}</td><td className="pl-1 text-[9px]">[10]</td></tr>
+          <tr><td className="whitespace-nowrap pr-2">Основание передачи (сдачи) / получения (приемки)</td><td className="border-b border-[#999] w-full">{basis}</td><td className="pl-1 text-[9px]">[10]</td></tr>
           <tr><td className="whitespace-nowrap pr-2">Данные о транспортировке и грузе</td><td className="border-b border-[#999]">&nbsp;</td><td className="pl-1 text-[9px]">[11]</td></tr>
         </tbody></table>
 
