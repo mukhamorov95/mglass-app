@@ -8,6 +8,7 @@ import { moscowDate, nextUpdNumber } from '@/lib/b2b/updView'
 import type { UpdSeriesState } from '@/lib/b2b/updRegistry'
 import type { UpdRegistryRow, UpdRegistryTotals } from '@/lib/b2b/updRegistryCsv'
 import type { UpdQueue } from '@/lib/b2b/updQueue'
+import { clientTookLabel, daysUntaken, EMPTY_SUMMARY, type UpdDownloadSummary } from '@/lib/b2b/updDownloads'
 
 // «Бухгалтерия → УПД» (этап 8 docs/b2b/ORDER_PANEL_ROUTE.md): серия номеров на год, реестр
 // выданных за месяц с выгрузкой для книги продаж и «ждут УПД» после переключения — с выдачей
@@ -23,6 +24,32 @@ type Data = {
   totals: UpdRegistryTotals | null
   gaps: number[]
   queue: (UpdQueue & { switchDay: string }) | null
+  // У4: кто брал документ, по id записи реестра. null — журнала ещё нет (не «никто не брал»).
+  downloads?: Record<number, UpdDownloadSummary> | null
+}
+
+// Журнал внутренний: клиент в кабинете его не видит (решение владельца 03.12.2026).
+const tookSummary = (d: Data['downloads'], r: UpdRegistryRow): UpdDownloadSummary | null | undefined =>
+  d == null ? undefined : (r.id != null ? d[r.id] ?? EMPTY_SUMMARY : undefined)
+
+function tookLabel(d: Data['downloads'], r: UpdRegistryRow): string {
+  const s = tookSummary(d, r)
+  if (s === undefined) return 'неизвестно'
+  const days = daysUntaken(s, r.issued_at)
+  if (days != null) return days >= 1 ? `не забрал · ${days} дн.` : 'не забрал'
+  return clientTookLabel(s)
+}
+
+const tookTone = (d: Data['downloads'], r: UpdRegistryRow): string => {
+  const s = tookSummary(d, r)
+  if (s === undefined) return 'text-[#9a9a95]'
+  return s?.client ? 'text-[#111110]' : 'text-amber-700'
+}
+
+// Сколько документов периода клиенты ещё не забрали. null — журнал не ведётся, цифры нет.
+function untakenCount(data: Data): number | null {
+  if (data.downloads == null) return null
+  return data.rows.filter(r => r.id != null && !(data.downloads![r.id]?.client)).length
 }
 
 const money2 = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -228,6 +255,7 @@ export default function UpdRegistryClient() {
                     <th className="py-2 pr-2 font-medium text-right">НДС</th>
                     <th className="py-2 pr-2 font-medium text-right">С НДС</th>
                     <th className="py-2 pr-2 font-medium">Заказ</th>
+                    <th className="py-2 pr-2 font-medium">Забрал клиент</th>
                     <th className="py-2 pr-4 sm:pr-0" />
                   </tr>
                 </thead>
@@ -242,6 +270,8 @@ export default function UpdRegistryClient() {
                       <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(r.vat)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap font-medium">{money2(r.sum_inc_vat)}</td>
                       <td className="py-2 pr-2 tabular-nums text-[#6b6b66]">{r.order_number ?? r.b2b_order_id}</td>
+                      {/* У4: «не брал» — повод напомнить, «неизвестно» — журнал ещё не пишется. */}
+                      <td className={`py-2 pr-2 ${tookTone(data.downloads, r)}`}>{tookLabel(data.downloads, r)}</td>
                       <td className="py-2 pr-4 sm:pr-0 text-right">
                         <Link href={`/accounting/upd/${r.b2b_order_id}`} className="text-[12px] text-blue-600 hover:underline whitespace-nowrap">🖨 Печать</Link>
                       </td>
@@ -251,11 +281,13 @@ export default function UpdRegistryClient() {
                 {data.totals && (
                   <tfoot>
                     <tr className="font-semibold text-[#111110]">
-                      <td colSpan={4} className="py-2 pl-4 sm:pl-0 pr-2">Итого: {data.totals.count} УПД</td>
+                      <td colSpan={4} className="py-2 pl-4 sm:pl-0 pr-2">
+                        Итого: {data.totals.count} УПД{untakenCount(data) != null ? ` · не забрали клиенты: ${untakenCount(data)}` : ''}
+                      </td>
                       <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(data.totals.sumNoVat)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(data.totals.vat)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(data.totals.sumIncVat)}</td>
-                      <td colSpan={2} />
+                      <td colSpan={3} />
                     </tr>
                   </tfoot>
                 )}

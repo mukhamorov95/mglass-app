@@ -9,6 +9,7 @@ import { orderRef } from '@/lib/b2b/todayPriorities'
 import { updDocDate } from '@/lib/b2b/updLines'
 import { moscowDate, nextUpdNumber, updDateError, updIssueBlockers } from '@/lib/b2b/updView'
 import { UPD_ACCOUNTING_ROLES, loadUpdIssued, loadUpdSeries } from '@/lib/b2b/updRegistry'
+import { loadUpdDownloads, logUpdDownload, type UpdDownloadSummary } from '@/lib/b2b/updDownloads'
 import { UPD_ORDER_COLS, buildUpdForOrder, issueUpdForOrder, parseEntityId, updOrderState, type UpdOrder } from '@/lib/b2b/updIssue'
 
 // УПД заказа в «Бухгалтерия → УПД» (этапы 8 и 8б docs/b2b/ORDER_PANEL_ROUTE.md). Выданный —
@@ -33,7 +34,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ orde
   const svc = createServiceClient()
   try {
     const issued = await loadUpdIssued(svc, id)
-    if (issued) return NextResponse.json({ issued })
+    if (issued) {
+      // У4: кто и когда брал документ. Наше открытие пишем сюда же — чтобы «скачал клиент»
+      // и «скачали мы» не слиплись в одну запись.
+      let downloads: UpdDownloadSummary | null = null
+      try { downloads = await loadUpdDownloads(svc, issued.id ?? 0) } catch { downloads = null }
+      if (issued.id) {
+        const me = await getSessionUser()
+        void logUpdDownload(svc, {
+          updId: issued.id, orderId: id, side: 'us', kind: 'open',
+          userId: me?.id ?? null, userName: me?.email ?? null,
+        })
+      }
+      return NextResponse.json({ issued, downloads })
+    }
 
     const order = await loadOrder(svc, id)
     if (!order) return NextResponse.json({ error: 'Заказ не найден' }, { status: 404 })
