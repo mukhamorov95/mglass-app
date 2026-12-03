@@ -31,11 +31,19 @@ export default function PartnerUpdPage({ params }: { params: Promise<{ id: strin
 
   const issued = data?.updIssued ?? null
 
+  // У4: о взятии документа сообщаем серверу — журнал ведём мы, клиенту он не показывается.
+  const noteTaken = (kind: 'pdf' | 'print') => {
+    void fetch(`/api/partner/order/${id}/upd`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }),
+    }).catch(() => {})
+  }
+
   async function downloadPdf() {
     if (!docRef.current || !issued) throw new Error('Документ не готов')
     setPdfErr(null)
     try {
       await deliverPdf(docRef.current, `УПД-${issued.number}-${issued.year}.pdf`, 'landscape')
+      noteTaken('pdf')
     } catch (e) {
       setPdfErr('Не удалось сформировать PDF — используйте «Печать» → «Сохранить как PDF».')
       throw e
@@ -57,7 +65,7 @@ export default function PartnerUpdPage({ params }: { params: Promise<{ id: strin
       <style>{'body{background:#ececea}'}</style>
       <div className="no-print" style={{ maxWidth: 1040, margin: '0 auto', padding: '18px 16px 0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <Link href={`/partner/order/${id}`} className="ghost">‹ К заказу</Link>
-        <button onClick={() => document.fonts.ready.then(() => window.print())} className="ghost" style={{ marginLeft: 'auto' }}>🖨 Печать</button>
+        <button onClick={() => { noteTaken('print'); document.fonts.ready.then(() => window.print()) }} className="ghost" style={{ marginLeft: 'auto' }}>🖨 Печать</button>
         <button onClick={() => { void downloadPdf().catch(() => {}) }} className="primary">⬇ Скачать PDF</button>
         {pdfErr && <span style={{ flexBasis: '100%', fontSize: 12.5, color: '#b91c1c' }}>{pdfErr}</span>}
       </div>

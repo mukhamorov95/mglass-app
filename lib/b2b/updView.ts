@@ -25,6 +25,8 @@ export type UpdBody = {
 export type UpdView = UpdBody & { number: string; docDate: string }
 
 export type UpdIssued = {
+  /** id записи реестра: по нему журнал скачиваний (У4) привязывает взятие документа. */
+  id?: number
   year: number; number: number; doc_date: string
   snapshot: UpdBody
   issued_at: string; issued_by_name: string | null

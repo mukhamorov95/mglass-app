@@ -5,6 +5,7 @@ import { mskDayKey } from '@/lib/time'
 import { UPD_ACCOUNTING_ROLES, loadUpdRegistry, loadUpdSeries, loadUpdYearNumbers } from '@/lib/b2b/updRegistry'
 import { registryXlsx, updRegistryCsv, updRegistryTotals, updSeriesGaps } from '@/lib/b2b/updRegistryCsv'
 import { loadUpdQueue } from '@/lib/accounting/updWaiting'
+import { loadUpdDownloadsMap, type UpdDownloadSummary } from '@/lib/b2b/updDownloads'
 
 // «Бухгалтерия → УПД» (этап 8 docs/b2b/ORDER_PANEL_ROUTE.md): реестр выданных УПД за период,
 // выгрузка для книги продаж, серия номеров и «ждут УПД».
@@ -66,7 +67,15 @@ export async function GET(req: NextRequest) {
     const gaps = cur ? updSeriesGaps(cur.start_number, await loadUpdYearNumbers(svc, year)) : []
     const queue = cur ? await loadUpdQueue(svc, mskDayKey(cur.set_at), year) : null
 
-    return NextResponse.json({ pendingSql: false, from, to, today, series, rows, totals: updRegistryTotals(rows), gaps, queue })
+    // У4: кто брал каждый документ. Карта по id записи реестра; null — журнала ещё нет,
+    // и колонка на экране скажет «неизвестно», а не «клиент не брал».
+    let downloads: Record<number, UpdDownloadSummary> | null = null
+    try {
+      const map = await loadUpdDownloadsMap(svc, rows.map(r => Number(r.id)).filter(Boolean))
+      if (map) downloads = Object.fromEntries(map)
+    } catch { downloads = null }
+
+    return NextResponse.json({ pendingSql: false, from, to, today, series, rows, totals: updRegistryTotals(rows), gaps, queue, downloads })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

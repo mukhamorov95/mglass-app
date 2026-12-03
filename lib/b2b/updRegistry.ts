@@ -17,7 +17,7 @@ export const missingSchema = (e: { code?: string; message: string }) =>
   ['42P01', '42703', '42883', 'PGRST202', 'PGRST204', 'PGRST205'].includes(e.code ?? '') ||
   /does not exist|schema cache|could not find/i.test(e.message)
 
-const ISSUED_COLS = 'year, number, doc_date, snapshot, issued_at, issued_by_name'
+const ISSUED_COLS = 'id, year, number, doc_date, snapshot, issued_at, issued_by_name'
 
 export async function loadUpdIssued(svc: SupabaseClient, orderId: number): Promise<UpdIssued | null> {
   const { data, error } = await svc.from('upd_registry').select(ISSUED_COLS).eq('b2b_order_id', orderId).maybeSingle()
@@ -76,7 +76,7 @@ export async function issueUpd(
   }
 }
 
-const REGISTRY_COLS = 'year, number, doc_date, b2b_order_id, order_number:snapshot->>orderNumber, buyer_name, buyer_inn, buyer_kpp, sum_no_vat, vat, sum_inc_vat, issued_at, issued_by_name'
+const REGISTRY_COLS = 'id, year, number, doc_date, b2b_order_id, order_number:snapshot->>orderNumber, buyer_name, buyer_inn, buyer_kpp, sum_no_vat, vat, sum_inc_vat, issued_at, issued_by_name'
 
 // Выданные за период по дате документа (книга продаж ведётся по дате отгрузки, а не выдачи).
 // null — таблиц ещё нет.

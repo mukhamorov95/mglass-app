@@ -5,6 +5,8 @@
 import { updVatRate } from '@/lib/b2b/updLines'
 
 export type UpdRegistryRow = {
+  /** id записи: по нему подтягивается журнал скачиваний (У4 docs/b2b/UPD_FLOW_ROUTE.md). */
+  id?: number
   year: number
   number: number
   doc_date: string
