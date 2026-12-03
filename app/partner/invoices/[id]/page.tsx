@@ -5,10 +5,11 @@ import Link from 'next/link'
 import { deliverPdf, useAutoDownload } from '@/lib/partner/docDownload'
 import { entityTitle, type B2BLegalEntity } from '@/lib/b2bLegalEntities'
 import InvoiceDocument, { type InvoiceOrder, type InvoiceRequisites } from '@/components/InvoiceDocument'
+import type { InvoiceBreakdownRow } from '@/lib/b2b/invoiceMath'
 
 // Объединённый счёт кабинета (25.11.2026): тот же документ InvoiceDocument, строки всех заказов
-// счёта, под каждой — номер заказа. Номер и сумма — из реестра счетов; оплата по нему
-// раскладывается на заказы, УПД — на каждый заказ отдельно.
+// счёта, сгруппированные по заказам, и разбивка по заказам внизу (03.12.2026) — по ней оплата
+// раскладывается на заказы, а УПД выписывается на каждый заказ отдельно.
 
 const EMPTY: InvoiceRequisites = { full_name: '', inn: '', kpp: '', ogrn: '', legal_address: '', bank_account: '', bank_name: '', bik: '', corr_account: '', supply_contract_no: '', supply_contract_date: '' }
 
@@ -21,7 +22,7 @@ function toReq(src: Record<string, unknown> | null | undefined): InvoiceRequisit
   }
 }
 
-type Resp = { order: InvoiceOrder & { client_name?: string }; client: Record<string, unknown> | null; entities: B2BLegalEntity[]; payerEntityId: number | null; orders: { id: number; no: string }[]; basis?: string | null }
+type Resp = { order: InvoiceOrder & { client_name?: string }; client: Record<string, unknown> | null; entities: B2BLegalEntity[]; payerEntityId: number | null; orders: { id: number; no: string }[]; basis?: string | null; breakdown?: InvoiceBreakdownRow[] }
 
 export default function PartnerCombinedInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -92,7 +93,7 @@ export default function PartnerCombinedInvoicePage({ params }: { params: Promise
         {pdfErr && <span style={{ flexBasis: '100%', fontSize: 12.5, color: '#b91c1c' }}>{pdfErr}</span>}
       </div>
 
-      <InvoiceDocument ref={docRef} order={data.order} requisites={req} buyerName={buyerName} basis={data.basis ?? null} orderNos={data.orders.map(o => o.no)} />
+      <InvoiceDocument ref={docRef} order={data.order} requisites={req} buyerName={buyerName} basis={data.basis ?? null} orderNos={data.orders.map(o => o.no)} breakdown={data.breakdown} />
     </>
   )
 }
