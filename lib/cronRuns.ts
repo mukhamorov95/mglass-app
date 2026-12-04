@@ -18,6 +18,7 @@ export const CRON_JOBS: { job: string; title: string; maxHours: number }[] = [
   { job: 'lead-distribution', title: 'Распределение заявок (каждые 5 мин)', maxHours: 1 },
   { job: 'pbx-calls-sync', title: 'Звонки АТС → pbx_calls (каждые 10 мин)', maxHours: 1 },
   { job: 'avito-glasmen-sync', title: 'Заявки Авито GLASMEN (каждые 10 мин)', maxHours: 2 },
+  { job: 'avito-stats', title: 'Статистика объявлений Авито (8:00)', maxHours: 26 },
   { job: 'ai-recommendations', title: 'AI-рекомендации (9:00)', maxHours: 26 },
   { job: 'live-health', title: 'Проверка «Всё ли работает» (9:30, 14:30)', maxHours: 26 },
   { job: 'gcal-installations', title: 'Выезды из календаря офиса (каждые 2 часа)', maxHours: 4 },
