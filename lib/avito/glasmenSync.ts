@@ -29,6 +29,7 @@ export type SyncReport = {
   fail?: ApiFail
   chats: number            // чатов в кабинете просмотрено
   chatsWithNews: number    // из них с новыми сообщениями
+  ourOutreach: number      // чатов пропущено: писали первыми мы, это не заявка
   messages: number         // сообщений применено
   created: number          // новых заявок
   answered: number         // заявок, отмеченных отвеченными (ответил человек в чате)
@@ -43,6 +44,23 @@ export function newMessages(msgs: ChatMessage[], since: string | null): ChatMess
   // Системные записи («пользователь создал чат») состояния заявки не меняют, а вот
   // пустое сообщение с фото — меняет: клиент прислал чертёж.
   return fresh.filter(m => !m.isSystem)
+}
+
+/**
+ * Чат, который начали мы сами, — не заявка. В кабинете лежат вперемешку оба вида: там,
+ * где мы продавец, первым всегда пишет клиент; там, где мы покупатель у чужого
+ * объявления, первыми пишем мы. Без этой проверки агент заводил заявку на любое
+ * ответное сообщение продавца — так в список попал чат про красную икру.
+ *
+ * Судим только когда видим начало чата. Выборка пришла ровно на лимит — значит могла
+ * быть обрезана, а какой конец отдаёт API (старый или новый), не задано: в этом случае
+ * чат считаем клиентским. Ошибиться в сторону лишней заявки дешевле, чем потерять
+ * настоящую.
+ */
+export function startedByUs(msgs: ChatMessage[], ownUserId: number, limit: number): boolean {
+  if (msgs.length >= limit) return false
+  const first = msgs.find(m => !m.isSystem)
+  return !!first && first.authorId === ownUserId
 }
 
 /** Сообщение API → событие заявки. Автор — мы или клиент, больше вариантов нет. */
@@ -73,7 +91,7 @@ export async function syncGlasmenChats(
   const now = deps.now ?? (() => new Date())
   const freshMinutes = opts.freshMinutes ?? 180
   const rep: SyncReport = {
-    ok: true, chats: 0, chatsWithNews: 0, messages: 0,
+    ok: true, chats: 0, chatsWithNews: 0, ourOutreach: 0, messages: 0,
     created: 0, answered: 0, reopened: 0, duplicates: 0, errors: [],
   }
 
@@ -89,7 +107,8 @@ export async function syncGlasmenChats(
     // В чате ничего нового с прошлого раза — не тратим запрос на его сообщения.
     if (seen && chat.lastAt && seen.lastAt && chat.lastAt <= seen.lastAt) continue
 
-    const msgs = await deps.chatMessages(chat.chatId, opts.messagesPerChat ?? 50)
+    const perChat = opts.messagesPerChat ?? 50
+    const msgs = await deps.chatMessages(chat.chatId, perChat)
     if (!msgs.ok) {
       // Один недоступный чат не останавливает обход; отказ доступа — останавливает,
       // потому что он относится ко всему кабинету, а не к этому чату.
@@ -99,6 +118,8 @@ export async function syncGlasmenChats(
       rep.errors.push(`${chat.chatId}: сообщения не прочитаны`)
       continue
     }
+
+    if (startedByUs(msgs.value, deps.ownUserId, perChat)) { rep.ourOutreach++; continue }
 
     const fresh = newMessages(msgs.value, seen?.lastAt ?? null)
     if (!fresh.length) continue

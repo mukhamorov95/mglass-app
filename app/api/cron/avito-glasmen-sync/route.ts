@@ -73,7 +73,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      chats: rep.chats, chatsWithNews: rep.chatsWithNews, messages: rep.messages,
+      chats: rep.chats, chatsWithNews: rep.chatsWithNews, ourOutreach: rep.ourOutreach,
+      messages: rep.messages,
       created: rep.created, answered: rep.answered, reopened: rep.reopened,
       duplicates: rep.duplicates, errors: rep.errors,
     })
