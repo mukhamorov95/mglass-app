@@ -57,7 +57,6 @@ export type FactoryData = {
   mirrorCfg: PricingCfg
   loftCfg: PricingCfg
   mirrorNames: string[]
-  loftGlasses: Material[]
   loftRates: LoftRates
   frameRates: Record<string, number>   // ставки металлической рамы зеркала (mirror_frame_rates)
   // Обрамление (В5): рамки из «Рамок зеркал», строки прайса поставщика, к которым они
@@ -174,7 +173,6 @@ export async function loadFactoryData(sb: SupabaseClient): Promise<FactoryData> 
     mirrorCfg: cfgFor('mirror'),
     loftCfg:   cfgFor('loft'),
     mirrorNames: getMatrixNames(matrix, 'cost', 'mirror'),
-    loftGlasses: retailMaterials.filter(m => m.category === 'стекло'),
     loftRates: Object.fromEntries(((lrs.data ?? []) as { key: string; value: number }[]).map(r => [r.key, Number(r.value)])),
     frameRates: Object.fromEntries(((mfr.data ?? []) as { key: string; value: number }[]).map(r => [r.key, Number(r.value)])),
     decorFrames,
@@ -399,27 +397,20 @@ export function calcFactoryLoft(
     widthMm: number; heightMm: number; construction: LoftConstruction
     doors: number; fixedParts: number; rows: number
     handle: LoftHandle; softClose: boolean
-    glassId: number | null; tempering: boolean
-    // Стекло опционально — цех продаёт и голый каркас (заказчик стеклит сам
-    // либо стекло идёт отдельной позицией просчёта).
-    withGlass?: boolean
+    // Деталировка: ширины стёкол, стойки между секциями, отверстия из чертежа.
+    paneWidthsMm?: number[]; mullions?: boolean
+    bonkaPointsOverride?: number
   },
   d: FactoryData,
 ): FactoryQuote | null {
   if (p.widthMm <= 0 || p.heightMm <= 0) return null
-  const withGlass = p.withGlass !== false
-  const glass = d.loftGlasses.find(m => m.id === p.glassId) ?? d.loftGlasses[0] ?? null
-  // Без стекла справочник не нужен: считаем каркас. Со стеклом — без позиции считать нечего.
-  if (withGlass && !glass) return null
-  const temperSvc = d.retailServices.find(s => s.name.toLowerCase().includes('закалка'))
-
+  // Лофт считается каркасом: стекло — отдельная позиция просчёта (03.12.2026).
   const res = calcLoftFactory({
     widthMm: p.widthMm, heightMm: p.heightMm,
     construction: p.construction, doors: p.doors, fixedParts: p.fixedParts, rows: p.rows,
     handle: p.handle, softClose: p.softClose,
-    glassCostPerM2: glass?.cost_price ?? 0, glassName: glass?.name ?? '',
-    withGlass,
-    tempering: p.tempering, temperingCostPerM2: temperSvc?.cost_price ?? 0,
+    paneWidthsMm: p.paneWidthsMm, mullions: p.mullions,
+    bonkaPointsOverride: p.bonkaPointsOverride,
   }, d.loftRates)
   if (!res) return null
 
@@ -444,15 +435,12 @@ export function calcFactoryLoft(
   if (!fm) return null
 
   const kind = p.construction !== 'fixed' && p.doors > 0 ? 'дверь' : 'перегородка'
-  const frameNote = withGlass ? '' : ' (каркас)'
   return {
-    label: `Лофт-${kind}${frameNote} ${p.widthMm}×${p.heightMm} мм`,
+    label: `Лофт-${kind} (каркас) ${p.widthMm}×${p.heightMm} мм`,
     spec: res.spec,
     widthMm: p.widthMm,
     heightMm: p.heightMm,
-    // В справочнике материалов толщины нет отдельным полем — вынимаем из названия
-    // («Осветлённое 8 мм»); не нашли — 0, габариты важнее и они уже проставлены.
-    thicknessMm: withGlass ? Number(/(\d+)\s*мм/.exec(glass?.name ?? '')?.[1] ?? 0) : 0,
+    thicknessMm: 0,   // каркас: толщина стекла здесь не при чём
     perimeterM: Math.round(2 * (p.widthMm + p.heightMm) / 1000 * 1000) / 1000,
     areaPiece: res.areaM2,
     weightPerPiece: res.weightKg,
@@ -460,6 +448,8 @@ export function calcFactoryLoft(
     prodPricePiece: Math.round(fm.basePrice),
     transferPricePiece: Math.round(directCost * (1 + d.loftCfg.transferUpliftPercent / 100)),
     marginPercent: d.loftCfg.productionMarginPercent,
+    // Д2: работа, которой нет ставки, не считается в ноль молча — просчёт её называет.
+    missing: res.missing,
     costLines: [
       ...res.costLines.map(l => ({ name: l.name, qty: l.qty, unit: l.unit, price: l.price, total: l.total })),
       ...packagingLine,

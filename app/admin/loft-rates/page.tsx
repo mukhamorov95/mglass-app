@@ -10,9 +10,9 @@ type Rate = { key: string; label: string; unit: string; value: number; sort: num
 
 // Ставки, добавленные после первичной миграции: досеваются при открытии
 // страницы, если их ещё нет в БД (calcLoftFactory берёт их по ключу).
-const REQUIRED_RATES: Rate[] = [
-  { key: 'glazing_m2', label: 'Остекление и сборка', unit: '₽/м² изделия', value: 500, sort: 100 },
-]
+// Стекло и остекление с 03.12.2026 в лофт не входят (стекло — отдельная позиция
+// просчёта), поэтому досевать их ставки больше нечего.
+const REQUIRED_RATES: Rate[] = []
 
 export default function LoftRatesPage() {
   const sb = createClient()

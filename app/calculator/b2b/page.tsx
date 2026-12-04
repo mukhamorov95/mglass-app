@@ -277,11 +277,14 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   const [flRows, setFlRows]       = useState('3')
   const [flHandle, setFlHandle]   = useState<'corner' | 'push'>('corner')
   const [flSoftClose, setFlSoftClose] = useState(false)
-  const [flTempering, setFlTempering] = useState(false)
-  const [flGlassId, setFlGlassId] = useState<number | null>(null)
-  // Стекло в лофте опционально: цех продаёт и голый каркас, а стекло тогда
-  // считается отдельной позицией просчёта.
-  const [flWithGlass, setFlWithGlass] = useState(true)
+  // Стекло в лофте по умолчанию НЕ считаем (решение владельца 03.12.2026): заказчик
+  // лофта стеклит сам либо стекло идёт отдельной позицией просчёта. Галку можно вернуть.
+  // Деталировка стационарной перегородки: ширины стёкол через запятую (0914-4:
+  // «420, 1150, 420»), стойки 40×20 между секциями и отверстия из чертежа.
+  // Пусто — делим проём поровну и считаем отверстия по шагу.
+  const [flPanes, setFlPanes] = useState('')
+  const [flMullions, setFlMullions] = useState(false)
+  const [flBonka, setFlBonka] = useState('')
   const [flParsing, setFlParsing] = useState(false)
   const [flParseNote, setFlParseNote] = useState<string | null>(null)
   const [fThickness, setFThickness]   = useState<number | null>(null)
@@ -851,7 +854,6 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
         const mms = mirrorMms(data, data.mirrorNames[0])
         if (mms.length) setFmMm(mms[0])
       }
-      if (data.loftGlasses.length) setFlGlassId(data.loftGlasses[0].id)
     } finally { setFactoryLoading(false) }
   }
 
@@ -880,7 +882,9 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
         doors: Number(flDoors) || 0, fixedParts: Number(flFixed) || 0,
         rows: Number(flRows) || 1,
         handle: flHandle, softClose: flSoftClose,
-        glassId: flGlassId, tempering: flTempering, withGlass: flWithGlass,
+        paneWidthsMm: flPanes.split(/[,;\s]+/).map(Number).filter(n => Number.isFinite(n) && n > 0),
+        mullions: flMullions,
+        bonkaPointsOverride: Number(flBonka) > 0 ? Number(flBonka) : undefined,
       }, factoryData)
     }
     return null
@@ -929,7 +933,6 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
         if (d.doors != null) setFlDoors(String(d.doors))
         if (d.fixed_parts != null) setFlFixed(String(d.fixed_parts))
         if (d.rows != null) setFlRows(String(d.rows))
-        if (d.tempering != null) setFlTempering(!!d.tempering)
       } else {
         // fmirror — зеркало+свет
         if (d.width_mm) setFmW(String(d.width_mm))
@@ -2430,6 +2433,25 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                       Лофт-сетка: горизонтальные перемычки делят каждую створку на N стёкол по высоте
                       (напр. 4 стекла = 3 перемычки). «Глухая часть» — секция, которая не открывается.
                     </p>
+                    {/* Деталировка стационарной: у реальных перегородок секции разной ширины,
+                        рама одна по периметру, а отверстия в чертеже посчитаны. */}
+                    {flConstruction === 'fixed' && (
+                      <div className="border border-[#e4e4e0] rounded-lg p-3 space-y-2">
+                        <div className="text-[12px] font-medium text-[#6e6e73]">Из деталировки (если чертёж уже есть)</div>
+                        <input value={flPanes} onChange={e => setFlPanes(e.target.value)} placeholder="Ширины стёкол через запятую, мм — напр. 420, 1150, 420"
+                          className="w-full bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                        <input type="number" min={0} value={flBonka} onChange={e => setFlBonka(e.target.value)} placeholder="Отв. штапика к раме — напр. 28"
+                          className="w-full bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                        <label className="flex items-center gap-2 text-[12px] text-[#6b6b66] cursor-pointer">
+                          <input type="checkbox" checked={flMullions} onChange={e => setFlMullions(e.target.checked)} className="accent-[#111110]" />
+                          Стойки 40×20 между секциями
+                        </label>
+                        <p className="text-[11px] text-[#9a9a95] leading-snug">
+                          Пусто — делим проём поровну и считаем отверстия по шагу. У стационарной рама
+                          одна по периметру: секции делит штапик, стойки ставим только если их варят.
+                        </p>
+                      </div>
+                    )}
                     <div className="flex items-center gap-4 flex-wrap">
                       {flConstruction === 'swing' && (
                         <div className="flex items-center gap-2">
@@ -2448,28 +2470,12 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                           Доводчик
                         </label>
                       )}
-                      <label className="flex items-center gap-2 text-[12px] text-[#6b6b66] cursor-pointer">
-                        <input type="checkbox" checked={flTempering} onChange={e => setFlTempering(e.target.checked)} className="accent-[#111110]" />
-                        Закалка
-                      </label>
                     </div>
-                    <div>
-                      <label className="flex items-center gap-2 text-[13px] font-medium text-[#6e6e73] mb-1 cursor-pointer">
-                        <input type="checkbox" checked={flWithGlass} onChange={e => setFlWithGlass(e.target.checked)} className="accent-[#111110]" />
-                        Стекло в изделии
-                      </label>
-                      {flWithGlass ? (
-                        <select value={flGlassId ?? ''} onChange={e => setFlGlassId(Number(e.target.value))}
-                          className="w-full bg-white border border-[#e4e4e0] rounded-lg px-2 py-1.5 text-[13px] outline-none focus:border-[#111110]">
-                          {factoryData.loftGlasses.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-                        </select>
-                      ) : (
-                        <p className="text-[11px] text-[#6b6b66] leading-snug">
-                          Считаем только каркас: без стекла, закалки и остекления.
-                          Стекло добавь отдельной позицией просчёта.
-                        </p>
-                      )}
-                    </div>
+                    <p className="text-[11px] text-[#6b6b66] leading-snug rounded-lg border border-[#e4e4e0] bg-[#f8f8f7] px-3 py-2">
+                      Лофт считается каркасом: металл, крепёж штапика, уплотнитель, сварка и покраска.
+                      Стекло, закалка и полировка кромки сюда не входят — добавь стекло отдельной
+                      позицией просчёта по размерам ниже. Крепление к стене и полу тоже не считаем.
+                    </p>
                   </>
                 )}
                 {factoryQuote && (
@@ -2529,6 +2535,16 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                       </div>
                     )}
                     {fKind === 'fmirror' && fmExtrasError && <p className="text-[12px] text-red-600 leading-snug">{fmExtrasError}</p>}
+                    {/* Лофт: пробел справочника виден сразу в расчёте, а не только при сохранении —
+                        иначе себестоимость выглядит полной, а работа в ней не посчитана. */}
+                    {fKind === 'floft' && !!factoryQuote.missing?.length && (
+                      <div className="border-t border-amber-200 pt-1 space-y-0.5">
+                        <p className="text-[11px] font-semibold text-amber-700">Нет ставки в справочнике — себестоимость занижена:</p>
+                        {factoryQuote.missing.map((m, i) => (
+                          <p key={i} className="text-[11px] text-amber-700 leading-snug">• {m}</p>
+                        ))}
+                      </div>
+                    )}
                     <p className="text-[10px] text-[#9a9a95]">{factoryQuote.spec}</p>
                     {isAdmin && !!factoryQuote.costLines?.length && (
                       <div className="pt-1 border-t border-[#f0f0ec]">
