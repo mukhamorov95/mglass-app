@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseMessages, type ChatMessage, type ApiResult, type ChatBrief } from '@/lib/avito/glasmenMessenger'
-import { newMessages, toEvent, shouldNotify, syncGlasmenChats } from '@/lib/avito/glasmenSync'
+import { newMessages, toEvent, shouldNotify, startedByUs, syncGlasmenChats } from '@/lib/avito/glasmenSync'
 import type { ApplyResult, ApplyOpts } from '@/lib/b2b/avitoInquiryApply'
 import type { AvitoEvent } from '@/lib/b2b/avitoInquiry'
 
@@ -48,6 +48,30 @@ describe('что считать новым', () => {
 
   it('системные записи состояние заявки не меняют', () => {
     expect(newMessages([msg({ isSystem: true })], null)).toEqual([])
+  })
+})
+
+describe('чат начали мы сами', () => {
+  it('первым пишет наш кабинет — это не заявка', () => {
+    expect(startedByUs([msg({ authorId: OWN }), msg({ msgId: 'm2', authorId: 777 })], OWN, 50)).toBe(true)
+  })
+
+  it('первым пишет клиент — заявка', () => {
+    expect(startedByUs([msg({ authorId: 777 }), msg({ msgId: 'm2', authorId: OWN })], OWN, 50)).toBe(false)
+  })
+
+  it('системная запись первой не считается: смотрим на первого человека', () => {
+    const msgs = [msg({ msgId: 's', authorId: 0, isSystem: true }), msg({ authorId: OWN })]
+    expect(startedByUs(msgs, OWN, 50)).toBe(true)
+  })
+
+  it('выборка пришла на лимит — начала чата мы не видим, не отсекаем', () => {
+    const msgs = [msg({ authorId: OWN }), msg({ msgId: 'm2', authorId: OWN })]
+    expect(startedByUs(msgs, OWN, 2)).toBe(false)
+  })
+
+  it('пустой чат заявкой не считается и ничего не ломает', () => {
+    expect(startedByUs([], OWN, 50)).toBe(false)
   })
 })
 
@@ -103,6 +127,25 @@ describe('обход кабинета', () => {
     expect(seen[0].opts.notify).toBe(true)
     // Имя и объявление берём из списка чатов — лишнего запроса в API не делаем.
     expect(seen[0].opts.hint).toEqual({ contactName: 'Клиент', listing: 'Резка стекла' })
+  })
+
+  it('чат, где первыми писали мы, заявку не заводит', async () => {
+    let applied = 0
+    const rep = await syncGlasmenChats({
+      ownUserId: OWN,
+      listChats: () => okChats([chat({ listing: 'Красная икра форели' })]),
+      chatMessages: () => Promise.resolve({ ok: true, value: [
+        msg({ authorId: OWN, text: 'здравствуйте, ещё в наличии?' }),
+        msg({ msgId: 'm2', authorId: 777, text: 'да, есть' }),
+      ] }),
+      knownChats: async () => new Map(),
+      apply: async () => { applied++; return { kind: 'created', id: 1, tier: null } as ApplyResult },
+    })
+    expect(applied).toBe(0)
+    expect(rep.created).toBe(0)
+    expect(rep.ourOutreach).toBe(1)
+    expect(rep.chatsWithNews).toBe(0)
+    expect(rep.ok).toBe(true)
   })
 
   it('отказ доступа ко всему кабинету останавливает обход и возвращается наружу', async () => {
