@@ -60,6 +60,9 @@ export async function middleware(request: NextRequest) {
                     pathname.startsWith('/api/cron/') ||
                     pathname.startsWith('/api/telegram/') ||
                     pathname.startsWith('/api/avito/webhook') ||
+                    // Фид автозагрузки: его забирает робот Авито, логиниться он не умеет.
+                    // Внутри только тексты и цены наших объявлений — они и так видны на Авито.
+                    pathname.startsWith('/api/avito/feed') ||
                     pathname.startsWith('/api/onlinepbx/') ||
                     pathname.startsWith('/api/payments/') ||
                     // ICS-фид календаря владельца: календарь не умеет логиниться,

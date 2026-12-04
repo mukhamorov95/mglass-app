@@ -1,0 +1,127 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
+import { buildFeed, validateAd, type FeedAd } from '@/lib/avito/feedXml'
+import { parseListings } from '@/lib/avito/listingsSource'
+import { LISTING_CARDS } from '@/lib/avito/listings.generated'
+import { CATEGORY_PARAMS, FEED_ENTRIES, photoUrls } from '@/lib/avito/feedCategories'
+
+const ad = (over: Partial<FeedAd> = {}): FeedAd => ({
+  id: 'glasmen-1',
+  title: 'Зеркало на заказ по вашим размерам',
+  description: 'Режем зеркало по вашим размерам.',
+  address: 'Московская обл., Мытищи',
+  price: 1500,
+  images: ['https://app.mglass.pro/avito/zerkalo-01.jpg'],
+  params: { Category: 'Мебель и интерьер', GoodsSubType: 'Зеркала' },
+  ...over,
+})
+
+describe('файл фида', () => {
+  it('корень описан так, как требует Авито', () => {
+    const xml = buildFeed([ad()])
+    expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>')
+    expect(xml).toContain('<Ads formatVersion="3" target="Avito.ru">')
+    expect(xml.trimEnd().endsWith('</Ads>')).toBe(true)
+  })
+
+  it('поля категории попадают в объявление своими тегами', () => {
+    const xml = buildFeed([ad()])
+    expect(xml).toContain('<Category>Мебель и интерьер</Category>')
+    expect(xml).toContain('<GoodsSubType>Зеркала</GoodsSubType>')
+  })
+
+  it('фото — вложенные Image с атрибутом url', () => {
+    const xml = buildFeed([ad({ images: ['https://a/1.jpg', 'https://a/2.jpg'] })])
+    expect(xml).toContain('<Image url="https://a/1.jpg" />')
+    expect(xml).toContain('<Image url="https://a/2.jpg" />')
+  })
+
+  it('фотографий берём не больше десяти — остальные Авито всё равно игнорирует', () => {
+    const many = Array.from({ length: 14 }, (_, i) => `https://a/${i}.jpg`)
+    const xml = buildFeed([ad({ images: many })])
+    expect((xml.match(/<Image /g) ?? [])).toHaveLength(10)
+  })
+
+  it('AvitoId пишется только у уже размещённого объявления', () => {
+    expect(buildFeed([ad()])).not.toContain('<AvitoId>')
+    expect(buildFeed([ad({ avitoId: 8308282933 })])).toContain('<AvitoId>8308282933</AvitoId>')
+  })
+
+  it('у услуг цены может не быть — тег тогда не пишем, а не ставим ноль', () => {
+    const xml = buildFeed([ad({ price: null })])
+    expect(xml).not.toContain('<Price>')
+  })
+
+  it('спецсимволы в тексте экранируются, CDATA не используем', () => {
+    const xml = buildFeed([ad({ description: 'Стекло 4 мм & зеркало <по размеру>' })])
+    expect(xml).toContain('Стекло 4 мм &amp; зеркало &lt;по размеру&gt;')
+    expect(xml).not.toContain('CDATA')
+  })
+
+  it('перенос строки в описании сохраняется как есть', () => {
+    const xml = buildFeed([ad({ description: 'Первая строка\n\nВторая строка' })])
+    expect(xml).toContain('Первая строка\n\nВторая строка')
+  })
+})
+
+describe('что фид отказывается отдавать', () => {
+  it('пустой набор — ошибка: такой файл снял бы все объявления с публикации', () => {
+    expect(() => buildFeed([])).toThrow(/снял бы все объявления/)
+  })
+
+  it('повторяющийся Id — ошибка: Авито заблокирует оба объявления как дубль', () => {
+    expect(() => buildFeed([ad(), ad()])).toThrow(/Id повторяется/)
+  })
+
+  it('объявление без фото не отдаём', () => {
+    expect(() => buildFeed([ad({ images: [] })])).toThrow(/фотограф/)
+  })
+
+  it('ссылка на фото не по http — ошибка', () => {
+    expect(validateAd(ad({ images: ['/avito/zerkalo-01.jpg'] }))).toContain('ссылка на фото не http(s): /avito/zerkalo-01.jpg')
+  })
+
+  it('заголовок длиннее 100 знаков не проходит', () => {
+    expect(validateAd(ad({ title: 'я'.repeat(101) }))).toContain('Title длиннее 100 знаков')
+  })
+
+  it('без Category не проходит', () => {
+    expect(validateAd(ad({ params: {} }))).toContain('нет Category')
+  })
+})
+
+describe('набор объявлений фида', () => {
+  it('сгенерированный модуль совпадает с LISTINGS.md', () => {
+    expect(LISTING_CARDS).toEqual(parseListings(readFileSync('docs/avito-b2b/LISTINGS.md', 'utf8')))
+  })
+
+  it('у каждого объявления фида есть текст и снятые поля категории', () => {
+    const byNum = new Map(LISTING_CARDS.map(c => [c.num, c]))
+    for (const entry of FEED_ENTRIES) {
+      const card = byNum.get(entry.num)
+      expect(card, `№${entry.num} нет в LISTINGS.md`).toBeTruthy()
+      expect(card!.rubric, `№${entry.num}: рубрика разошлась`).toBe(entry.rubric)
+      expect(CATEGORY_PARAMS[entry.rubric], `поля «${entry.rubric}» не сняты`).toBeTruthy()
+      expect(entry.photos.length, `№${entry.num} без фото`).toBeGreaterThan(0)
+    }
+  })
+
+  it('настоящий набор собирается в валидный файл', () => {
+    const byNum = new Map(LISTING_CARDS.map(c => [c.num, c]))
+    const ads = FEED_ENTRIES.map(e => {
+      const card = byNum.get(e.num)!
+      return {
+        id: `glasmen-${e.num}`,
+        title: card.title,
+        description: card.description,
+        address: 'Московская обл., Мытищи, 1-й Силикатный пер., 12Б/1',
+        price: card.price,
+        images: photoUrls(e),
+        params: CATEGORY_PARAMS[e.rubric],
+      }
+    })
+    const xml = buildFeed(ads)
+    expect(xml).toContain('<Ad>')
+    expect(xml).toContain('https://app.mglass.pro/avito/')
+  })
+})
