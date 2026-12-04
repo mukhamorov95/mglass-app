@@ -9,15 +9,41 @@ import { parseNotes } from '@/lib/b2b/publicQuote'
 import type { InvoiceOrder, InvoiceRequisites } from '@/lib/b2b/invoiceMath'
 import { buildUpdBody, moscowDate, updDateError, updIssueBlockers, type UpdBody } from '@/lib/b2b/updView'
 import { issueUpd, loadUpdIssued } from '@/lib/b2b/updRegistry'
+import {
+  updInvoiceRef, updPaymentDocs,
+  type PayRefBankRow, type PayRefInvoice, type UpdInvoiceRef, type UpdPaymentDoc,
+} from '@/lib/b2b/updPaymentRefs'
 
 export const UPD_ORDER_COLS =
-  'id,client_id,client_name,custom_number,discount_percent,items,total_sale_inc_vat,total_after_discount,notes,created_at,launched_at,archived_at'
+  'id,client_id,client_name,client_order_number,custom_number,discount_percent,items,total_sale_inc_vat,total_after_discount,notes,created_at,launched_at,archived_at'
 
 export type UpdOrder = InvoiceOrder & {
   client_id: number | null
   client_name: string | null
+  client_order_number?: string | null
   launched_at?: string | null
   archived_at?: string | null
+}
+
+// Поле 5 и счёт в основании (Б1, Б2 docs/accounting/ACCOUNTING_FLOW_ROUTE.md). Читается на
+// сервере: клиент ни номер платёжки, ни номер счёта не передаёт. Счета берём все, где есть
+// заказ (включая отменённые сворачиванием — первичный счёт остаётся основанием), платёжки —
+// только из выписки банка.
+export async function loadUpdRefs(
+  svc: SupabaseClient, order: Pick<UpdOrder, 'id' | 'client_order_number'>,
+): Promise<{ paymentDocs: UpdPaymentDoc[]; invoiceRef: UpdInvoiceRef | null }> {
+  const { data: invs } = await svc
+    .from('invoices').select('id,invoice_no,issued_at,order_ids')
+    .contains('order_ids', [order.id])
+  const invoices = (invs ?? []) as PayRefInvoice[]
+  if (!invoices.length) return { paymentDocs: [], invoiceRef: null }
+  const { data: rows } = await svc
+    .from('bank_statement_rows').select('invoice_id,doc_no,op_date')
+    .in('invoice_id', invoices.map(i => i.id)).eq('direction', 'in')
+  return {
+    paymentDocs: updPaymentDocs(order.id, invoices, (rows ?? []) as PayRefBankRow[]),
+    invoiceRef: updInvoiceRef(order.id, invoices, order.client_order_number),
+  }
 }
 
 const REQ_COLS = 'full_name,inn,kpp,ogrn,legal_address,bank_account,bank_name,bik,corr_account,supply_contract_no,supply_contract_date'
@@ -54,7 +80,8 @@ export async function buildUpdForOrder(
 ): Promise<{ ok: true; body: UpdBody } | Fail> {
   const buyer = await resolveUpdBuyer(svc, order, entityId)
   if (!buyer.ok) return buyer
-  return { ok: true, body: buildUpdBody(order, buyer.req, buyer.buyerName, docDate) }
+  const refs = await loadUpdRefs(svc, order)
+  return { ok: true, body: buildUpdBody(order, buyer.req, buyer.buyerName, docDate, refs) }
 }
 
 // Запущен и не в архиве. Колонки читаем сами: у вызывающего маршрута их может не быть.
