@@ -522,6 +522,8 @@ export async function POST(req: NextRequest) {
 
       const now = new Date().toISOString()
       let returned = 0, broken = 0
+      const reworked = new Set<string>()
+      const replacements: { orderId: number; orderNo: string | null; pos: number; pieces: number[] }[] = []
       for (const a of work) {
         const row = rows.find(r => r.id === a.id)!
         const { data: saved, error } = await svc.from('tempering_batch_items')
@@ -544,15 +546,23 @@ export async function POST(req: NextRequest) {
         const line = order ? temperLines(order).find(l => l.key === row.line_key && l.layer === row.layer) : undefined
 
         // Бой: деталь делают заново, журнал брака и сообщение менеджеру — внутри одного действия цеха.
-        if (a.broken > 0 && order) {
+        // Триплекс: один физический лист — строка на каждый слой. Переделку ставим один раз
+        // на позицию, иначе 1 разбитый пакет добавил бы столько листов-замен, сколько в нём слоёв.
+        const itemKey = `${row.order_id}:${row.item_index}`
+        if (a.broken > 0 && order && !reworked.has(itemKey)) {
+          reworked.add(itemKey)
           const tasks = await loadTasks(svc, [row.order_id])
           const rework = await applyRework(svc, {
             order: { id: order.id, custom_number: order.custom_number, client_name: order.client_name },
             itemIndex: row.item_index, reason: 'break_tempering', foundTaskId: temperTaskOf(tasks, row.order_id, row.item_index, row.layer)?.id,
             comment: `Бой на закалке: ${a.broken} из ${line?.qty ?? row.qty} шт., ${row.material}${a.comment ? `. ${a.comment}` : ''}`,
             actor: { id: actor.id, name: actor.name },
+            // Л6: заново идут только разбитые листы, остальные остаются, где были.
+            sheets: a.broken,
           })
           if ('error' in rework) warnings.push(`Заказ ${row.order_no}: бой записан в листе, но переделка не поставлена: ${rework.error}`)
+          else if (rework.newPieces?.length) replacements.push({ orderId: row.order_id, orderNo: row.order_no, pos: row.item_index + 1, pieces: rework.newPieces })
+          // Позиция без учёта по листам: прежний путь, вся позиция заново и её отметки гасятся.
           else await undoPositionMarks(svc, row.order_id, row.item_index, actor, `бой на закалке, переделка с резки`)
         } else if (a.returned > 0 && line && (t?.returned ?? 0) >= line.qty) {
           await closeTempering(svc, row.order_id, row, actor, warnings)
@@ -566,7 +576,7 @@ export async function POST(req: NextRequest) {
             return r ? receiveText(said.orderNo, said.pos, r) : `${said.orderNo} Поз.${said.pos} — записано`
           })()
         : null
-      return NextResponse.json({ ok: true, returned, broken, warnings, said: voice })
+      return NextResponse.json({ ok: true, returned, broken, warnings, said: voice, replacements })
     }
 
     return fail('Неизвестное действие')

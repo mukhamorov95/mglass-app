@@ -47,8 +47,14 @@ const PRINT_CSS = `
 
 const fmtDate = (s: string | null) => s ? new Date(s).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: '2-digit' }) : null
 
-export default function LabelsPage({ params }: { params: Promise<{ id: string }> }) {
+export default function LabelsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ item?: string; pieces?: string }> }) {
   const { id } = use(params)
+  const sp = use(searchParams)
+  // Л6: ?item=2&pieces=40,41 — только листы-замены после боя, без маршрутного листа:
+  // остальные наклейки уже на чертеже, второй комплект только запутает.
+  const onlyItem = sp.item != null ? Number(sp.item) : null
+  const onlyPieces = (sp.pieces ?? '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0)
+  const replacement = onlyItem != null && Number.isInteger(onlyItem) && onlyPieces.length > 0
   const sb = createClient()
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
@@ -84,10 +90,16 @@ export default function LabelsPage({ params }: { params: Promise<{ id: string }>
 
   // Разворачиваем позиции в физические листы (quantity копий), сохраняя item_index.
   const labels: { item: OrderItem; itemIndex: number; piece: number; qty: number }[] = []
-  order.items.forEach((item, itemIndex) => {
-    const qty = Math.max(1, item.quantity ?? 1)
-    for (let p = 1; p <= qty; p++) labels.push({ item, itemIndex, piece: p, qty })
-  })
+  if (replacement) {
+    const item = order.items[onlyItem!]
+    const qty = Math.max(1, item?.quantity ?? 1)
+    if (item) for (const p of onlyPieces) labels.push({ item, itemIndex: onlyItem!, piece: p, qty })
+  } else {
+    order.items.forEach((item, itemIndex) => {
+      const qty = Math.max(1, item.quantity ?? 1)
+      for (let p = 1; p <= qty; p++) labels.push({ item, itemIndex, piece: p, qty })
+    })
+  }
 
   // Какие позиции легко перепутать между собой — считаем один раз на весь заказ.
   const similar = similarPositions(order.items)
@@ -101,7 +113,9 @@ export default function LabelsPage({ params }: { params: Promise<{ id: string }>
       <div className="no-print sticky top-0 bg-white border-b border-[#e4e4e0] px-4 py-3 flex items-center justify-between">
         <div>
           <p className="text-[15px] font-bold text-[#111110]">Наклейки · {orderLabel}</p>
-          <p className="text-[12px] text-[#9a9a95]">{order.client_name} · {order.items.length} поз. · {totalQty} шт. · маршрутный лист + {labels.length} наклеек</p>
+          <p className="text-[12px] text-[#9a9a95]">{replacement
+            ? `Замена разбитого: Поз.${onlyItem! + 1}, № ${onlyPieces.join(', ')} · ${labels.length} накл.`
+            : `${order.client_name} · ${order.items.length} поз. · ${totalQty} шт. · маршрутный лист + ${labels.length} наклеек`}</p>
         </div>
         <div className="flex items-center gap-2">
           <a href={`/production-app/orders/${order.id}`} className="text-[13px] text-[#6b6b66] px-3 py-2">← Заказ</a>
@@ -111,7 +125,7 @@ export default function LabelsPage({ params }: { params: Promise<{ id: string }>
 
       <div className="p-4 flex flex-wrap gap-3">
         {/* Маршрутный лист заказа */}
-        <div className="label bg-white border border-[#e4e4e0] rounded-lg p-3 w-[240px]">
+        {!replacement && <div className="label bg-white border border-[#e4e4e0] rounded-lg p-3 w-[240px]">
           <p className="text-[10px] font-semibold uppercase tracking-widest text-[#9a9a95]">Маршрутный лист</p>
           <p className="text-[22px] font-extrabold text-[#111110] leading-tight">{orderLabel}</p>
           <p className="text-[12px] text-[#111110] font-medium">{order.client_name}</p>
@@ -124,7 +138,7 @@ export default function LabelsPage({ params }: { params: Promise<{ id: string }>
           )}
           <div className="mt-2"><Barcode value={formatLabelCode(order.id)} height={40} /></div>
           <p className="text-[9px] text-[#9a9a95] mt-1">Едет с тележкой. В печь не кладётся.</p>
-        </div>
+        </div>}
 
         {/* Наклейки деталей */}
         {labels.map(({ item, itemIndex, piece, qty }, i) => (
@@ -148,7 +162,7 @@ export default function LabelsPage({ params }: { params: Promise<{ id: string }>
             route={routeOf(item)}
             similar={similarText(similar[itemIndex] ?? null)}
             tempering={!!item.hasTempering}
-            code={formatLabelCode(order.id, itemIndex, qty > 1 ? piece : null)}
+            code={formatLabelCode(order.id, itemIndex, qty > 1 || piece > qty ? piece : null)}
           />
         ))}
       </div>

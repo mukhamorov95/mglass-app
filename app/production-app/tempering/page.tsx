@@ -125,7 +125,8 @@ type Tab = 'compose' | 'drafts' | 'away' | 'history'
 const TABS: Tab[] = ['compose', 'drafts', 'away', 'history']
 type PickOrder = { id: number; no: string; client: string | null; lines: PoolLine[] }
 type Picked = { order: PickOrder; line: PoolLine; qty: number }
-type Result = { id?: number; deleted?: boolean; returned?: number; broken?: number; warnings?: string[]; said?: string | null }
+type Replacement = { orderId: number; orderNo: string | null; pos: number; pieces: number[] }
+type Result = { id?: number; deleted?: boolean; returned?: number; broken?: number; warnings?: string[]; said?: string | null; replacements?: Replacement[] }
 
 function tabFromUrl(): Tab {
   const t = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('tab')
@@ -136,6 +137,17 @@ async function post(failTitle: string, body: Record<string, unknown>) {
   const r = await sendOrToast(failTitle, API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r) return null
   return await r.json().catch(() => ({})) as Result
+}
+// Л6: бой добавил в позицию лист-замену со своим номером — на него нужна наклейка, иначе
+// новый лист пойдёт по цеху без кода и отметить его будет нечем.
+function offerReplacementLabels(list?: Replacement[]) {
+  for (const r of list ?? []) {
+    toast.info(`Заново: ${r.orderNo ?? r.orderId} Поз.${r.pos}, № ${r.pieces.join(', ')}`, {
+      detail: 'Напечатайте наклейку на лист-замену и приложите к чертежу.',
+      durationMs: 30000,
+      action: { label: '🖨 Наклейка', onClick: () => window.open(`/production-app/orders/${r.orderId}/labels?item=${r.pos - 1}&pieces=${r.pieces.join(',')}`, '_blank') },
+    })
+  }
 }
 function warn(title: string, warnings?: string[]) {
   if (warnings?.length) toast.error(title, { detail: warnings.join('; ') })
@@ -323,6 +335,7 @@ export default function TemperingPage() {
     if (!res) return
     toast.success(`Принято: ${res.returned ?? 0} шт.`, { detail: 'Лист перешёл в историю.' })
     warn('Приёмка записана, но не всё прошло', res.warnings)
+    offerReplacementLabels(res.replacements)
   })
 
   // Приёмка по листам: одно нажатие — один лист. Диалога подтверждения здесь нет
@@ -333,6 +346,7 @@ export default function TemperingPage() {
     await load()
     if (!res) return null
     warn('Записано, но не всё прошло', res.warnings)
+    offerReplacementLabels(res.replacements)
     return res.said ?? (as === 'broken' ? 'Бой записан' : 'Лист принят')
   }
 
@@ -341,6 +355,7 @@ export default function TemperingPage() {
     await load()
     if (!res) return null
     warn('Записано, но не всё прошло', res.warnings)
+    offerReplacementLabels(res.replacements)
     return res.said ?? 'Лист принят'
   }
 
@@ -356,6 +371,7 @@ export default function TemperingPage() {
     if (!res) return
     toast.success(`Бой: ${res.broken ?? 0} шт.`, { detail: 'Лист закрыт и ушёл в историю.' })
     warn('Записано, но не всё прошло', res.warnings)
+    offerReplacementLabels(res.replacements)
   })
 
   const receive = (b: Batch, rows: { id: number; returned: number; broken: number; comment: string }[]) => run(async () => {
@@ -371,6 +387,7 @@ export default function TemperingPage() {
     if (!res) return
     toast.success(`Записано: приехало ${res.returned ?? 0} шт., бой ${res.broken ?? 0} шт.`)
     warn('Приёмка записана, но не всё прошло', res.warnings)
+    offerReplacementLabels(res.replacements)
   })
 
   if (loadError) return <div className="p-6 text-[13px] text-red-700">Не удалось загрузить закалку: {loadError}. Обновите страницу.</div>
