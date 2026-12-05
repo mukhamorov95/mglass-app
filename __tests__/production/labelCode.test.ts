@@ -32,4 +32,10 @@ describe('parseLabelCode — старые наклейки должны чита
   it('MG-0 не проходит: заказа с нулевым id не бывает', () => {
     expect(parseLabelCode('MG-0')).toBeNull()
   })
+
+  it('сканер при русской раскладке планшета: ЬП-101-0-2 читается как MG-101-0-2', () => {
+    expect(parseLabelCode('ЬП-101-0-2')).toEqual({ orderId: 101, itemIndex: 0, piece: 2 })
+    expect(parseLabelCode('ьп-101')).toEqual({ orderId: 101, itemIndex: null, piece: null })
+    expect(parseLabelCode('ЬП-')).toBeNull()
+  })
 })
