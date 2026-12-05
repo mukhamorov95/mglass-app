@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import ProductionTabs from '@/components/ProductionTabs'
+import { useScanner } from '@/components/production/useScanner'
 import { confirmDialog } from '@/lib/dialog'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
 import { daysWord, oldestFirst } from '@/lib/b2b/inWorkOrders'
@@ -20,8 +21,6 @@ const API = '/api/production/tempering'
 function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; batchDate: string; onDone: () => void }) {
   const [on, setOn] = useState(false)
   const [recent, setRecent] = useState<{ key: string; text: string; ok: boolean }[]>([])
-  const buf = useRef('')
-  const last = useRef(0)
   const busy = useRef(false)
 
   const send = useCallback(async (code: string) => {
@@ -44,20 +43,7 @@ function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; b
     } finally { busy.current = false }
   }, [batchId, batchDate, onDone])
 
-  useEffect(() => {
-    if (!on) return
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return
-      const now = Date.now()
-      if (now - last.current > 500) buf.current = ''
-      last.current = now
-      if (e.key === 'Enter') { const b = buf.current; buf.current = ''; if (b) void send(b) }
-      else if (e.key.length === 1) buf.current += e.key
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [on, send])
+  useScanner(on, code => void send(code))
 
   return (
     <div className="rounded-xl border border-[#e4e4e0] bg-white p-3">
@@ -139,7 +125,7 @@ type Tab = 'compose' | 'drafts' | 'away' | 'history'
 const TABS: Tab[] = ['compose', 'drafts', 'away', 'history']
 type PickOrder = { id: number; no: string; client: string | null; lines: PoolLine[] }
 type Picked = { order: PickOrder; line: PoolLine; qty: number }
-type Result = { id?: number; deleted?: boolean; returned?: number; broken?: number; warnings?: string[] }
+type Result = { id?: number; deleted?: boolean; returned?: number; broken?: number; warnings?: string[]; said?: string | null }
 
 function tabFromUrl(): Tab {
   const t = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('tab')
@@ -339,6 +325,39 @@ export default function TemperingPage() {
     warn('Приёмка записана, но не всё прошло', res.warnings)
   })
 
+  // Приёмка по листам: одно нажатие — один лист. Диалога подтверждения здесь нет
+  // намеренно: у печи принимают десятками, и подтверждение на каждый лист означало бы,
+  // что приёмку снова сведут к «всё приехало» в конце дня. Откат — кнопкой «Вернуть лист».
+  const receiveOne = async (b: Batch, orderId: number, itemIndex: number, as: 'returned' | 'broken') => {
+    const res = await post('Лист не принят', { action: 'receive_one', batch_id: b.id, order_id: orderId, item_index: itemIndex, as })
+    await load()
+    if (!res) return null
+    warn('Записано, но не всё прошло', res.warnings)
+    return res.said ?? (as === 'broken' ? 'Бой записан' : 'Лист принят')
+  }
+
+  const receiveScan = async (b: Batch, code: string) => {
+    const res = await post('Не принято', { action: 'receive_scan', batch_id: b.id, code })
+    await load()
+    if (!res) return null
+    warn('Записано, но не всё прошло', res.warnings)
+    return res.said ?? 'Лист принят'
+  }
+
+  const receiveRest = (b: Batch) => run(async () => {
+    const left = batchTotals(b.lines).away
+    const ok = await confirmDialog({
+      title: `Закрыть лист: остальные ${left} шт. — бой?`,
+      text: 'Они не вернулись из печи. Позиции пойдут в переделку с резки, менеджер получит сообщение в приложении. Лист уйдёт в историю.',
+      confirmLabel: 'Остальное — бой', danger: true,
+    })
+    if (!ok) return
+    const res = await post('Не записано', { action: 'receive_rest', batch_id: b.id })
+    if (!res) return
+    toast.success(`Бой: ${res.broken ?? 0} шт.`, { detail: 'Лист закрыт и ушёл в историю.' })
+    warn('Записано, но не всё прошло', res.warnings)
+  })
+
   const receive = (b: Batch, rows: { id: number; returned: number; broken: number; comment: string }[]) => run(async () => {
     const returned = rows.reduce((s, r) => s + r.returned, 0)
     const broken = rows.reduce((s, r) => s + r.broken, 0)
@@ -427,6 +446,7 @@ export default function TemperingPage() {
           <p className="text-[13px] text-[#111110] font-semibold">На закалке сейчас: {awayPieces} шт.</p>
           {away.length === 0 && <p className="text-[13px] text-[#9a9a95]">На закалке ничего нет.</p>}
           {away.map(b => <AwayCard key={b.id} batch={b} canMoney={canMoney} busy={busy} onAll={receiveAll} onSave={receive} onUndo={undo} onRemoveLine={removeLine}
+            onOne={receiveOne} onScan={receiveScan} onRest={receiveRest}
             onAdd={() => { setTarget(b.id); setTab('compose') }} />)}
         </div>
       )}
@@ -562,10 +582,82 @@ function BatchCard({ batch, canMoney, busy, actions, onRemoveLine, defaultOpen }
   )
 }
 
-function AwayCard({ batch, canMoney, busy, onAll, onSave, onUndo, onRemoveLine, onAdd }: {
+// Приёмка по листам: одна строка на позицию, нажатие = лист.
+//
+// Почему не скан самого стекла: наклейку снимают ПЕРЕД печью и выбрасывают — на
+// вернувшемся листе сканировать нечего. Скан оставлен для маршрутного листа заказа:
+// он едет с тележкой и в печь не кладётся.
+function ReceiveByPiece({ batch, busy, onOne, onScan }: {
+  batch: Batch; busy: boolean
+  onOne: (b: Batch, orderId: number, itemIndex: number, as: 'returned' | 'broken') => Promise<string | null>
+  onScan: (b: Batch, code: string) => Promise<string | null>
+}) {
+  const [scan, setScan] = useState(false)
+  const [log, setLog] = useState<{ key: string; text: string; ok: boolean }[]>([])
+  const working = useRef(false)
+
+  const say = (text: string, ok: boolean) => setLog(x => [{ key: `${Date.now()}-${x.length}-${text.length}`, text, ok }, ...x].slice(0, 8))
+
+  const tap = async (orderId: number, itemIndex: number, as: 'returned' | 'broken') => {
+    if (working.current) return
+    working.current = true
+    try {
+      const said = await onOne(batch, orderId, itemIndex, as)
+      if (said) { try { navigator.vibrate?.(as === 'broken' ? [40, 40, 40] : 60) } catch { /* noop */ } ; say(as === 'broken' ? `⚠ ${said}` : `✓ ${said}`, as !== 'broken') }
+    } finally { working.current = false }
+  }
+
+  useScanner(scan, code => {
+    if (working.current) return
+    working.current = true
+    void onScan(batch, code)
+      .then(said => { if (said) { try { navigator.vibrate?.(60) } catch { /* noop */ } ; say(`✓ ${said}`, true) } })
+      .finally(() => { working.current = false })
+  })
+
+  // Пакет триплекса — один физический лист: показываем первое стекло, принимаются все слои.
+  const positions = batch.lines.filter(l => l.layer === 1 && rowOutstanding(l) > 0)
+  if (positions.length === 0) return null
+
+  return (
+    <div className="rounded-lg border border-[#e4e4e0] bg-white p-2 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[13px] font-semibold text-[#111110]">Приёмка по листам — нажатие равно листу</p>
+        <button onClick={() => setScan(v => !v)} aria-pressed={scan}
+          className={`h-8 px-2.5 rounded-lg text-[12px] font-medium shrink-0 ${scan ? 'bg-[#111110] text-white' : 'border border-[#e4e4e0] text-[#4b4b47]'}`}>
+          {scan ? 'Скан включён' : 'Скан маршрутного листа'}
+        </button>
+      </div>
+      {positions.map(l => (
+        <div key={l.id} className="flex flex-wrap items-center gap-2 border-t border-[#f5f5f3] pt-2">
+          <div className="flex-1 min-w-[170px]">
+            <p className="text-[13px] text-[#111110]"><span className="font-semibold">{l.order_no}</span> Поз.{l.item_index + 1} · {sizeOf(l)} мм</p>
+            <p className="text-[12px] text-[#6b6b66]">
+              {l.material}, {thickOf(l.thickness)} · принято {l.returned_qty} из {l.qty} · осталось {rowOutstanding(l)}{l.broken_qty ? ` · бой ${l.broken_qty}` : ''}
+            </p>
+          </div>
+          <button disabled={busy} onClick={() => void tap(l.order_id, l.item_index, 'returned')}
+            className="h-10 px-4 rounded-lg bg-[#111110] text-white text-[14px] font-semibold disabled:opacity-50">+1 принят</button>
+          <button disabled={busy} onClick={() => void tap(l.order_id, l.item_index, 'broken')}
+            className="h-10 px-3 rounded-lg border border-red-200 text-[13px] text-red-600 disabled:opacity-50">+1 бой</button>
+        </div>
+      ))}
+      {log.length > 0 && (
+        <div className="space-y-0.5 pt-1">
+          {log.map(r => <p key={r.key} className={`text-[12px] ${r.ok ? 'text-[#111110]' : 'text-red-600'}`}>{r.text}</p>)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AwayCard({ batch, canMoney, busy, onAll, onSave, onUndo, onRemoveLine, onAdd, onOne, onScan, onRest }: {
   batch: Batch; canMoney: boolean; busy: boolean; onAll: (b: Batch) => void
   onSave: (b: Batch, rows: { id: number; returned: number; broken: number; comment: string }[]) => void
   onUndo: (b: Batch) => void; onRemoveLine: (b: Batch, l: BatchLine) => void; onAdd: () => void
+  onOne: (b: Batch, orderId: number, itemIndex: number, as: 'returned' | 'broken') => Promise<string | null>
+  onScan: (b: Batch, code: string) => Promise<string | null>
+  onRest: (b: Batch) => void
 }) {
   const [parts, setParts] = useState(false)
   const [marks, setMarks] = useState<Record<number, { returned: string; broken: string }>>({})
@@ -579,9 +671,11 @@ function AwayCard({ batch, canMoney, busy, onAll, onSave, onUndo, onRemoveLine, 
   return (
     <BatchCard batch={batch} canMoney={canMoney} busy={busy} defaultOpen onRemoveLine={onRemoveLine} actions={(
       <div className="w-full space-y-2">
+        <ReceiveByPiece batch={batch} busy={busy} onOne={onOne} onScan={onScan} />
         <div className="flex flex-wrap gap-2">
           <button disabled={busy} onClick={() => onAll(batch)} className="h-9 px-4 rounded-lg bg-[#111110] text-white text-[13px] font-medium disabled:opacity-50">Всё приехало</button>
-          <button onClick={() => setParts(v => !v)} aria-pressed={parts} className="h-9 px-3 rounded-lg border border-[#e4e4e0] text-[13px]">{parts ? 'Скрыть' : 'Приехало не всё или бой'}</button>
+          <button onClick={() => setParts(v => !v)} aria-pressed={parts} className="h-9 px-3 rounded-lg border border-[#e4e4e0] text-[13px]">{parts ? 'Скрыть' : 'Ввести числами'}</button>
+          <button disabled={busy} onClick={() => onRest(batch)} className="h-9 px-3 rounded-lg border border-red-200 text-[13px] text-red-600">Остальное — бой</button>
           <button disabled={busy} onClick={onAdd} className="h-9 px-3 rounded-lg border border-[#e4e4e0] text-[13px]">+ Добавить изделия</button>
           {untouched && <button disabled={busy} onClick={() => onUndo(batch)} className="h-9 px-3 rounded-lg border border-red-200 text-[13px] text-red-600">Вернуть в черновик</button>}
         </div>

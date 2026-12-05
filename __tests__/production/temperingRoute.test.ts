@@ -52,6 +52,7 @@ function query(table: string) {
     delete: () => { op = 'delete'; return q },
     eq: (c: string, v: unknown) => { filters.push(r => r[c] === v); return q },
     neq: (c: string, v: unknown) => { filters.push(r => r[c] !== v); return q },
+    is: (c: string, v: unknown) => { filters.push(r => (v === null ? r[c] == null : r[c] === v)); return q },
     lte: (c: string, v: number) => { filters.push(r => Number(r[c]) <= v); return q },
     in: (c: string, v: unknown[]) => { filters.push(r => v.includes(r[c])); return q },
     order: () => q,
@@ -222,6 +223,52 @@ describe('закалка: маршрут', () => {
     await call({ action: 'send', batch_id: again })
     await call({ action: 'receive', batch_id: again })
     expect(taskOf('tempering').status).toBe('done')
+  })
+
+  it('приёмка по листам: нажатие принимает один лист и называет остаток', async () => {
+    taskOf('tempering').pieces_total = 3
+    const b = await create(3)
+    await call({ action: 'send', batch_id: b })
+
+    const r = await call({ action: 'receive_one', batch_id: b, order_id: 1, item_index: 0, as: 'returned' })
+    expect(r.body.returned).toBe(1)
+    expect(String(r.body.said)).toBe('01 Поз.1 — принято 1 из 3 · осталось 2')
+    expect(rowOf(b)).toMatchObject({ returned_qty: 1 })
+    // лист отмечен как лист: «1 из 3» видно и на карточке заказа, не только в партии
+    expect(h.db.production_piece_marks).toHaveLength(1)
+    expect(h.db.production_piece_marks[0]).toMatchObject({ order_id: 1, item_index: 0, stage_key: 'tempering', piece: 1, source: 'batch' })
+    expect(taskOf('tempering').status).toBe('in_progress')
+
+    await call({ action: 'receive_one', batch_id: b, order_id: 1, item_index: 0, as: 'returned' })
+    const last = await call({ action: 'receive_one', batch_id: b, order_id: 1, item_index: 0, as: 'returned' })
+    expect(String(last.body.said)).toContain('принято всё')
+    expect(taskOf('tempering').status).toBe('done')
+    expect((await call({ action: 'receive_one', batch_id: b, order_id: 1, item_index: 0, as: 'returned' })).status).toBe(409)
+  })
+
+  it('скан маршрутного листа принимает лист; чужой код не принимает ничего', async () => {
+    const b = await create(3)
+    await call({ action: 'send', batch_id: b })
+    const r = await call({ action: 'receive_scan', batch_id: b, code: 'MG-1' })
+    expect(r.body.returned).toBe(1)
+    expect((await call({ action: 'receive_scan', batch_id: b, code: 'MG-777-0' })).status).toBe(409)
+    expect((await call({ action: 'receive_scan', batch_id: b, code: 'что-то' })).status).toBe(400)
+    expect(rowOf(b)).toMatchObject({ returned_qty: 1 })
+  })
+
+  it('«остальное — бой» закрывает остаток и ставит переделку, отметки листов гаснут', async () => {
+    taskOf('tempering').pieces_total = 3
+    const b = await create(3)
+    await call({ action: 'send', batch_id: b })
+    await call({ action: 'receive_one', batch_id: b, order_id: 1, item_index: 0, as: 'returned' })
+
+    const r = await call({ action: 'receive_rest', batch_id: b })
+    expect(r.body.broken).toBe(2)
+    expect(rowOf(b)).toMatchObject({ returned_qty: 1, broken_qty: 2 })
+    expect(h.reworks).toHaveLength(1)
+    // позиция едет заново с резки — счётчик листов по ней больше не про это стекло
+    expect(h.db.production_piece_marks.every(m => m.undone_at != null)).toBe(true)
+    expect((await call({ action: 'receive_rest', batch_id: b })).status).toBe(409)
   })
 
   it('убрать строку можно, пока её не принимали; последняя удаляет лист', async () => {
