@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   assumptionsOf, emptyLine, impossibleReasons, lineGaps, needsEdgeQuestion,
-  said, specGaps, specReady, withDefaults, type QuoteSpec, type SpecLine,
+  said, specGaps, specReady, unresolvedMaterials, withDefaults, type QuoteSpec, type SpecLine,
 } from '@/lib/b2b/quoteSpec'
 
 /** Полная позиция: прозрачное 4 мм, 1320×1920, 2 шт. */
@@ -20,7 +20,7 @@ describe('полнота ТЗ', () => {
   })
 
   it('не назван материал, толщина или размер — цены не существует', () => {
-    expect(lineGaps(full({ materialId: null }))).toContain('material')
+    expect(lineGaps(full({ material: null }))).toContain('material')
     expect(lineGaps(full({ thicknessMm: null }))).toContain('thickness')
     expect(lineGaps(full({ widthMm: null }))).toContain('size')
     // Одна сторона без второй — это не размер.
@@ -40,6 +40,18 @@ describe('полнота ТЗ', () => {
     expect(lineGaps(line)).toEqual([])
     expect(needsEdgeQuestion(line)).toBe(true)
     expect(needsEdgeQuestion(full({ edge: said('polished') }))).toBe(false)
+  })
+})
+
+describe('материал назван, но его у нас нет', () => {
+  it('это отказ, а не вопрос клиенту: своё дело он сделал', () => {
+    const line = full({ material: said('тонированное серое'), materialId: null })
+    expect(lineGaps(line)).toEqual([])
+    expect(unresolvedMaterials(spec([line]))).toEqual(['тонированное серое'])
+  })
+
+  it('материал найден — отказывать не в чем', () => {
+    expect(unresolvedMaterials(spec([full()]))).toEqual([])
   })
 })
 

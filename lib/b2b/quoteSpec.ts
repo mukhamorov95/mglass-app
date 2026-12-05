@@ -86,14 +86,29 @@ export function withDefaults(line: SpecLine): SpecLine {
   return line.quantity ? line : { ...line, quantity: said(1, 'default') }
 }
 
+/**
+ * Пробел по материалу — это когда КЛИЕНТ не сказал, что ему нужно. Отсутствие
+ * `materialId` сюда не входит: клиент своё дело сделал, а нет ли такого стекла в нашем
+ * справочнике — наша забота, и это отказ (`unresolvedMaterials`), а не вопрос к нему.
+ */
 export function lineGaps(line: SpecLine): SpecGap[] {
   const l = withDefaults(line)
   const gaps: SpecGap[] = []
-  if (l.materialId == null) gaps.push('material')
+  if (!l.material) gaps.push('material')
   if (!l.thicknessMm) gaps.push('thickness')
   if (!l.widthMm || !l.heightMm) gaps.push('size')
   if (!l.quantity) gaps.push('count')
   return gaps
+}
+
+/**
+ * Материалы, названные клиентом, но не найденные в справочнике. Это не пробел ТЗ, а
+ * повод отказать с причиной: «тонированного такого нет, есть бронза».
+ */
+export function unresolvedMaterials(spec: QuoteSpec): string[] {
+  return spec.lines
+    .filter(l => l.material && l.materialId == null)
+    .map(l => l.material!.value)
 }
 
 /** Кромка не блокирует смету, но спросить про неё надо. true — ещё не спрашивали. */
