@@ -110,3 +110,38 @@ describe('закалка: минимум 0,25 м² за изделие', () => {
     expect(temperSnapshot(old, 3, rates)).toMatchObject({ bill_m2: 1.8, cost: 900 })
   })
 })
+
+// Пик листа в лист на закалку: скан наклейки MG-<заказ>-<позиция>-<лист> превращается
+// в строки закалки этой позиции по одному листу. Главный риск — триплекс: один
+// физический лист это пакет из 2–3 стёкол, и в печь едут ВСЕ его слои.
+describe('закалка: скан наклейки в лист', () => {
+  const order = {
+    total_after_discount: 1000, total_sale_inc_vat: 1000, discount_percent: 0,
+    items: [
+      { localId: 'a', materialName: 'Прозрачное М1', thickness: 8, width: 600, height: 1000, quantity: 3, hasTempering: true, saleIncVat: 400 },
+      { localId: 'b', materialName: 'Серебро', category: 'зеркало', thickness: 4, width: 600, height: 1000, quantity: 1, hasTempering: true, saleIncVat: 200 },
+      { localId: 'c', materialName: 'Прозрачное М1', thickness: 8, width: 900, height: 2000, quantity: 2, hasTempering: true, hasTriplex: true, triplexGlasses: [{ materialName: 'Осветлённое', thickness: 6 }], saleIncVat: 400 },
+    ] as never,
+  }
+  const scan = (itemIndex: number) =>
+    temperLines(order).filter(l => l.index === itemIndex).map(l => ({ order_id: 1, line_key: l.key, layer: l.layer, qty: 1 }))
+
+  it('обычная позиция — одна строка на один лист', () => {
+    expect(scan(0)).toEqual([{ order_id: 1, line_key: 'a', layer: 1, qty: 1 }])
+  })
+
+  it('триплекс — все слои пакета, иначе половина стекла останется в цеху', () => {
+    expect(scan(2)).toEqual([
+      { order_id: 1, line_key: 'c', layer: 1, qty: 1 },
+      { order_id: 1, line_key: 'c', layer: 2, qty: 1 },
+    ])
+  })
+
+  it('зеркало не калится — скан его наклейки не даёт строк, и это не ошибка расчёта', () => {
+    expect(scan(1)).toEqual([])
+  })
+
+  it('номер позиции в коде наклейки — это index строки заказа', () => {
+    expect(temperLines(order).map(l => l.index)).toEqual([0, 2, 2])
+  })
+})

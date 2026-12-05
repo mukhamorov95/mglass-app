@@ -3,7 +3,7 @@
 // Закалка (владелец 05.11.2026): вбили номер заказа, выбрали все изделия или часть, собрали лист,
 // машина уехала, потом приняли: всё приехало или часть разбита — разбитое идёт в переделку.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import ProductionTabs from '@/components/ProductionTabs'
 import { confirmDialog } from '@/lib/dialog'
@@ -13,6 +13,76 @@ import { batchTotals, rowOutstanding, temperKey } from '@/lib/production/temperi
 import { fmtDay, fmtKg, fmtM2, fmtRub, sizeOf, thickOf, type Batch, type BatchLine, type FoundOrder, type PoolLine, type TemperingData } from './types'
 
 const API = '/api/production/tempering'
+
+// Пик листов в лист на закалку: сканер пикает наклейку при погрузке, состав листа
+// складывается сам. BT-сканер — это клавиатура: копим символы, на Enter отправляем.
+// Камеру тут не включаем: у печи грузят сканером, а не телефоном.
+function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; batchDate: string; onDone: () => void }) {
+  const [on, setOn] = useState(false)
+  const [recent, setRecent] = useState<{ key: string; text: string; ok: boolean }[]>([])
+  const buf = useRef('')
+  const last = useRef(0)
+  const busy = useRef(false)
+
+  const send = useCallback(async (code: string) => {
+    if (busy.current) return
+    busy.current = true
+    try {
+      type Res = { scan: { orderNo: string; pos: number; piece: number | null; material: string; total: number; inBatch: number } | null }
+      const r = await fetch(API, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(batchId ? { action: 'scan', code, batch_id: batchId } : { action: 'scan', code, batch_date: batchDate }),
+      })
+      const d = await r.json().catch(() => ({})) as Res & { error?: string }
+      const push = (text: string, ok: boolean) =>
+        setRecent(x => [{ key: `${Date.now()}-${text.length}`, text, ok }, ...x].slice(0, 8))
+      if (!r.ok) { try { navigator.vibrate?.([40, 40, 40]) } catch { /* noop */ } ; push(`⚠ ${d.error ?? 'не вышло'}`, false); return }
+      try { navigator.vibrate?.(60) } catch { /* noop */ }
+      const sc = d.scan
+      push(sc ? `✓ ${sc.orderNo} Поз.${sc.pos}${sc.piece ? ` · лист ${sc.piece}` : ''} — ${sc.inBatch} из ${sc.total} в листе` : '✓ добавлено', true)
+      onDone()
+    } finally { busy.current = false }
+  }, [batchId, batchDate, onDone])
+
+  useEffect(() => {
+    if (!on) return
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return
+      const now = Date.now()
+      if (now - last.current > 500) buf.current = ''
+      last.current = now
+      if (e.key === 'Enter') { const b = buf.current; buf.current = ''; if (b) void send(b) }
+      else if (e.key.length === 1) buf.current += e.key
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [on, send])
+
+  return (
+    <div className="rounded-xl border border-[#e4e4e0] bg-white p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[13px] font-semibold text-[#111110]">Пик листов сканером</p>
+          <p className="text-[12px] text-[#9a9a95]">
+            {on ? 'Пикай наклейки — каждая добавляет свой лист в этот лист на закалку.' : 'Включи и пикай наклейки при погрузке в машину.'}
+          </p>
+        </div>
+        <button onClick={() => setOn(v => !v)}
+          className={`h-9 px-3 rounded-lg text-[13px] font-medium shrink-0 ${on ? 'bg-[#111110] text-white' : 'border border-[#111110] text-[#111110] bg-white'}`}>
+          {on ? 'Выключить' : 'Включить'}
+        </button>
+      </div>
+      {recent.length > 0 && (
+        <div className="mt-2 space-y-1">
+          {recent.map(r => (
+            <p key={r.key} className={`text-[12px] ${r.ok ? 'text-[#111110]' : 'text-red-600'}`}>{r.text}</p>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 // Заявка в бланке подрядчика. Сначала показываем, что попадёт и что НЕ попадёт
 // (12 мм, строки без габаритов, сверх 46 мест в бланке), и только после согласия
@@ -318,6 +388,12 @@ export default function TemperingPage() {
               className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#e4e4e0] bg-white text-[14px]" />
             <button disabled={finding} className="h-11 px-4 rounded-xl bg-[#111110] text-white text-[13px] font-medium disabled:opacity-50">{finding ? 'Ищу…' : 'Найти'}</button>
           </form>
+
+          <ScanToBatch
+            batchId={target === 'new' ? null : target}
+            batchDate={date}
+            onDone={() => { void load() }}
+          />
 
           {found && found.length === 0 && <p className="text-[13px] text-[#6b6b66]">Заказ с таким номером не найден.</p>}
           {found?.map(o => <OrderCard key={o.id} order={o} status={o.status} blocked={o.blocked} selected={selected} setLine={setLine} setOrder={setOrder} defaultOpen />)}
