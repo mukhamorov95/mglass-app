@@ -87,6 +87,7 @@ export const SENSITIVE_TABLES = new Set([
 // отличается от «забыли» только записью здесь.
 export const NOT_SENSITIVE_TABLES = new Set<string>([
   'content_objects', 'content_publications', 'content_metrics', // реестр публикаций маркетинга: ЖК, ссылки, UTM, просмотры — без людей и денег
+  'avito_items', 'avito_item_stats', // наши же объявления Авито и их просмотры/контакты по дням — ни клиентов, ни денег
 ])
 
 // Таблицы витрины: их публичность — замысел, а не упущение.
