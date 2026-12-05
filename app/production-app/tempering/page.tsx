@@ -551,6 +551,10 @@ function BatchCard({ batch, canMoney, busy, actions, onRemoveLine, defaultOpen }
             {actions}
             <Link href={`/production-app/tempering/${batch.id}/print`} className="h-9 px-3 inline-flex items-center rounded-lg border border-[#e4e4e0] text-[13px] text-[#4b4b47]">Лист на закалку</Link>
             <VedomostButton batchId={batch.id} />
+            {/* Наклейку снимают перед печью и выбрасывают — после приёмки печатаются новые */}
+            {batch.lines.some(l => l.returned_qty > 0) && (
+              <Link href={`/production-app/tempering/${batch.id}/labels`} className="h-9 px-3 inline-flex items-center rounded-lg border border-[#e4e4e0] text-[13px] text-[#4b4b47]">Наклейки после закалки</Link>
+            )}
           </div>
         </div>
       )}
