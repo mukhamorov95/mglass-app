@@ -6,7 +6,8 @@ import { usePathname } from 'next/navigation'
 
 // Единая навигация цеха (production-app). Порядок = частота использования
 // мастером: задачи → заказы, дальше экраны начальника и снабжения (тот же
-// порядок, что в левом меню Sidebar). «Обзор» и «Станции» убраны (14.07):
+// порядок, что в левом меню Sidebar). 05.12.2026 убраны неоткрываемые экраны — список и
+// причина в Sidebar.tsx у PRODUCTION_NAV_SHOP. «Обзор» и «Станции» убраны (14.07):
 // их закрывают «Мои задачи» (режим по материалу и толщине) и «Заказы».
 const TABS: { href: string; label: string; match: (p: string) => boolean }[] = [
   { href: '/production-app',          label: '🏠 Сегодня',     match: p => p === '/production-app' },
@@ -16,16 +17,10 @@ const TABS: { href: string; label: string; match: (p: string) => boolean }[] = [
   { href: '/production-app/load',     label: '📊 Загрузка',    match: p => p.startsWith('/production-app/load') },
   { href: '/production-app/activity', label: '👥 Кто что делал', match: p => p.startsWith('/production-app/activity') },
   { href: '/production-app/orders',   label: '📋 Заказы',      match: p => p === '/production-app/orders' },
-  { href: '/production-app/metrics',  label: '📈 Метрики',     match: p => p.startsWith('/production-app/metrics') },
-  { href: '/production-app/no-marks', label: '🕳 Без отметок',  match: p => p.startsWith('/production-app/no-marks') },
-  { href: '/production-app/material', label: 'Материал',       match: p => p.startsWith('/production-app/material') },
-  { href: '/production-app/remnants', label: '✂️ Остатки',     match: p => p.startsWith('/production-app/remnants') },
+  { href: '/production-app/docs',     label: 'Документы',      match: p => p.startsWith('/production-app/docs') },
   { href: '/production-app/shipping', label: '📦 Отгрузка',    match: p => p.startsWith('/production-app/shipping') },
   { href: '/production-app/voronezh', label: '🚚 Воронеж',     match: p => p.startsWith('/production-app/voronezh') },
   { href: '/production-app/shower-glass', label: '🚛 Шовер Гласс', match: p => p.startsWith('/production-app/shower-glass') },
-  { href: '/production-app/docs',     label: 'Документы',      match: p => p.startsWith('/production-app/docs') },
-  { href: '/production-app/buy',      label: '🛒 Купить',      match: p => p.startsWith('/production-app/buy') },
-  { href: '/production-app/ideas',    label: '💡 Идеи',        match: p => p.startsWith('/production-app/ideas') },
   { href: '/production-app/scan',     label: '📷 Скан',        match: p => p.startsWith('/production-app/scan') },
   { href: '/production-app/guide',    label: '📘 Регламент',   match: p => p.startsWith('/production-app/guide') },
 ]
@@ -69,14 +64,14 @@ export default function ProductionTabs({ extra }: { extra?: React.ReactNode }) {
     const { main, rest, open } = shopTabsView(path, more)
     return (
       <div className="mt-3 space-y-2">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 lg:hidden">
           {main.map(t => <Link key={t.href} href={t.href} className={bigPill(t.match(path))}>{t.label}</Link>)}
           <button type="button" onClick={() => setMore(v => !v)} aria-expanded={open} className={bigPill(false)}>
             {open ? 'Ещё ▾' : 'Ещё ▸'}
           </button>
         </div>
         {open && (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 lg:hidden">
             {rest.map(t => <Link key={t.href} href={t.href} className={pill(t.match(path))}>{t.label}</Link>)}
           </div>
         )}
@@ -87,7 +82,8 @@ export default function ProductionTabs({ extra }: { extra?: React.ReactNode }) {
 
   return (
     <div className="mt-3 space-y-2">
-      <div className="flex flex-wrap gap-1.5">
+      {/* На широком экране слева то же меню целиком — вторая строка вкладок была дублем. */}
+      <div className="flex flex-wrap gap-1.5 lg:hidden">
         {tabs.map(t => <Link key={t.href} href={t.href} className={pill(t.match(path))}>{t.label}</Link>)}
       </div>
       {onObzor && extra && <div className="flex flex-wrap items-center gap-1.5">{extra}</div>}
