@@ -8,6 +8,7 @@ import {
   type Inquiry, type InquiryStatus,
 } from '@/lib/b2b/inquiries'
 import { storedTriage, triageLine, tierRank, TIER_LABEL } from '@/lib/b2b/inquiryTriage'
+import { EDGE_LABEL, withDefaults, type QuoteResult, type QuoteSpec } from '@/lib/b2b/quoteSpec'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
 
 // Учёт входящих заявок. Переписка — в чате Авито; здесь кто, что хочет, статус и как быстро
@@ -64,6 +65,21 @@ export default function InquiriesClient() {
     const t = setInterval(() => setNow(new Date().toISOString()), 60_000)
     return () => clearInterval(t)
   }, [])
+
+  // Просчёт заявки (этап С4): показывается менеджеру, клиенту ничего не уходит.
+  const [quoting, setQuoting] = useState<number | null>(null)
+  const [quotes, setQuotes] = useState<Record<number, QuoteView>>({})
+
+  async function runQuote(id: number) {
+    setQuoting(id)
+    const r = await sendOrToast('Просчёт не получился', '/api/b2b/inquiries/quote', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
+    })
+    setQuoting(null)
+    if (!r) return
+    const j = await r.json().catch(() => null) as QuoteView | null
+    if (j) setQuotes(prev => ({ ...prev, [id]: j }))
+  }
 
   async function create() {
     setSaving(true)
@@ -255,6 +271,9 @@ export default function InquiriesClient() {
                   <div className="flex gap-1.5 mt-3 flex-wrap items-center">
                     {i.status === 'new' && <Act onClick={() => setStatus(i, 'answered')} disabled={busy === i.id} dark>Ответил</Act>}
                     {(i.status === 'new' || i.status === 'answered') && <Act onClick={() => setStatus(i, 'quoted')} disabled={busy === i.id}>Посчитал</Act>}
+                    {i.request && <Act onClick={() => runQuote(i.id)} disabled={quoting === i.id}>
+                      {quoting === i.id ? 'Считаю…' : quotes[i.id] ? 'Пересчитать' : 'Просчитать'}
+                    </Act>}
                     {i.status !== 'won' && i.status !== 'lost' && <Act onClick={() => setStatus(i, 'won')} disabled={busy === i.id}>Заказ</Act>}
                     {i.status !== 'won' && i.status !== 'lost' && lostFor !== i.id && <Act onClick={() => { setLostFor(i.id); setLostReason('') }} disabled={busy === i.id}>Отказ</Act>}
                     {(i.status === 'won' || i.status === 'lost') && <Act onClick={() => setStatus(i, 'answered')} disabled={busy === i.id}>Вернуть в работу</Act>}
@@ -268,6 +287,10 @@ export default function InquiriesClient() {
                       <Act onClick={() => convert(i)} disabled={busy === i.id}>Создать клиента</Act>
                     )}
                   </div>
+
+                  {quotes[i.id] && <QuotePanel v={quotes[i.id]} onClose={() => setQuotes(prev => {
+                    const next = { ...prev }; delete next[i.id]; return next
+                  })} />}
 
                   {lostFor === i.id && (
                     <div className="flex gap-1.5 mt-2">
@@ -283,6 +306,90 @@ export default function InquiriesClient() {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+type QuoteView = {
+  spec: QuoteSpec
+  doubts: string[]
+  nothingToParse: boolean
+  result: QuoteResult
+}
+
+const money = (n: number) => n.toLocaleString('ru-RU') + ' \u20bd'
+
+// Панель просчёта. Показывает РАЗБОР рядом со сметой: менеджер должен видеть, что
+// агент понял из переписки, иначе проверить сумму нечем. Подставленное агентом
+// помечено звёздочкой — сказанное клиентом и додуманное обязаны различаться.
+function QuotePanel({ v, onClose }: { v: QuoteView; onClose: () => void }) {
+  const r = v.result
+  return (
+    <div className="mt-3 rounded-xl border border-[#e4e4e0] bg-[#f8f8f7] p-3">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest">Просчёт · черновик</p>
+        <button onClick={onClose} className="text-[11px] text-[#9a9a95] hover:text-[#111110]">Скрыть</button>
+      </div>
+
+      {v.spec.lines.length > 0 && (
+        <div className="mt-2 space-y-0.5">
+          {v.spec.lines.map(raw => {
+            const l = withDefaults(raw)
+            return (
+              <p key={l.n} className="text-[12px] text-[#6b6b66] font-mono">
+                {l.material?.value ?? '—'} · {l.thicknessMm ? `${l.thicknessMm.value} мм` : '—'} ·{' '}
+                {l.widthMm && l.heightMm ? `${l.widthMm.value}\u00d7${l.heightMm.value}` : '—'} ·{' '}
+                {l.quantity ? `${l.quantity.value} шт${l.quantity.origin === 'default' ? '*' : ''}` : '—'}
+                {l.edge && ` · ${EDGE_LABEL[l.edge.value]}`}
+                {l.tempered?.value && ' · закалка'}
+              </p>
+            )
+          })}
+        </div>
+      )}
+
+      {v.doubts.length > 0 && (
+        <p className="mt-2 text-[12px] text-amber-700">
+          Разбору верить нельзя: {v.doubts.join('; ')}. Посчитайте руками.
+        </p>
+      )}
+
+      {!v.doubts.length && r.kind === 'quote' && (
+        <>
+          <div className="mt-2 space-y-1">
+            {r.lines.map(l => (
+              <div key={l.n} className="flex items-baseline justify-between gap-2 text-[12px]">
+                <span className="text-[#111110]">{l.title} \u00d7 {l.quantity}</span>
+                <span className="font-mono font-semibold text-[#111110] shrink-0">{money(l.total)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2 pt-2 border-t border-[#e4e4e0]">
+            <span className="text-[12px] font-semibold text-[#111110]">Итого</span>
+            <span className="text-[14px] font-mono font-semibold text-[#111110]">{money(r.total)}</span>
+          </div>
+          <p className="text-[11px] text-[#9a9a95] mt-1">Кромка в цене. Доставка и монтаж считаются отдельно.</p>
+          {r.assumptions.map((a, k) => <p key={k} className="text-[11px] text-amber-700 mt-1">* {a}</p>)}
+          {r.questions.map((q, k) => <p key={k} className="text-[12px] text-[#111110] mt-1.5">Спросить: {q}</p>)}
+        </>
+      )}
+
+      {!v.doubts.length && r.kind === 'incomplete' && (
+        <div className="mt-2">
+          <p className="text-[12px] text-[#111110]">Цены пока нет — не хватает данных. Спросить:</p>
+          {r.questions.map((q, k) => <p key={k} className="text-[12px] text-[#6b6b66] mt-0.5">\u2014 {q}</p>)}
+        </div>
+      )}
+
+      {!v.doubts.length && r.kind === 'refused' && (
+        <div className="mt-2">
+          {r.reasons.map((x, k) => (
+            <p key={k} className="text-[12px] text-red-700 mt-0.5">
+              {x.why}{x.instead ? ` \u2014 ${x.instead}` : ''}
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

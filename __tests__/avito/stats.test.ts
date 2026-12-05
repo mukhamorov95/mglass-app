@@ -1,0 +1,64 @@
+import { describe, it, expect } from 'vitest'
+import { conversion, deltaPct, fillDays, shiftDay, sumStats, todayMoscow } from '@/lib/avito/stats'
+
+const row = (date: string, v: number, c: number, f = 0) =>
+  ({ date, uniq_views: v, uniq_contacts: c, uniq_favorites: f })
+
+describe('суммы за период', () => {
+  it('складывает три величины', () => {
+    expect(sumStats([row('2026-12-01', 10, 2, 1), row('2026-12-02', 5, 1, 3)]))
+      .toEqual({ views: 15, contacts: 3, favorites: 4 })
+  })
+
+  it('пустой период — нули, а не пустота', () => {
+    expect(sumStats([])).toEqual({ views: 0, contacts: 0, favorites: 0 })
+  })
+})
+
+describe('конверсия показа в обращение', () => {
+  it('считает с одним знаком после запятой', () => {
+    expect(conversion({ views: 193, contacts: 40, favorites: 0 })).toBe(20.7)
+  })
+
+  it('без просмотров конверсии нет — null, а не ноль', () => {
+    // «0 %» читалось бы как «видели, но не пишут». Это разные беды и разное лечение.
+    expect(conversion({ views: 0, contacts: 0, favorites: 0 })).toBeNull()
+  })
+})
+
+describe('сравнение с прошлым периодом', () => {
+  it('рост и падение', () => {
+    expect(deltaPct(150, 100)).toBe(50)
+    expect(deltaPct(80, 100)).toBe(-20)
+  })
+
+  it('прошлый период пустой — сравнивать не с чем', () => {
+    expect(deltaPct(10, 0)).toBeNull()
+  })
+})
+
+describe('даты', () => {
+  it('сдвиг через границу месяца', () => {
+    expect(shiftDay('2026-11-30', 1)).toBe('2026-12-01')
+    expect(shiftDay('2026-12-01', -1)).toBe('2026-11-30')
+  })
+
+  it('московский день наступает раньше UTC', () => {
+    expect(todayMoscow(new Date('2026-12-03T22:30:00.000Z'))).toBe('2026-12-04')
+    expect(todayMoscow(new Date('2026-12-03T20:00:00.000Z'))).toBe('2026-12-03')
+  })
+})
+
+describe('ряд по дням', () => {
+  it('день без событий становится нулём, а не пропуском', () => {
+    // Авито не возвращает пустые дни. График по сырому ответу показал бы провал
+    // как отсутствие дня и сжал бы ось — падение выглядело бы ровной линией.
+    const out = fillDays([row('2026-12-01', 10, 1), row('2026-12-04', 4, 0)], '2026-12-01', '2026-12-04')
+    expect(out.map(d => d.date)).toEqual(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'])
+    expect(out.map(d => d.views)).toEqual([10, 0, 0, 4])
+  })
+
+  it('период из одного дня', () => {
+    expect(fillDays([], '2026-12-04', '2026-12-04')).toEqual([{ date: '2026-12-04', views: 0, contacts: 0 }])
+  })
+})
