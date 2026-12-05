@@ -41,7 +41,7 @@ type Actor = { id: string; name: string | null; email?: string | null }
 
 const ORDER_COLS = 'id, custom_number, client_name, items, notes, created_at, launched_at, archived_at, discount_percent, total_after_discount, total_sale_inc_vat'
 const TASK_COLS = 'id, order_id, item_index, stage_key, sequence_order, status, layer, started_at, rework_count'
-const ROW_COLS = 'id, batch_id, order_id, line_key, layer, item_index, qty, order_no, material, thickness, width, height, area_m2, weight_kg, rate_per_m2, cost, transport, amount, returned_qty, broken_qty, received_at, received_by_name'
+const ROW_COLS = 'id, batch_id, order_id, line_key, layer, item_index, qty, order_no, material, thickness, width, height, area_m2, bill_m2, weight_kg, rate_per_m2, cost, transport, amount, returned_qty, broken_qty, received_at, received_by_name'
 
 const orderNo = (o: { custom_number: string | null; id: number }) => o.custom_number?.trim() || `00${o.id}`
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status })

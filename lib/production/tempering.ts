@@ -12,7 +12,20 @@ type TemperItem = Glass & {
 export type TemperLine = {
   key: string; layer: number; index: number; material: string; thickness: number | null
   width: number | null; height: number | null; qty: number; area: number; weight: number; amount: number
+  /**
+   * Площадь, по которой закалочная берёт деньги: минимум 0,25 м² ЗА КАЖДЫЙ лист
+   * (условие в их бланке, подтверждено владельцем 05.12.2026). Физическая `area`
+   * остаётся физической — она идёт в вес и в площадь заказа.
+   * Деталь 547×308 — это 0,168 м², а в счёте 0,25; на трёх листах 0,75 против 0,505.
+   *
+   * Необязательное: у строк, собранных до 05.12.2026, его нет — расчёт тогда берёт
+   * физическую площадь, и история не переписывается.
+   */
+  areaBillable?: number
 }
+
+/** Минимум закалочной за изделие, м². */
+export const TEMPER_MIN_AREA_M2 = 0.25
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 const round3 = (n: number) => Math.round(n * 1000) / 1000
@@ -35,6 +48,7 @@ export function temperLines(order: ShipOrder): TemperLine[] {
       return {
         key: l.key, layer: gi + 1, index: i, material: g.materialName?.trim() || 'Материал не указан', thickness, width, height,
         qty: l.qty, area: round3(areaPiece * l.qty),
+        areaBillable: round3(Math.max(areaPiece, TEMPER_MIN_AREA_M2) * l.qty),
         weight: it.hasTriplex ? round2(areaPiece * l.qty * (thickness ?? 0) * 2.5) : l.weight,
         amount: round2(l.amount / glasses.length),
       }
@@ -50,12 +64,16 @@ export type TemperRates = { temperingPerM2: Record<number, number>; transportPer
 export function temperSnapshot(line: TemperLine, take: number, rates: TemperRates, from = 0) {
   const rate = line.thickness ? rates.temperingPerM2[line.thickness] ?? null : null
   const area = round3(line.area * take / line.qty)
+  // Считаем деньги по оплачиваемой площади, а показываем физическую: до 05.12.2026
+  // себестоимость закалки мелких деталей была ниже счёта подрядчика.
+  const bill = round3((line.areaBillable ?? line.area) * take / line.qty)
   return {
     area_m2: area,
+    bill_m2: bill,
     weight_kg: shareOf(line.weight, line.qty, from, take),
     amount: shareOf(line.amount, line.qty, from, take),
     rate_per_m2: rate,
-    cost: rate == null ? null : round2(area * rate),
+    cost: rate == null ? null : round2(bill * rate),
     transport: round2(rates.transportPerPiece * take),
   }
 }
@@ -63,7 +81,7 @@ export function temperSnapshot(line: TemperLine, take: number, rates: TemperRate
 export type TemperRow = {
   id: number; batch_id: number; order_id: number; line_key: string; layer: number; item_index: number; qty: number
   order_no: string; material: string; thickness: number | null; width: number | null; height: number | null
-  area_m2: number; weight_kg: number; rate_per_m2: number | null; cost: number | null; transport: number; amount: number
+  area_m2: number; bill_m2: number | null; weight_kg: number; rate_per_m2: number | null; cost: number | null; transport: number; amount: number
   returned_qty: number; broken_qty: number; received_at: string | null; received_by_name: string | null
 }
 

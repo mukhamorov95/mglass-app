@@ -13,6 +13,57 @@ import { batchTotals, rowOutstanding, temperKey } from '@/lib/production/temperi
 import { fmtDay, fmtKg, fmtM2, fmtRub, sizeOf, thickOf, type Batch, type BatchLine, type FoundOrder, type PoolLine, type TemperingData } from './types'
 
 const API = '/api/production/tempering'
+
+// Заявка в бланке подрядчика. Сначала показываем, что попадёт и что НЕ попадёт
+// (12 мм, строки без габаритов, сверх 46 мест в бланке), и только после согласия
+// отдаём файл: молча отправить подрядчику неполную заявку — хуже, чем не отправить.
+function VedomostButton({ batchId }: { batchId: number }) {
+  const [busy, setBusy] = useState(false)
+
+  const go = async () => {
+    setBusy(true)
+    try {
+      type Preview = {
+        lines: { orderNo: string; nomenclature: string; length: number; width: number; qty: number }[]
+        skipped: { orderNo: string; material: string | null; thickness: number | null; reason: string }[]
+        overflow: number; maxLines: number; pieces: number; fileName: string
+      }
+      const r = await loadJson<Preview>(`${API}/${batchId}/vedomost?preview=1`)
+      if (r.error !== null) { toast.error('Заявка не собралась', { detail: r.error }); return }
+      const p = r.data
+
+      if (p.lines.length === 0) {
+        toast.error('В заявку не попала ни одна строка', {
+          detail: p.skipped.length ? p.skipped.map(x => `${x.orderNo}: ${x.reason}`).join('; ') : 'В листе нет изделий',
+        })
+        return
+      }
+
+      const problems = [
+        ...p.skipped.map(x => `${x.orderNo} ${x.material ?? '—'} ${x.thickness ?? '—'} мм — ${x.reason}`),
+        ...(p.overflow ? [`${p.overflow} стр. не влезло: в бланке ${p.maxLines} мест, нужен второй бланк`] : []),
+      ]
+
+      if (problems.length) {
+        const ok = await confirmDialog({
+          title: `Скачать заявку на ${p.lines.length} стр. (${p.pieces} шт.)?`,
+          text: `Не попадёт в заявку:\n${problems.join('\n')}`,
+          confirmLabel: 'Скачать как есть',
+        })
+        if (!ok) return
+      }
+
+      window.location.href = `${API}/${batchId}/vedomost`
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <button onClick={go} disabled={busy}
+      className="h-9 px-3 inline-flex items-center rounded-lg border border-[#111110] bg-white text-[13px] text-[#111110] disabled:opacity-50">
+      {busy ? 'Собираю…' : 'Заявка для закалочной'}
+    </button>
+  )
+}
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
 type Tab = 'compose' | 'drafts' | 'away' | 'history'
 const TABS: Tab[] = ['compose', 'drafts', 'away', 'history']
@@ -423,6 +474,7 @@ function BatchCard({ batch, canMoney, busy, actions, onRemoveLine, defaultOpen }
           <div className="flex flex-wrap gap-2">
             {actions}
             <Link href={`/production-app/tempering/${batch.id}/print`} className="h-9 px-3 inline-flex items-center rounded-lg border border-[#e4e4e0] text-[13px] text-[#4b4b47]">Лист на закалку</Link>
+            <VedomostButton batchId={batch.id} />
           </div>
         </div>
       )}
