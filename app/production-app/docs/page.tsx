@@ -4,14 +4,15 @@ import { useEffect, useState, useCallback } from 'react'
 import ProductionTabs from '@/components/ProductionTabs'
 import { createClient } from '@/lib/supabase-browser'
 
-// Документы: запущенные заказы — печать чертежа и наклеек, подсветка по срокам.
-// Незапечатанные и горящие — сверху.
+// Документы: запущенные заказы — печать чертежа и наклеек, сверху горящие по сроку.
 //
-// Своей отметки «распечатано» у экрана больше нет (05.12.2026): кнопка стояла здесь
-// с запуска и не нажималась ни разу — ключа notes.docs_printed нет ни у одного заказа,
-// а счётчик по нему показывал «без чертежей» ровно столько, сколько заказов в работе.
-// Настоящая отметка живёт на /b2b-orders, этап «Распечатан» (notes.stages.printed) —
-// её и читаем. Две отметки об одном факте всё равно разошлись бы.
+// Отметки «распечатано» здесь НЕТ, и это решение, а не упущение (05.12.2026).
+// Своя кнопка стояла с запуска и не нажималась ни разу — ключа notes.docs_printed
+// нет ни у одного заказа. Этап «Распечатан» в B2B-заказах (notes.stages.printed)
+// помечен там как устаревший и с июля 2026 не ставится ни на одном новом заказе.
+// Любая подсветка «не распечатан» поэтому горела бы у всех и не значила ничего —
+// ровно та неправда, из-за которой убрали кнопку. Экран остаётся списком на печать:
+// порядок по сроку, печать в два нажатия.
 
 type NotesData = { status?: string; launched_at?: string; production_days?: number; deadline_date?: string; stages?: Record<string, string | null> }
 type Order = { id: number; client_name: string; custom_number: string | null; notes: string | null; created_at: string; pn: NotesData }
@@ -53,15 +54,8 @@ export default function DocsPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load().catch(() => setLoading(false)) }, [load])
 
-  const isPrinted = (o: Order) => !!o.pn.stages?.printed
-
-  // Незапечатанные и горящие — вверх.
-  const sorted = [...orders].sort((a, b) => {
-    const pa = isPrinted(a) ? 1 : 0, pb = isPrinted(b) ? 1 : 0
-    if (pa !== pb) return pa - pb
-    return deadline(a.pn, a.created_at) - deadline(b.pn, b.created_at)
-  })
-  const toPrint = orders.filter(o => !isPrinted(o)).length
+  // Горящие — вверх.
+  const sorted = [...orders].sort((a, b) => deadline(a.pn, a.created_at) - deadline(b.pn, b.created_at))
 
   if (loading) return <div className="min-h-screen bg-[#f5f5f3] flex items-center justify-center text-[13px] text-[#9a9a95]">Загрузка...</div>
 
@@ -69,7 +63,7 @@ export default function DocsPage() {
     <div className="min-h-screen bg-[#f5f5f3] pb-20">
       <div className="bg-white border-b border-[#e4e4e0] px-4 pt-12 pb-3 lg:pt-6">
         <h1 className="text-[20px] font-bold text-[#111110] tracking-tight">Документы</h1>
-        <p className="text-[13px] text-[#9a9a95] mt-0.5">{toPrint} без чертежей · {orders.length} в работе</p>
+        <p className="text-[13px] text-[#9a9a95] mt-0.5">{orders.length} заказов в работе · сверху горящие по сроку</p>
         <ProductionTabs />
       </div>
 
@@ -81,9 +75,8 @@ export default function DocsPage() {
         )}
         {sorted.map(o => {
           const days = deadline(o.pn, o.created_at)
-          const printed = isPrinted(o)
           return (
-            <div key={o.id} className={`bg-white rounded-xl border px-4 py-3 ${printed ? 'border-[#e4e4e0]' : 'border-amber-300'}`}>
+            <div key={o.id} className={`bg-white rounded-xl border px-4 py-3 ${days <= 0 ? 'border-red-200' : 'border-[#e4e4e0]'}`}>
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">
                   <p className="text-[14px] font-bold text-[#111110] truncate">{o.custom_number?.trim() || `#${o.id}`} <span className="text-[#9a9a95] font-normal">· {o.client_name}</span></p>
@@ -101,9 +94,6 @@ export default function DocsPage() {
                   className="flex-1 text-center py-2 rounded-lg border border-[#e4e4e0] text-[13px] font-medium text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">
                   🖨 Наклейки
                 </a>
-                {printed && (
-                  <span className="flex-1 text-center py-2 rounded-lg bg-emerald-50 text-[13px] font-medium text-emerald-700">✓ Распечатан</span>
-                )}
               </div>
             </div>
           )
