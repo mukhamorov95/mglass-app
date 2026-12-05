@@ -280,32 +280,19 @@ const PRODUCTION_NAV_SHOP: NavItem[] = [
   { href: '/production-app/my-queue', label: 'Мои задачи',       icon: '✅' },
   { href: '/production-app/tempering', label: 'Закалка',         icon: '♨️' },
   { href: '/production-app/orders',   label: 'Заказы',           icon: '📋' },
-  { href: '/production-app/problems', label: 'Проблемы',         icon: '⚠️' },
-  { href: '/production-app/board',    label: 'Обзор цеха',       icon: '🔧' },
+  { href: '/production-app/docs',     label: 'Документы',        icon: '📄' },
   { href: '/production-app/load',     label: 'Загрузка',         icon: '📊' },
   { href: '/production-app/shipping', label: 'Отгрузка',            icon: '📦' },
   { href: '/production-app/voronezh', label: 'Доставка в Воронеж', icon: '🚚' },
   { href: '/production-app/shower-glass', label: 'Отгрузка Шовер Гласс', icon: '🚛' },
   { href: '/production-app/scan',     label: 'Скан',             icon: '📷' },
   { href: '/production-app/activity', label: 'Кто что делал',    icon: '👥' },
-  { href: '/production-app/no-marks', label: 'Без отметок',      icon: '🕳' },
-  { href: '/production-app/metrics',  label: 'Метрики цеха',     icon: '📈' },
 ]
 
-// Материал и документы: ежедневная проверка материала выше, документы реже.
-const PRODUCTION_NAV_SUPPLY: NavItem[] = [
-  { href: '/production-app/material', label: 'Материал',         icon: '📦' },
-  { href: '/inventory',               label: 'Склад — остатки',  icon: '🏬' },
-  { href: '/production-app/remnants', label: 'Остатки листа',    icon: '🪟' },
-  { href: '/b2b-cutting',             label: 'Раскрой стекла',   icon: '✂️' },
-  { href: '/production-app/buy',      label: 'Необходимо купить', icon: '🛒' },
-  { href: '/production-app/docs',     label: 'Документы',        icon: '📄' },
-]
-
-// Команда: идеи и предложения цеха.
-const PRODUCTION_NAV_TEAM: NavItem[] = [
-  { href: '/production-app/ideas',    label: 'Идеи и проблемы',  icon: '💡' },
-]
+// 05.12.2026 убраны из меню цеха по журналу открытий за 60 дней (user_page_days):
+// Проблемы, Обзор цеха, Без отметок, Метрики, Материал, Остатки листа, Склад, Раскрой,
+// Необходимо купить, Идеи — цех их не открывал (0–1 раз), заявок на закупку нет с 08.09,
+// идей с 28.08. Страницы на месте по прямому адресу.
 
 // Обучение: регламент. Учебный заказ ДЕМО-1 убран 26.08 — владелец подтвердил,
 // что он больше не нужен: цех устоявшийся, новых людей на нём не обучают.
@@ -433,8 +420,6 @@ function autoOpenAdmin(pathname: string, mode: ViewMode): string[] {
     if (inSection(pathname, AI_PATHS))    open.push('ai', ...activeSections(pathname, OWNER_AI))
   } else if (mode === 'production') {
     if (inSection(pathname, ['/production-app', '/b2b-production'])) open.push('prod_shop')
-    if (inSection(pathname, ['/b2b-cutting', '/production-app/material', '/production-app/remnants', '/production-app/docs', '/production-app/buy'])) open.push('prod_supply')
-    if (inSection(pathname, ['/production-app/ideas'])) open.push('prod_team')
     if (inSection(pathname, ['/production-app/guide'])) open.push('prod_learn')
   } else if (mode === 'ceo') {
     if (inSection(pathname, ['/admin/ai-control-center', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
@@ -468,8 +453,6 @@ function autoOpenRole(pathname: string, role: Role): string[] {
   }
   if (role === 'production') {
     if (inSection(pathname, ['/production-app', '/b2b-production'])) open.push('prod_shop')
-    if (inSection(pathname, ['/b2b-cutting', '/production-app/material', '/production-app/remnants', '/production-app/docs', '/production-app/buy'])) open.push('prod_supply')
-    if (inSection(pathname, ['/production-app/ideas'])) open.push('prod_team')
     if (inSection(pathname, ['/production-app/guide'])) open.push('prod_learn')
     return open
   }
@@ -980,8 +963,6 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <>
         <div className="px-2.5 pt-1 pb-1.5 text-[9px] font-bold uppercase tracking-widest text-orange-500">Производство</div>
         {accordion('prod_shop',   'Цех',                  'text-orange-600', 'text-orange-400', PRODUCTION_NAV_SHOP,   'bg-[#fff1e8] text-[#c2410c] font-medium')}
-        {accordion('prod_supply', 'Материал и документы', 'text-orange-600', 'text-orange-400', PRODUCTION_NAV_SUPPLY, 'bg-[#fff1e8] text-[#c2410c] font-medium')}
-        {accordion('prod_team',   'Команда',              'text-emerald-600', 'text-emerald-400', PRODUCTION_NAV_TEAM, 'bg-emerald-50 text-emerald-700 font-medium')}
         {accordion('prod_learn',  'Обучение',             'text-blue-600',   'text-blue-400',   PRODUCTION_NAV_LEARN,  'bg-blue-50 text-blue-700 font-medium')}
         {canViewMoney && accordion('prod_money', 'Деньги', 'text-emerald-700', 'text-emerald-500', isOwner ? [...PRODUCTION_NAV_MONEY, ...PRODUCTION_NAV_MONEY_OWNER] : PRODUCTION_NAV_MONEY, 'bg-emerald-50 text-emerald-800 font-medium')}
         {referralRate != null && accordion('prod_ref', 'Партнёрство', 'text-violet-700', 'text-violet-500', PRODUCTION_NAV_REFERRAL, 'bg-violet-50 text-violet-800 font-medium')}
@@ -1071,8 +1052,6 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <>
         <div className="px-2.5 pt-1 pb-1.5 text-[9px] font-bold uppercase tracking-widest text-orange-600">Производство</div>
         {accordion('prod_shop',   'Цех',                  'text-orange-600', 'text-orange-400', PRODUCTION_NAV_SHOP,   'bg-[#fff1e8] text-[#c2410c] font-medium')}
-        {accordion('prod_supply', 'Материал и документы', 'text-orange-600', 'text-orange-400', PRODUCTION_NAV_SUPPLY, 'bg-[#fff1e8] text-[#c2410c] font-medium')}
-        {accordion('prod_team',   'Команда',              'text-emerald-600', 'text-emerald-400', PRODUCTION_NAV_TEAM, 'bg-emerald-50 text-emerald-700 font-medium')}
         {accordion('prod_learn',  'Обучение',             'text-blue-600',   'text-blue-400',   PRODUCTION_NAV_LEARN,  'bg-blue-50 text-blue-700 font-medium')}
         {canViewMoney && accordion('prod_money', 'Деньги', 'text-emerald-700', 'text-emerald-500', isOwner ? [...PRODUCTION_NAV_MONEY, ...PRODUCTION_NAV_MONEY_OWNER] : PRODUCTION_NAV_MONEY, 'bg-emerald-50 text-emerald-800 font-medium')}
         {referralRate != null && accordion('prod_ref', 'Партнёрство', 'text-violet-700', 'text-violet-500', PRODUCTION_NAV_REFERRAL, 'bg-violet-50 text-violet-800 font-medium')}
