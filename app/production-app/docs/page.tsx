@@ -4,10 +4,16 @@ import { useEffect, useState, useCallback } from 'react'
 import ProductionTabs from '@/components/ProductionTabs'
 import { createClient } from '@/lib/supabase-browser'
 
-// Экран Валерии (документы): запущенные заказы — печать чертежа + отметка
-// «распечатано / нет», подсветка по срокам. Незапечатанные и горящие — сверху.
+// Документы: запущенные заказы — печать чертежа и наклеек, подсветка по срокам.
+// Незапечатанные и горящие — сверху.
+//
+// Своей отметки «распечатано» у экрана больше нет (05.12.2026): кнопка стояла здесь
+// с запуска и не нажималась ни разу — ключа notes.docs_printed нет ни у одного заказа,
+// а счётчик по нему показывал «без чертежей» ровно столько, сколько заказов в работе.
+// Настоящая отметка живёт на /b2b-orders, этап «Распечатан» (notes.stages.printed) —
+// её и читаем. Две отметки об одном факте всё равно разошлись бы.
 
-type NotesData = { status?: string; launched_at?: string; production_days?: number; deadline_date?: string; docs_printed?: boolean; stages?: Record<string, string | null> }
+type NotesData = { status?: string; launched_at?: string; production_days?: number; deadline_date?: string; stages?: Record<string, string | null> }
 type Order = { id: number; client_name: string; custom_number: string | null; notes: string | null; created_at: string; pn: NotesData }
 
 function parseNotes(n: string | null): NotesData { if (!n) return {}; try { const p = JSON.parse(n); return typeof p === 'object' && p ? p : {} } catch { return {} } }
@@ -25,7 +31,6 @@ export default function DocsPage() {
   const sb = createClient()
   const [loading, setLoading] = useState(true)
   const [orders, setOrders] = useState<Order[]>([])
-  const [busy, setBusy] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -48,23 +53,15 @@ export default function DocsPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load().catch(() => setLoading(false)) }, [load])
 
-  async function togglePrinted(o: Order) {
-    setBusy(o.id)
-    const next = !o.pn.docs_printed
-    setOrders(prev => prev.map(x => x.id === o.id ? { ...x, pn: { ...x.pn, docs_printed: next } } : x))
-    await fetch(`/api/b2b-orders/${o.id}/docs-printed`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ printed: next }),
-    }).catch(() => {})
-    setBusy(null)
-  }
+  const isPrinted = (o: Order) => !!o.pn.stages?.printed
 
   // Незапечатанные и горящие — вверх.
   const sorted = [...orders].sort((a, b) => {
-    const pa = a.pn.docs_printed ? 1 : 0, pb = b.pn.docs_printed ? 1 : 0
+    const pa = isPrinted(a) ? 1 : 0, pb = isPrinted(b) ? 1 : 0
     if (pa !== pb) return pa - pb
     return deadline(a.pn, a.created_at) - deadline(b.pn, b.created_at)
   })
-  const toPrint = orders.filter(o => !o.pn.docs_printed).length
+  const toPrint = orders.filter(o => !isPrinted(o)).length
 
   if (loading) return <div className="min-h-screen bg-[#f5f5f3] flex items-center justify-center text-[13px] text-[#9a9a95]">Загрузка...</div>
 
@@ -84,7 +81,7 @@ export default function DocsPage() {
         )}
         {sorted.map(o => {
           const days = deadline(o.pn, o.created_at)
-          const printed = !!o.pn.docs_printed
+          const printed = isPrinted(o)
           return (
             <div key={o.id} className={`bg-white rounded-xl border px-4 py-3 ${printed ? 'border-[#e4e4e0]' : 'border-amber-300'}`}>
               <div className="flex items-start justify-between gap-2 mb-2">
@@ -104,10 +101,9 @@ export default function DocsPage() {
                   className="flex-1 text-center py-2 rounded-lg border border-[#e4e4e0] text-[13px] font-medium text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">
                   🖨 Наклейки
                 </a>
-                <button onClick={() => togglePrinted(o)} disabled={busy === o.id}
-                  className={`flex-1 py-2 rounded-lg text-[13px] font-medium transition-colors disabled:opacity-40 ${printed ? 'bg-emerald-600 text-white' : 'border border-amber-300 text-amber-700 hover:bg-amber-50'}`}>
-                  {printed ? '✓ Распечатано' : 'Отметить распечатано'}
-                </button>
+                {printed && (
+                  <span className="flex-1 text-center py-2 rounded-lg bg-emerald-50 text-[13px] font-medium text-emerald-700">✓ Распечатан</span>
+                )}
               </div>
             </div>
           )
