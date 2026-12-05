@@ -11,7 +11,7 @@ import { parseLabelCode } from '@/lib/production/labelCode'
 // Режим «станция закреплена»: скан сразу отмечает этап этой станции (ноль тапов).
 // Без станции — показываем деталь и её готовый этап с кнопкой.
 
-type Task = { id: number; stage_key: string; station: string; status: string; blocked_by_task_id: number | null; sequence_order: number }
+type Task = { id: number; stage_key: string; station: string; status: string; blocked_by_task_id: number | null; sequence_order: number; pieces_total: number | null; pieces_done: number }
 type Recent = { key: string; text: string; ok: boolean }
 
 const STATIONS: DetailStageKey[] = ['cutting', 'curved', 'polishing', 'drilling', 'facet', 'tempering', 'triplex', 'packaging']
@@ -21,7 +21,7 @@ export default function ScanPage() {
   const [station, setStation] = useState<string>('')
   const [camera, setCamera] = useState(false)
   const [recent, setRecent] = useState<Recent[]>([])
-  const [pending, setPending] = useState<{ orderId: number; itemIndex: number; label: string; tasks: Task[]; readyId: number | null } | null>(null)
+  const [pending, setPending] = useState<{ orderId: number; itemIndex: number; piece: number | null; label: string; tasks: Task[]; readyId: number | null } | null>(null)
   const busyRef = useRef(false)
   const bufRef = useRef('')
   const lastRef = useRef(0)
@@ -34,11 +34,31 @@ export default function ScanPage() {
   const beep = (ok: boolean) => { try { navigator.vibrate?.(ok ? 60 : [40, 40, 40]) } catch { /* noop */ } }
   const pushRecent = (text: string, ok: boolean) => setRecent(r => [{ key: `${Date.now()}-${Math.round(text.length)}`, text, ok }, ...r].slice(0, 8))
 
-  const markDone = useCallback(async (taskId: number, label: string) => {
-    const r = await fetch(`/api/production-tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'done' }) })
-    if (r.ok) { beep(true); pushRecent(`✓ ${label}`, true); return true }
-    const d = await r.json().catch(() => ({}))
-    beep(false); pushRecent(`⚠ ${label} — ${d.message || d.error || 'ошибка'}`, false); return false
+  // Отметка идёт по ЛИСТУ (Л3): наклейка MG-5905-12-3 закрывает третий лист позиции, а не
+  // всю позицию. Старая наклейка без номера листа берёт первый свободный — наклейки живут
+  // в цеху неделями, перепечатывать всё в работе нельзя.
+  // Ответ человеку — числом: «20/39 · осталось 19». Прежнее «Готово» не говорило, сколько
+  // осталось, и на позиции из 39 листов это и было проблемой.
+  const markDone = useCallback(async (
+    ctx: { orderId: number; itemIndex: number; stageKey: string; piece: number | null },
+    label: string,
+  ) => {
+    const r = await fetch('/api/production/piece-mark', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: ctx.orderId, itemIndex: ctx.itemIndex, stageKey: ctx.stageKey, piece: ctx.piece }),
+    })
+    const d = await r.json().catch(() => ({})) as { already?: boolean; done?: number; total?: number; left?: number; error?: string; message?: string }
+    if (!r.ok) { beep(false); pushRecent(`⚠ ${label} — ${d.message || d.error || 'ошибка'}`, false); return false }
+
+    const many = (d.total ?? 1) > 1
+    if (d.already) {
+      beep(false)
+      pushRecent(`⚠ ${label} — лист уже отмечен${many ? ` · ${d.done}/${d.total}` : ''}`, false)
+      return false
+    }
+    beep(true)
+    pushRecent(many ? `✓ ${label} · ${d.done}/${d.total}${d.left ? ` · осталось ${d.left}` : ' · готово'}` : `✓ ${label}`, true)
+    return true
   }, [])
 
   const handleCode = useCallback(async (raw: string) => {
@@ -61,7 +81,7 @@ export default function ScanPage() {
       const orderId = parsed.orderId, itemIndex = parsed.itemIndex
       const [{ data: ord }, { data: taskRows }] = await Promise.all([
         sb.from('b2b_orders').select('custom_number').eq('id', orderId).single(),
-        sb.from('production_tasks').select('id,stage_key,station,status,blocked_by_task_id,sequence_order').eq('order_id', orderId).eq('item_index', itemIndex).order('sequence_order'),
+        sb.from('production_tasks').select('id,stage_key,station,status,blocked_by_task_id,sequence_order,pieces_total,pieces_done').eq('order_id', orderId).eq('item_index', itemIndex).order('sequence_order'),
       ])
       const tasks = (taskRows ?? []) as Task[]
       const label = `${(ord as { custom_number: string | null } | null)?.custom_number?.trim() || `00${orderId}`} · Поз.${itemIndex + 1}`
@@ -75,7 +95,7 @@ export default function ScanPage() {
 
       if (station) {
         const t = open.find(x => x.station === station && isReady(x))
-        if (t) { await markDone(t.id, `${label} · ${STAGE_LABELS[station as DetailStageKey]}`) }
+        if (t) { await markDone({ orderId, itemIndex, stageKey: t.stage_key, piece: parsed.piece }, `${label} · ${STAGE_LABELS[station as DetailStageKey]}`) }
         else {
           const doneHere = tasks.find(x => x.station === station && x.status === 'done')
           const waiting = open.find(x => x.station === station)
@@ -84,7 +104,7 @@ export default function ScanPage() {
         }
       } else {
         const ready = open.find(isReady) ?? null
-        setPending({ orderId, itemIndex, label, tasks: open, readyId: ready?.id ?? null })
+        setPending({ orderId, itemIndex, piece: parsed.piece, label, tasks: open, readyId: ready?.id ?? null })
       }
     } finally { busyRef.current = false }
   }, [sb, station, markDone])
@@ -165,9 +185,9 @@ export default function ScanPage() {
                 const ready = t.id === pending.readyId
                 return (
                   <div key={t.id} className={`flex items-center justify-between rounded-lg px-3 py-2 ${ready ? 'bg-emerald-50 border border-emerald-200' : 'bg-[#f5f5f3]'}`}>
-                    <span className="text-[13px] text-[#111110]">{STAGE_LABELS[t.station as DetailStageKey] ?? t.station}{t.status === 'in_progress' ? ' · в работе' : ''}</span>
+                    <span className="text-[13px] text-[#111110]">{STAGE_LABELS[t.station as DetailStageKey] ?? t.station}{(t.pieces_total ?? 1) > 1 ? ` · ${t.pieces_done}/${t.pieces_total}` : (t.status === 'in_progress' ? ' · в работе' : '')}</span>
                     {ready ? (
-                      <button onClick={async () => { const ok = await markDone(t.id, `${pending.label} · ${STAGE_LABELS[t.station as DetailStageKey]}`); if (ok) setPending(null) }}
+                      <button onClick={async () => { const ok = await markDone({ orderId: pending.orderId, itemIndex: pending.itemIndex, stageKey: t.stage_key, piece: pending.piece }, `${pending.label} · ${STAGE_LABELS[t.station as DetailStageKey]}`); if (ok) setPending(null) }}
                         className="px-4 py-1.5 bg-emerald-600 text-white text-[13px] font-semibold rounded-lg">Готово</button>
                     ) : <span className="text-[11px] text-[#9a9a95]">ждёт</span>}
                   </div>

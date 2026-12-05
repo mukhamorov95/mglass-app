@@ -13,6 +13,7 @@ import { REGION, loadHeads, loadOrders, loadRows, notesOf, orderNo, readClientSh
 import { isShipped } from '@/lib/b2b/todayPriorities'
 import { ORDER_HIDDEN_LABEL, SHOWER_GLASS, orderHidden, orderShipState, requestProblem, shareOf, shipLines, takenByLine, type EarlierLines, type LineRequest } from '@/lib/production/clientShipments'
 import { cleanLines, rankChanges, shipUrgentOf, type UrgentLines } from '@/lib/production/urgentShip'
+import { awayAtTempering } from '@/lib/production/temperAwayRead'
 
 // Отгрузка Шовер Гласс: заказы и изделия к отгрузке, отгрузки к дате, история.
 // Таблица строк закрыта политиками, поэтому чтение и запись только здесь, после проверки роли.
@@ -47,6 +48,9 @@ async function checkRequests(svc: Svc, requests: LineRequest[], exceptShipment?:
   const orders = await loadOrders(svc, [...new Set(requests.map(r => Number(r.order_id)))])
   withEarlier(taken, orders)
   const byId = new Map(orders.map(o => [o.id, o]))
+  // Что сейчас в печи, то в машину не положат: отгрузить можно не больше, чем осталось в цеху.
+  const awayOf = new Map<number, Map<number, number>>()
+  for (const o of orders) awayOf.set(o.id, await awayAtTempering(svc, o.id))
   for (const r of requests) {
     const o = byId.get(Number(r.order_id))
     if (!o) return `Заказ ${r.order_id} не найден.`
@@ -57,6 +61,10 @@ async function checkRequests(svc: Svc, requests: LineRequest[], exceptShipment?:
     const already = alreadyInThis?.find(x => x.order_id === o.id && x.line_key === r.line_key)?.qty ?? 0
     const problem = requestProblem(r, line, taken.get(`${o.id}:${r.line_key}`), already)
     if (problem) return `Заказ ${orderNo(o)}. ${problem}`
+    const away = line ? awayOf.get(o.id)?.get(line.index) ?? 0 : 0
+    if (line && away > 0 && Number(r.qty) + already > line.qty - away) {
+      return `Заказ ${orderNo(o)}. ${line.label}: ${away} шт. ещё на закалке, в отгрузку можно взять не больше ${Math.max(0, line.qty - away - already)}.`
+    }
   }
   return null
 }
@@ -201,6 +209,13 @@ async function packLine(svc: Svc, action: 'pack' | 'unpack', orderId: number, li
   if (hiddenReason) return fail(`Заказ ${orderNo(order)}: ${ORDER_HIDDEN_LABEL[hiddenReason].toLowerCase()}, упаковку не меняем.`, 409)
   const line = shipLines(order).find(l => l.key === lineKey)
   if (!line) return fail('Строка не найдена, заказ могли изменить. Обновите экран.', 409)
+
+  // Стекло у подрядчика в печи упаковать нельзя. Отметка «упаковано» на уехавшем —
+  // это заказ, который считается готовым, пока его половины нет в цеху.
+  if (action === 'pack') {
+    const away = (await awayAtTempering(svc, orderId)).get(line.index) ?? 0
+    if (away > 0) return fail(`${line.label}: ${away} шт. ещё на закалке. Сначала примите их во вкладке «Закалка».`, 409)
+  }
 
   if (action === 'unpack') {
     const heads = await loadHeads(svc)

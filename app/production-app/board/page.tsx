@@ -28,7 +28,6 @@ type NotesData = {
   launched_at?: string
   production_days?: number
   deadline_date?: string
-  docs_printed?: boolean
   stages?: Stages
   detail_stages?: DetailStages
   detail_stage_audit?: unknown[]
@@ -156,7 +155,6 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
     for (const col of COLS) {
       const flagDone = flags[col.key] === true
         || (col.alt != null && flags[col.alt] === true)
-        || (col.key === 'printed' && o.pn.docs_printed === true)
       let cell: Cell = { status: flagDone ? 'done' : 'none' }
 
       // Уточнение по позициям (только для колонок-этапов и заказов с detail_stages/задачами).

@@ -30,8 +30,15 @@ export function formatLabelCode(orderId: number, itemIndex?: number | null, piec
 
 const RE = /^MG-(\d+)(?:-(\d+))?(?:-(\d+))?$/
 
+// Сканер-«клавиатура» шлёт клавиши, а букву выбирает раскладка устройства: при русской
+// раскладке MG-101-0-2 приходит как ЬП-101-0-2 и не узнаётся. Переводим буквы обратно
+// по положению клавиш — цифры и дефис в обеих раскладках одинаковые.
+const RU = 'ЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ'
+const EN = 'QWERTYUIOPASDFGHJKLZXCVBNM'
+const fromRuLayout = (s: string) => s.replace(/[А-ЯЁ]/g, ch => { const i = RU.indexOf(ch); return i < 0 ? ch : EN[i] })
+
 export function parseLabelCode(raw: string): LabelCode | null {
-  const m = raw.trim().toUpperCase().match(RE)
+  const m = fromRuLayout(raw.trim().toUpperCase()).match(RE)
   if (!m) return null
   const orderId = Number(m[1])
   if (!orderId) return null

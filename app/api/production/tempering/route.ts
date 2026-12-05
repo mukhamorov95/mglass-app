@@ -12,6 +12,7 @@ import { PRODUCTION_STAGES } from '@/lib/productionStages'
 import { reopenedStageEntries, type ReworkTask } from '@/lib/production/rework'
 import { loadB2BRates } from '@/lib/b2b/rates'
 import { findOrders } from '@/lib/b2b/findOrders'
+import { parseLabelCode } from '@/lib/production/labelCode'
 import { isLaunched, isShipped, orderDeadline, type TodayOrder } from '@/lib/b2b/todayPriorities'
 import { daysInWork } from '@/lib/b2b/inWorkOrders'
 import { mskDayKey } from '@/lib/time'
@@ -20,6 +21,8 @@ import {
   receiveProblem, rowOutstanding, temperFree, temperKey, temperLines, temperRequestProblem, temperSnapshot, temperTaken,
   type TemperLine, type TemperRates, type TemperRequest, type TemperRow,
 } from '@/lib/production/tempering'
+import { oneSheetMarks, receiveText, restAsBroken, scanTarget, type ReceiveMark, type ReceiveRow } from '@/lib/production/temperReceive'
+import { resolvePieces } from '@/lib/production/pieceMarks'
 
 // Закалка: лист на закалку из заказов и изделий, отправка, приёмка, бой, история.
 // Таблицы закрыты RLS, поэтому чтение и запись только здесь, после проверки роли: только цех и владелец,
@@ -41,7 +44,7 @@ type Actor = { id: string; name: string | null; email?: string | null }
 
 const ORDER_COLS = 'id, custom_number, client_name, items, notes, created_at, launched_at, archived_at, discount_percent, total_after_discount, total_sale_inc_vat'
 const TASK_COLS = 'id, order_id, item_index, stage_key, sequence_order, status, layer, started_at, rework_count'
-const ROW_COLS = 'id, batch_id, order_id, line_key, layer, item_index, qty, order_no, material, thickness, width, height, area_m2, weight_kg, rate_per_m2, cost, transport, amount, returned_qty, broken_qty, received_at, received_by_name'
+const ROW_COLS = 'id, batch_id, order_id, line_key, layer, item_index, qty, order_no, material, thickness, width, height, area_m2, bill_m2, weight_kg, rate_per_m2, cost, transport, amount, returned_qty, broken_qty, received_at, received_by_name'
 
 const orderNo = (o: { custom_number: string | null; id: number }) => o.custom_number?.trim() || `00${o.id}`
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status })
@@ -299,6 +302,44 @@ async function closeTempering(svc: Svc, orderId: number, r: Pick<TemperRow, 'ite
   await mirrorOrderStages(svc, orderId)
 }
 
+// Вернувшиеся листы отмечаются как листы: «20 из 39» на этапе закалки видно там же,
+// где и у остальных этапов (production_piece_marks, Л1–Л4). Раньше частичный возврат
+// жил только в строке партии, и карточка заказа про него ничего не знала.
+async function markTemperingPieces(svc: Svc, orderId: number, itemIndex: number, count: number, actor: Actor, warnings: string[]) {
+  if (count <= 0) return
+  const { data: task } = await svc.from('production_tasks')
+    .select('id, pieces_total, pieces_done, status')
+    .eq('order_id', orderId).eq('item_index', itemIndex).eq('stage_key', 'tempering').maybeSingle()
+  const t = task as { pieces_total: number | null; pieces_done: number | null; status: string } | null
+  if (!t) return
+  // Этап, закрытый старым путём (кнопка на позиции) и без отметок листов, не трогаем:
+  // пересчёт откатил бы закрытое «готово» в «в работе» на ровном месте.
+  if (t.status === 'done' && (t.pieces_done ?? 0) === 0) return
+
+  const total = Math.max(1, t.pieces_total ?? 1)
+  const { data: live } = await svc.from('production_piece_marks').select('piece')
+    .eq('order_id', orderId).eq('item_index', itemIndex).eq('stage_key', 'tempering').is('undone_at', null)
+  const taken = ((live ?? []) as { piece: number }[]).map(r => Number(r.piece))
+  const { pieces } = resolvePieces({ total, taken, count })
+  if (pieces.length === 0) return
+
+  const now = new Date().toISOString()
+  const { error } = await svc.from('production_piece_marks').insert(pieces.map(piece => ({
+    order_id: orderId, item_index: itemIndex, piece, stage_key: 'tempering',
+    marked_at: now, marked_by: actor.id, marked_by_name: actor.name, source: 'batch',
+  })))
+  if (error && !String(error.code).startsWith('23505')) warnings.push(`Заказ ${orderId}: листы закалки не отмечены, ${error.message}`)
+}
+
+// Бой отправляет позицию в переделку с резки — значит отметки листов по ней больше не
+// описывают это стекло. Гасим их все, иначе маршрут открыт заново, а счётчик показывает
+// «упаковано 20 из 39» по листам, которых уже нет.
+async function undoPositionMarks(svc: Svc, orderId: number, itemIndex: number, actor: Actor, reason: string) {
+  await svc.from('production_piece_marks')
+    .update({ undone_at: new Date().toISOString(), undone_by: actor.id, undone_by_name: actor.name, undone_reason: reason })
+    .eq('order_id', orderId).eq('item_index', itemIndex).is('undone_at', null)
+}
+
 async function totalsCheck(svc: Svc, batchId: number) {
   const { data } = await svc.from('tempering_batches').select('id, batch_date, status, created_at, sent_at, sent_by_name').eq('id', batchId).maybeSingle()
   return (data as Head | null) ?? null
@@ -319,11 +360,32 @@ export async function POST(req: NextRequest) {
   const batchId = Number(body.batch_id) || 0
 
   try {
-    if (body.action === 'create' || body.action === 'add') {
-      const requests = parseRequests(body.lines)
-      const head = body.action === 'add' ? await totalsCheck(svc, batchId) : null
-      if (body.action === 'add' && !head) return fail('Лист удалён. Обновите экран.', 409)
-      if (body.action === 'create' && !isDay(body.batch_date)) return fail('Укажите дату.')
+    // Пик листа в лист на закалку: скан наклейки вместо «найди заказ, выбери позицию,
+    // впиши количество». Код наклейки → строки закалки этой позиции по одному листу,
+    // дальше тот же путь, что у ручного набора: те же проверки, тот же снимок.
+    // Триплекс: один физический лист — это 2–3 стекла пакета, в печь едут все слои.
+    let action = body.action
+    let scanned: TemperRequest[] | null = null
+    let scanInfo: { orderNo: string; pos: number; piece: number | null; material: string; total: number } | null = null
+
+    if (action === 'scan') {
+      const parsed = parseLabelCode(String(body.code ?? ''))
+      if (!parsed) return fail('Это не наша наклейка.')
+      if (parsed.itemIndex == null) return fail('Это маршрутный лист заказа, а не наклейка детали.')
+      const [o] = await loadOrders(svc, [parsed.orderId])
+      if (!o) return fail(`Заказ ${parsed.orderId} не найден.`, 404)
+      const lines = temperLines(o).filter(l => l.index === parsed.itemIndex)
+      if (lines.length === 0) return fail(`${orderNo(o)} Поз.${parsed.itemIndex + 1}: закалка этой позиции не нужна.`, 409)
+      scanned = lines.map(l => ({ order_id: o.id, line_key: l.key, layer: l.layer, qty: 1 }))
+      scanInfo = { orderNo: orderNo(o), pos: parsed.itemIndex + 1, piece: parsed.piece, material: lines[0].material, total: lines[0].qty }
+      action = batchId ? 'add' : 'create'
+    }
+
+    if (action === 'create' || action === 'add') {
+      const requests = scanned ?? parseRequests(body.lines)
+      const head = action === 'add' ? await totalsCheck(svc, batchId) : null
+      if (action === 'add' && !head) return fail('Лист удалён. Обновите экран.', 409)
+      if (action === 'create' && !isDay(body.batch_date)) return fail('Укажите дату.')
       const [heads, all, ratesRes] = await Promise.all([loadHeads(svc), loadRows(svc), loadB2BRates(svc)])
       const statusById = new Map(heads.map(h => [h.id, h.status]))
       const current = head ? all.filter(r => r.batch_id === head.id) : []
@@ -344,7 +406,10 @@ export async function POST(req: NextRequest) {
         return fail(error.message, 500)
       }
       if (head?.status === 'sent') await afterSent(svc, snapshot, actor, warnings)
-      return NextResponse.json({ ok: true, id, warnings })
+      // Скану отвечаем числом: «Поз.13 · 7 из 39 в листе». «Добавлено» без остатка
+      // человеку за станком ничего не говорит.
+      const inBatch = scanInfo ? (snapshot.find(r => r.layer === 1)?.qty ?? 0) : 0
+      return NextResponse.json({ ok: true, id, warnings, scan: scanInfo ? { ...scanInfo, inBatch } : null })
     }
 
     if (!batchId) return fail('Не указан лист.')
@@ -410,12 +475,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, warnings })
     }
 
-    if (body.action === 'receive') {
+    // Приёмка. Четыре входа, одна запись:
+    //   receive      — форма «приехало / бой» числами, и «всё приехало» без строк;
+    //   receive_one  — одно нажатие = один лист позиции (у триплекса — весь пакет);
+    //   receive_scan — то же по коду маршрутного листа или наклейки, если она уцелела;
+    //   receive_rest — «остальное — бой»: приёмка листа должна заканчиваться.
+    const RECEIVE = ['receive', 'receive_one', 'receive_scan', 'receive_rest']
+    if (typeof body.action === 'string' && RECEIVE.includes(body.action)) {
       if (head.status !== 'sent') return fail('Лист ещё не отправлен.', 409)
-      // Без строк в запросе: «всё приехало» по всем строкам, что ещё на закалке.
-      const asked = Array.isArray(body.rows)
-        ? (body.rows as Record<string, unknown>[]).map(x => ({ id: Number(x.id), returned: Number(x.returned ?? 0), broken: Number(x.broken ?? 0), comment: typeof x.comment === 'string' ? x.comment.trim().slice(0, 300) : '' }))
-        : rows.filter(r => rowOutstanding(r) > 0).map(r => ({ id: r.id, returned: rowOutstanding(r), broken: 0, comment: '' }))
+      const asReceive = rows as unknown as ReceiveRow[]
+      let asked: ReceiveMark[]
+      let said: { orderNo: string; pos: number } | null = null
+
+      if (body.action === 'receive_scan') {
+        const parsed = parseLabelCode(String(body.code ?? ''))
+        if (!parsed) return fail('Это не наша наклейка.')
+        const target = scanTarget(asReceive, parsed)
+        if (target.kind === 'problem') return fail(target.problem, 409)
+        asked = oneSheetMarks(target.rows, 'returned')
+        said = { orderNo: target.orderNo, pos: target.pos }
+      } else if (body.action === 'receive_one') {
+        const itemIndex = Number(body.item_index)
+        const mine = asReceive.filter(r => r.order_id === Number(body.order_id) && r.item_index === itemIndex && rowOutstanding(r) > 0)
+        if (mine.length === 0) return fail('По этой позиции в листе уже всё принято. Обновите экран.', 409)
+        asked = oneSheetMarks(mine, body.as === 'broken' ? 'broken' : 'returned', typeof body.comment === 'string' ? body.comment.trim().slice(0, 300) : '')
+        said = { orderNo: mine[0].order_no, pos: itemIndex + 1 }
+      } else if (body.action === 'receive_rest') {
+        const only = body.row_id != null ? asReceive.filter(r => r.id === Number(body.row_id)) : asReceive
+        const scope = body.row_id != null && only.length === 0 ? [] : only
+        asked = restAsBroken(scope, typeof body.comment === 'string' && body.comment.trim() ? body.comment.trim().slice(0, 300) : 'не вернулось с закалки')
+        if (asked.length === 0) return fail('Нечего закрывать: по листу уже всё принято.', 409)
+      } else {
+        // Без строк в запросе: «всё приехало» по всем строкам, что ещё на закалке.
+        asked = Array.isArray(body.rows)
+          ? (body.rows as Record<string, unknown>[]).map(x => ({ id: Number(x.id), returned: Number(x.returned ?? 0), broken: Number(x.broken ?? 0), comment: typeof x.comment === 'string' ? x.comment.trim().slice(0, 300) : '' }))
+          : rows.filter(r => rowOutstanding(r) > 0).map(r => ({ id: r.id, returned: rowOutstanding(r), broken: 0, comment: '' }))
+      }
       const work = asked.filter(a => a.returned + a.broken > 0)
       if (work.length === 0) return fail('Ничего не отмечено.', 409)
       for (const a of work) {
@@ -427,6 +522,8 @@ export async function POST(req: NextRequest) {
 
       const now = new Date().toISOString()
       let returned = 0, broken = 0
+      const reworked = new Set<string>()
+      const replacements: { orderId: number; orderNo: string | null; pos: number; pieces: number[] }[] = []
       for (const a of work) {
         const row = rows.find(r => r.id === a.id)!
         const { data: saved, error } = await svc.from('tempering_batch_items')
@@ -438,6 +535,9 @@ export async function POST(req: NextRequest) {
         row.broken_qty += a.broken
         returned += a.returned
         broken += a.broken
+        // Пакет триплекса — один физический лист: отмечаем по первому стеклу, иначе
+        // «39 листов» превратились бы в 78 и этап никогда бы не закрылся.
+        if (a.returned > 0 && row.layer === 1) await markTemperingPieces(svc, row.order_id, row.item_index, a.returned, actor, warnings)
 
         const [heads, all, orders] = await Promise.all([loadHeads(svc), loadRows(svc), loadOrders(svc, [row.order_id])])
         const statusById = new Map(heads.map(h => [h.id, h.status]))
@@ -446,21 +546,37 @@ export async function POST(req: NextRequest) {
         const line = order ? temperLines(order).find(l => l.key === row.line_key && l.layer === row.layer) : undefined
 
         // Бой: деталь делают заново, журнал брака и сообщение менеджеру — внутри одного действия цеха.
-        if (a.broken > 0 && order) {
+        // Триплекс: один физический лист — строка на каждый слой. Переделку ставим один раз
+        // на позицию, иначе 1 разбитый пакет добавил бы столько листов-замен, сколько в нём слоёв.
+        const itemKey = `${row.order_id}:${row.item_index}`
+        if (a.broken > 0 && order && !reworked.has(itemKey)) {
+          reworked.add(itemKey)
           const tasks = await loadTasks(svc, [row.order_id])
           const rework = await applyRework(svc, {
             order: { id: order.id, custom_number: order.custom_number, client_name: order.client_name },
             itemIndex: row.item_index, reason: 'break_tempering', foundTaskId: temperTaskOf(tasks, row.order_id, row.item_index, row.layer)?.id,
             comment: `Бой на закалке: ${a.broken} из ${line?.qty ?? row.qty} шт., ${row.material}${a.comment ? `. ${a.comment}` : ''}`,
             actor: { id: actor.id, name: actor.name },
+            // Л6: заново идут только разбитые листы, остальные остаются, где были.
+            sheets: a.broken,
           })
           if ('error' in rework) warnings.push(`Заказ ${row.order_no}: бой записан в листе, но переделка не поставлена: ${rework.error}`)
+          else if (rework.newPieces?.length) replacements.push({ orderId: row.order_id, orderNo: row.order_no, pos: row.item_index + 1, pieces: rework.newPieces })
+          // Позиция без учёта по листам: прежний путь, вся позиция заново и её отметки гасятся.
+          else await undoPositionMarks(svc, row.order_id, row.item_index, actor, `бой на закалке, переделка с резки`)
         } else if (a.returned > 0 && line && (t?.returned ?? 0) >= line.qty) {
           await closeTempering(svc, row.order_id, row, actor, warnings)
         }
       }
       if (returned + broken === 0) return fail(warnings.join('; ') || 'Приёмка не записана.', 409)
-      return NextResponse.json({ ok: true, returned, broken, warnings })
+      // Нажавшему нужен остаток, а не слово «принято»: «7 из 39 · осталось 32».
+      const voice = said
+        ? (() => {
+            const r = rows.find(x => x.order_no === said.orderNo && x.item_index === said.pos - 1 && x.layer === 1)
+            return r ? receiveText(said.orderNo, said.pos, r) : `${said.orderNo} Поз.${said.pos} — записано`
+          })()
+        : null
+      return NextResponse.json({ ok: true, returned, broken, warnings, said: voice, replacements })
     }
 
     return fail('Неизвестное действие')

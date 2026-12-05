@@ -26,6 +26,7 @@
     "@sentry/nextjs": "^10.52.0",
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.105.1",
+    "fflate": "^0.8.2",
     "html2canvas": "^1.4.1",
     "html2canvas-pro": "^2.2.3",
     "html5-qrcode": "^2.3.8",
