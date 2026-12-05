@@ -98,6 +98,12 @@ export default function DocsPage() {
                   className="flex-1 text-center py-2 rounded-lg border border-[#e4e4e0] text-[13px] font-medium text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">
                   🖨 Чертёж
                 </a>
+                {/* Наклейки печатает тот же человек и тем же заходом: они идут степлером к чертежу.
+                    Раньше за ними шли в карточку заказа в другой вкладке — и чаще не шли вовсе. */}
+                <a href={`/production-app/orders/${o.id}/labels`} target="_blank"
+                  className="flex-1 text-center py-2 rounded-lg border border-[#e4e4e0] text-[13px] font-medium text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">
+                  🖨 Наклейки
+                </a>
                 <button onClick={() => togglePrinted(o)} disabled={busy === o.id}
                   className={`flex-1 py-2 rounded-lg text-[13px] font-medium transition-colors disabled:opacity-40 ${printed ? 'bg-emerald-600 text-white' : 'border border-amber-300 text-amber-700 hover:bg-amber-50'}`}>
                   {printed ? '✓ Распечатано' : 'Отметить распечатано'}
