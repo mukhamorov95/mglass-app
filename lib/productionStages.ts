@@ -119,8 +119,11 @@ export function getApplicableStages(
 }
 
 // ─── Progress types and helpers ───────────────────────────────────────────────
-// NOTE: progress tracks item *rows*, not physical pieces.
-// quantity > 1 = multiple pieces in one row (future: b2b_order_details table).
+// NOTE: эти типы описывают прогресс ПОЗИЦИИ (строки заказа), а не физического листа.
+// Учёт по листам живёт отдельно — production_piece_marks плюс производные
+// production_tasks.pieces_done / pieces_total (Л1–Л4, docs/production/PIECE_STAGES_ROUTE.md).
+// Отдельной таблицы b2b_order_details не завели и не планируем: номер листа несёт
+// наклейка (MG-заказ-позиция-лист), а факт — отметка листа.
 
 export type ItemProgress = {
   itemIndex:     number
