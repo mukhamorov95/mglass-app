@@ -7,6 +7,9 @@ import { cascadePriorStages } from '@/lib/productionCascade'
 import { consumeCutting, loadCascadedTasks } from '@/lib/production/consumeBridge'
 import { actorName } from '@/lib/production/executor'
 import { countStage, resolvePieces, piecesToUndo } from '@/lib/production/pieceMarks'
+import { awayAtTempering } from '@/lib/production/temperAwayRead'
+import { awayProblem } from '@/lib/production/temperReceive'
+import { PRODUCTION_STAGES, stageLabel } from '@/lib/productionStages'
 
 // Л1–Л4 — отметка этапа по физическим листам.
 //
@@ -73,6 +76,18 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     const count = countStage(total, taken.length - pieces.length)
     return NextResponse.json({ ok: true, undone: pieces, ...count })
+  }
+
+  // ── Ворота: лист в печи за 30 км упаковать нельзя ──────────────────────────
+  // Этапы ПОСЛЕ закалки не отмечаются на листах, которые ещё не вернулись. Раньше
+  // «упаковано 39 из 39» можно было поставить, пока 19 листов лежали у подрядчика:
+  // заказ считался готовым, а стекла в цеху не было.
+  const afterTempering = PRODUCTION_STAGES.findIndex(s => s.key === stageKey) > PRODUCTION_STAGES.findIndex(s => s.key === 'tempering')
+  if (afterTempering) {
+    const away = (await awayAtTempering(svc, orderId)).get(itemIndex) ?? 0
+    const want = taken.length + Math.max(1, Number(body.count ?? 1) || 1)
+    const problem = awayProblem(stageLabel(stageKey), away, total, want)
+    if (problem) return NextResponse.json({ error: problem, away }, { status: 409 })
   }
 
   // ── Отметка ────────────────────────────────────────────────────────────────

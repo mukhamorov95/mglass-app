@@ -309,6 +309,21 @@ describe('отгрузка Шовер Гласс: маршрут', () => {
     expect(((await (await GET()).json()) as { canPack: boolean }).canPack).toBe(false)
   })
 
+  it('стекло в печи не упаковать и не отгрузить: ворота называют число', async () => {
+    // Позиция «a» — 3 шт., два листа уехали на закалку и ещё не вернулись.
+    h.db.tempering_batches = [{ id: 7, status: 'sent' }]
+    h.db.tempering_batch_items = [
+      { id: 1, batch_id: 7, order_id: 1, item_index: 0, line_key: 'a', layer: 1, order_no: '01', material: 'Прозрачное М1', qty: 2, returned_qty: 0, broken_qty: 0 },
+    ]
+    expect((await call({ action: 'pack', order_id: 1, line_key: 'a' })).body.error).toContain('2 шт. ещё на закалке')
+    expect((await call({ action: 'create', ship_date: today, lines: [{ order_id: 1, line_key: 'a', qty: 2 }] })).body.error).toContain('не больше 1')
+    // один лист остался в цеху — его и упакуют, и отгрузят
+    expect((await call({ action: 'create', ship_date: today, lines: [{ order_id: 1, line_key: 'a', qty: 1 }] })).status).toBe(200)
+
+    h.db.tempering_batch_items[0].returned_qty = 2
+    expect((await call({ action: 'pack', order_id: 1, line_key: 'a' })).status).toBe(200)
+  })
+
   it('история: архив и просчёт видны, но не собираются', async () => {
     h.db.b2b_orders.push(
       { ...order(4), archived_at: '2026-10-09T10:00:00Z' },
