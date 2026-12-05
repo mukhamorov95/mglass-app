@@ -12,6 +12,7 @@ import { PRODUCTION_STAGES } from '@/lib/productionStages'
 import { reopenedStageEntries, type ReworkTask } from '@/lib/production/rework'
 import { loadB2BRates } from '@/lib/b2b/rates'
 import { findOrders } from '@/lib/b2b/findOrders'
+import { parseLabelCode } from '@/lib/production/labelCode'
 import { isLaunched, isShipped, orderDeadline, type TodayOrder } from '@/lib/b2b/todayPriorities'
 import { daysInWork } from '@/lib/b2b/inWorkOrders'
 import { mskDayKey } from '@/lib/time'
@@ -41,7 +42,7 @@ type Actor = { id: string; name: string | null; email?: string | null }
 
 const ORDER_COLS = 'id, custom_number, client_name, items, notes, created_at, launched_at, archived_at, discount_percent, total_after_discount, total_sale_inc_vat'
 const TASK_COLS = 'id, order_id, item_index, stage_key, sequence_order, status, layer, started_at, rework_count'
-const ROW_COLS = 'id, batch_id, order_id, line_key, layer, item_index, qty, order_no, material, thickness, width, height, area_m2, weight_kg, rate_per_m2, cost, transport, amount, returned_qty, broken_qty, received_at, received_by_name'
+const ROW_COLS = 'id, batch_id, order_id, line_key, layer, item_index, qty, order_no, material, thickness, width, height, area_m2, bill_m2, weight_kg, rate_per_m2, cost, transport, amount, returned_qty, broken_qty, received_at, received_by_name'
 
 const orderNo = (o: { custom_number: string | null; id: number }) => o.custom_number?.trim() || `00${o.id}`
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status })
@@ -319,11 +320,32 @@ export async function POST(req: NextRequest) {
   const batchId = Number(body.batch_id) || 0
 
   try {
-    if (body.action === 'create' || body.action === 'add') {
-      const requests = parseRequests(body.lines)
-      const head = body.action === 'add' ? await totalsCheck(svc, batchId) : null
-      if (body.action === 'add' && !head) return fail('Лист удалён. Обновите экран.', 409)
-      if (body.action === 'create' && !isDay(body.batch_date)) return fail('Укажите дату.')
+    // Пик листа в лист на закалку: скан наклейки вместо «найди заказ, выбери позицию,
+    // впиши количество». Код наклейки → строки закалки этой позиции по одному листу,
+    // дальше тот же путь, что у ручного набора: те же проверки, тот же снимок.
+    // Триплекс: один физический лист — это 2–3 стекла пакета, в печь едут все слои.
+    let action = body.action
+    let scanned: TemperRequest[] | null = null
+    let scanInfo: { orderNo: string; pos: number; piece: number | null; material: string; total: number } | null = null
+
+    if (action === 'scan') {
+      const parsed = parseLabelCode(String(body.code ?? ''))
+      if (!parsed) return fail('Это не наша наклейка.')
+      if (parsed.itemIndex == null) return fail('Это маршрутный лист заказа, а не наклейка детали.')
+      const [o] = await loadOrders(svc, [parsed.orderId])
+      if (!o) return fail(`Заказ ${parsed.orderId} не найден.`, 404)
+      const lines = temperLines(o).filter(l => l.index === parsed.itemIndex)
+      if (lines.length === 0) return fail(`${orderNo(o)} Поз.${parsed.itemIndex + 1}: закалка этой позиции не нужна.`, 409)
+      scanned = lines.map(l => ({ order_id: o.id, line_key: l.key, layer: l.layer, qty: 1 }))
+      scanInfo = { orderNo: orderNo(o), pos: parsed.itemIndex + 1, piece: parsed.piece, material: lines[0].material, total: lines[0].qty }
+      action = batchId ? 'add' : 'create'
+    }
+
+    if (action === 'create' || action === 'add') {
+      const requests = scanned ?? parseRequests(body.lines)
+      const head = action === 'add' ? await totalsCheck(svc, batchId) : null
+      if (action === 'add' && !head) return fail('Лист удалён. Обновите экран.', 409)
+      if (action === 'create' && !isDay(body.batch_date)) return fail('Укажите дату.')
       const [heads, all, ratesRes] = await Promise.all([loadHeads(svc), loadRows(svc), loadB2BRates(svc)])
       const statusById = new Map(heads.map(h => [h.id, h.status]))
       const current = head ? all.filter(r => r.batch_id === head.id) : []
@@ -344,7 +366,10 @@ export async function POST(req: NextRequest) {
         return fail(error.message, 500)
       }
       if (head?.status === 'sent') await afterSent(svc, snapshot, actor, warnings)
-      return NextResponse.json({ ok: true, id, warnings })
+      // Скану отвечаем числом: «Поз.13 · 7 из 39 в листе». «Добавлено» без остатка
+      // человеку за станком ничего не говорит.
+      const inBatch = scanInfo ? (snapshot.find(r => r.layer === 1)?.qty ?? 0) : 0
+      return NextResponse.json({ ok: true, id, warnings, scan: scanInfo ? { ...scanInfo, inBatch } : null })
     }
 
     if (!batchId) return fail('Не указан лист.')

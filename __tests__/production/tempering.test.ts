@@ -63,3 +63,85 @@ describe('закалка: расчёт', () => {
     ])).toEqual([{ material: 'М1', thickness: 6, pieces: 1, area: 1 }, { material: 'М1', thickness: 8, pieces: 3, area: 3 }])
   })
 })
+
+// Минимум 0,25 м² за изделие — условие бланка закалочной, подтверждено владельцем
+// 05.12.2026. До этого себестоимость закалки мелких деталей была ниже счёта подрядчика.
+describe('закалка: минимум 0,25 м² за изделие', () => {
+  const lineOf = (width: number, height: number, quantity: number) => temperLines({
+    total_after_discount: 1000, total_sale_inc_vat: 1000, discount_percent: 0,
+    items: [{ localId: 'a', materialName: 'Прозрачное М1', thickness: 8, width, height, quantity, hasTempering: true, saleIncVat: 1000 }] as never,
+  })[0]
+
+  it('мелкая деталь: физическая площадь своя, оплачиваемая — по 0,25 за лист', () => {
+    // строка 21 бланка № 57: 547×308 — 0,168 м², три листа
+    const l = lineOf(547, 308, 3)
+    expect(l.area).toBe(0.505)        // физическая — для веса и площади заказа
+    expect(l.areaBillable).toBe(0.75) // оплачиваемая — 0,25 × 3
+  })
+
+  it('крупная деталь: минимум не применяется, площади совпадают', () => {
+    const l = lineOf(2080, 415, 1)    // 0,863 м²
+    expect(l.area).toBe(0.863)
+    expect(l.areaBillable).toBe(0.863)
+  })
+
+  it('ровно на границе 0,25 минимум не завышает', () => {
+    const l = lineOf(500, 500, 2)     // 0,25 м² ровно
+    expect(l.area).toBe(0.5)
+    expect(l.areaBillable).toBe(0.5)
+  })
+
+  it('деньги считаются по оплачиваемой площади, показывается физическая', () => {
+    const l = lineOf(547, 308, 3)
+    const snap = temperSnapshot(l, 3, rates)
+    expect(snap.area_m2).toBe(0.505)                 // на экране — физическая
+    expect(snap.bill_m2).toBe(0.75)                  // в счёте — оплачиваемая
+    expect(snap.cost).toBe(375)                      // 0,75 × 500, а не 0,505 × 500 = 252,5
+  })
+
+  it('доля строки: оплачиваемая площадь делится пропорционально взятым листам', () => {
+    const l = lineOf(547, 308, 3)
+    expect(temperSnapshot(l, 1, rates).bill_m2).toBe(0.25)
+    expect(temperSnapshot(l, 2, rates).bill_m2).toBe(0.5)
+  })
+
+  it('старая строка без areaBillable считается по физической — история не меняется', () => {
+    const old = { key: 'a', layer: 1, index: 0, material: 'М1', thickness: 8, width: 600, height: 1000, qty: 3, area: 1.8, weight: 36, amount: 1000 } as never
+    expect(temperSnapshot(old, 3, rates)).toMatchObject({ bill_m2: 1.8, cost: 900 })
+  })
+})
+
+// Пик листа в лист на закалку: скан наклейки MG-<заказ>-<позиция>-<лист> превращается
+// в строки закалки этой позиции по одному листу. Главный риск — триплекс: один
+// физический лист это пакет из 2–3 стёкол, и в печь едут ВСЕ его слои.
+describe('закалка: скан наклейки в лист', () => {
+  const order = {
+    total_after_discount: 1000, total_sale_inc_vat: 1000, discount_percent: 0,
+    items: [
+      { localId: 'a', materialName: 'Прозрачное М1', thickness: 8, width: 600, height: 1000, quantity: 3, hasTempering: true, saleIncVat: 400 },
+      { localId: 'b', materialName: 'Серебро', category: 'зеркало', thickness: 4, width: 600, height: 1000, quantity: 1, hasTempering: true, saleIncVat: 200 },
+      { localId: 'c', materialName: 'Прозрачное М1', thickness: 8, width: 900, height: 2000, quantity: 2, hasTempering: true, hasTriplex: true, triplexGlasses: [{ materialName: 'Осветлённое', thickness: 6 }], saleIncVat: 400 },
+    ] as never,
+  }
+  const scan = (itemIndex: number) =>
+    temperLines(order).filter(l => l.index === itemIndex).map(l => ({ order_id: 1, line_key: l.key, layer: l.layer, qty: 1 }))
+
+  it('обычная позиция — одна строка на один лист', () => {
+    expect(scan(0)).toEqual([{ order_id: 1, line_key: 'a', layer: 1, qty: 1 }])
+  })
+
+  it('триплекс — все слои пакета, иначе половина стекла останется в цеху', () => {
+    expect(scan(2)).toEqual([
+      { order_id: 1, line_key: 'c', layer: 1, qty: 1 },
+      { order_id: 1, line_key: 'c', layer: 2, qty: 1 },
+    ])
+  })
+
+  it('зеркало не калится — скан его наклейки не даёт строк, и это не ошибка расчёта', () => {
+    expect(scan(1)).toEqual([])
+  })
+
+  it('номер позиции в коде наклейки — это index строки заказа', () => {
+    expect(temperLines(order).map(l => l.index)).toEqual([0, 2, 2])
+  })
+})
