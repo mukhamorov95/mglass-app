@@ -48,7 +48,7 @@ export default function DetailLabel(p: DetailLabelProps) {
       <div className="flex items-center justify-between gap-2">
         <p className="text-[16px] font-extrabold text-[#111110] leading-none">{p.orderLabel}</p>
         <p className="text-[13px] font-extrabold text-white bg-[#111110] rounded px-2 py-[3px] leading-none whitespace-nowrap">
-          Поз.{p.pos}{p.qty > 1 && p.piece != null ? ` · ${p.piece}/${p.qty}` : ''}
+          Поз.{p.pos}{p.piece != null && p.piece > p.qty ? ` · № ${p.piece} замена` : p.qty > 1 && p.piece != null ? ` · ${p.piece}/${p.qty}` : ''}
         </p>
       </div>
 
