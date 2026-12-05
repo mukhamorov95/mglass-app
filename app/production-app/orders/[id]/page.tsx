@@ -12,6 +12,7 @@ import { confirmDialog } from '@/lib/dialog'
 import { REWORK_REASONS, REWORK_REASON_LABELS, REWORK_COMMENT_MAX, type ReworkReason } from '@/lib/production/rework'
 import { reworkPreviewLine, reworkResultText, type ReworkPreview, type ReworkResult } from '@/lib/production/reworkText'
 import { materialWithKind } from '@/lib/materialLabel'
+import { countStage, stageCountText } from '@/lib/production/pieceMarks'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -588,6 +589,11 @@ export default function ProductionOrderPage() {
   const [currentUser,   setCurrentUser]   = useState<{ id: string; email?: string } | null>(null)
   const [selectedItems, setSelectedItems] = useState<Set<number>>(new Set())
   const [saving,        setSaving]        = useState(false)
+  // Л4 — частичная отметка по листам. Считается только при ОДНОЙ выбранной позиции:
+  // «упаковал 20 из 39» — утверждение про конкретную позицию, на пачке выбранных оно
+  // ничего не значит.
+  const [pieceStats,    setPieceStats]    = useState<Record<string, { done: number; total: number }>>({})
+  const [pieceN,        setPieceN]        = useState('')
   const [toast,         setToast]         = useState<{ msg: string; ok: boolean } | null>(null)
   const [problemModal,  setProblemModal]  = useState<{ items: number[] } | null>(null)
   const [reworkModal,   setReworkModal]   = useState<{ items: number[] } | null>(null)
@@ -597,6 +603,35 @@ export default function ProductionOrderPage() {
     stageLabel:    string
     previousValue: DetailStageState
   } | null>(null)
+
+  // Счётчики листов по этапам выбранной позиции. Тянем при смене выбора, а не на каждый
+  // рендер: экран открыт на планшете в цеху всю смену.
+  const soloItem = selectedItems.size === 1 ? [...selectedItems][0] : null
+  const soloQty  = soloItem != null ? (order?.items[soloItem]?.quantity ?? 1) : 1
+  const byPieces = soloItem != null && soloQty > 1
+
+  const reloadPieceStats = async (itemIndex: number) => {
+    const sb = createClient()
+    const { data } = await sb.from('production_tasks')
+      .select('stage_key,pieces_done,pieces_total')
+      .eq('order_id', Number(id)).eq('item_index', itemIndex)
+    const next: Record<string, { done: number; total: number }> = {}
+    for (const r of (data ?? []) as { stage_key: string; pieces_done: number | null; pieces_total: number | null }[]) {
+      next[r.stage_key] = { done: r.pieces_done ?? 0, total: Math.max(1, r.pieces_total ?? 1) }
+    }
+    setPieceStats(next)
+  }
+
+  useEffect(() => {
+    // Сброс поля и перезагрузка счётчиков при смене выбранной позиции: число «20»
+    // относилось к той позиции, а не к этой. Синхронизация с внешним состоянием (база),
+    // поэтому setState в эффекте здесь уместен.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPieceN('')
+    if (soloItem == null) { setPieceStats({}); return }
+    void reloadPieceStats(soloItem)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [soloItem, id])
 
   useEffect(() => {
     async function load() {
@@ -726,6 +761,40 @@ export default function ProductionOrderPage() {
     if (effectiveItems.length === 0) {
       setToast({ msg: stageKey === 'curved' ? 'В выбранных позициях нет криволинейки' : 'В выбранных позициях нет закалки', ok: false })
       setTimeout(() => setToast(null), 3000)
+      return
+    }
+
+    // Л4 — позиция из нескольких листов идёт через отметку листов, а не через отметку
+    // позиции целиком. Поле числа пустое — закрываем все оставшиеся листы (прежнее
+    // поведение кнопки); число введено — ровно столько листов.
+    // Побочные действия закрытого этапа (каскад, зеркало, расход со склада) запускает сам
+    // маршрут piece-mark — ровно тогда, когда отмечен последний лист.
+    if (byPieces && soloItem != null && effectiveItems.length === 1) {
+      const st = pieceStats[stageKey]
+      const c  = countStage(st?.total ?? soloQty, st?.done ?? 0)
+      const typed = Math.trunc(Number(pieceN.replace(',', '.')) || 0)
+      if (pieceN.trim() !== '' && (typed < 1 || typed > c.left)) {
+        setToast({ msg: c.left > 0 ? `Введите от 1 до ${c.left}` : 'Этап уже пройден целиком', ok: false })
+        setTimeout(() => setToast(null), 3000)
+        return
+      }
+      const n = typed > 0 ? typed : c.left
+      if (n < 1) { setToast({ msg: 'Этап уже пройден целиком', ok: false }); setTimeout(() => setToast(null), 3000); return }
+
+      setSaving(true)
+      try {
+        const r = await fetch('/api/production/piece-mark', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: Number(id), itemIndex: soloItem, stageKey, count: n, source: 'manual' }),
+        })
+        const d = await r.json().catch(() => ({})) as { done?: number; total?: number; left?: number; error?: string }
+        if (!r.ok) { toastError.error('Отметка не сохранилась', { detail: d.error ?? await responseError(r) }); return }
+        await reloadPieceStats(soloItem)
+        setPieceN('')
+        const after = countStage(d.total ?? soloQty, d.done ?? 0)
+        setToast({ msg: `${STAGE_LABELS[stageKey]}: ${stageCountText(after)}`, ok: true })
+        setTimeout(() => setToast(null), 3500)
+      } finally { setSaving(false) }
       return
     }
 
@@ -1136,6 +1205,41 @@ export default function ProductionOrderPage() {
               <p className="text-[11px] text-[#b0b0aa] mb-2 px-0.5">
                 Выберите позиции выше, чтобы отметить этап или брак
               </p>
+            )}
+
+            {/* Л4 — частичная отметка позиции из нескольких листов. Упаковано 20 из 39:
+                до этого отметить было некуда — либо вся позиция, либо ничего. */}
+            {byPieces && (
+              <div className="mb-3 rounded-xl border border-[#111110] bg-white p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[#9a9a95] mb-2">
+                  Поз.{(soloItem ?? 0) + 1} · {soloQty} шт — отмечаем по листам
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number" min={1} max={soloQty} inputMode="numeric"
+                    value={pieceN} onChange={e => setPieceN(e.target.value)}
+                    placeholder="все"
+                    className="w-20 px-3 py-2 rounded-lg border border-[#e4e4e0] text-[15px] text-[#111110] text-center"
+                  />
+                  <span className="text-[12px] text-[#6b6b66]">
+                    листов. Пусто — все оставшиеся. Дальше жми нужный этап ниже.
+                  </span>
+                </div>
+                <div className="mt-2.5 space-y-1">
+                  {getApplicableStages(order.items[soloItem ?? 0]).map(st => st.key).map(k => {
+                    const st = pieceStats[k]
+                    const c  = countStage(st?.total ?? soloQty, st?.done ?? 0)
+                    return (
+                      <div key={k} className="flex items-center justify-between text-[12px]">
+                        <span className="text-[#6b6b66]">{STAGE_LABELS[k]}</span>
+                        <span className={c.full ? 'text-emerald-700 font-semibold' : c.partial ? 'text-[#111110] font-semibold' : 'text-[#b0b0aa]'}>
+                          {stageCountText(c)}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
             )}
 
             <div className="space-y-2">
