@@ -166,6 +166,7 @@ const CEO: NavEntry[] = [
   { href: '/admin/sales-control', label: 'Контроль продаж',  icon: '🎯' },
   { groupLabel: 'Финансы' },
   { href: '/cfo',                label: 'Дашборд CFO',       icon: '📊' },
+  { href: '/cfo/wednesday',      label: 'Среда · ФП',        icon: '🗓' },
   { href: '/accounting',         label: 'Бухгалтерия',       icon: '🧾' },
   { href: '/cfo/receivables',    label: 'Дебиторка',         icon: '💸' },
   { href: '/cfo/invoices',       label: 'Реестр счетов',     icon: '📄' },
