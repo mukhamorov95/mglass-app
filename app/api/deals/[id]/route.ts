@@ -4,6 +4,7 @@ import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
 import { parseLeadConfig, leadConfigLine } from '@/lib/configurator/leadPayload'
 import { dealStage, dealValue, emptyArtifacts } from '@/lib/b2c/dealProgress'
 import { appStages, salesStatuses } from '@/lib/crm/pipelineFetch'
+import { parseLossReason } from '@/lib/crm/lossReasons'
 
 export const dynamic = 'force-dynamic'
 
@@ -117,8 +118,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // Отказ — исход сделки, а не удаление: причина остаётся, иначе через месяц
   // не ответить, почему не купили.
   if (b.lost !== undefined) {
+    const reason = b.lost ? parseLossReason(b.lost_reason) : null
+    if (b.lost && !reason) return NextResponse.json({ error: 'Выберите причину отказа из списка' }, { status: 400 })
     patch.lost_at = b.lost ? new Date().toISOString() : null
-    patch.lost_reason = b.lost ? (b.lost_reason?.trim() || 'без причины') : null
+    patch.lost_reason = reason
   }
   if (b.next_contact_at !== undefined) patch.next_contact_at = b.next_contact_at || null
 
