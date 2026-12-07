@@ -36,6 +36,8 @@ export type ShipOrderRow = {
   client_name: string | null
   client_order_number: string | null
   total_sale_inc_vat: number | string | null
+  /** Сумма к оплате: прайс минус скидка клиента. У партнёров она и стоит в счёте. */
+  total_after_discount: number | string | null
 }
 
 export type ShipInvoice = {
@@ -62,6 +64,7 @@ export type ViewOrder = {
   weightKg: number | null
   /** Сумма отгруженного. null — неизвестна (нет ни строк с суммой, ни суммы заказа). */
   amount: number | null
+  /** Сумма заказа к оплате (после скидки) — с ней сравнивается оплата. */
   orderTotal: number | null
   invoiceNo: string | null
   invoiceDate: string | null
@@ -152,7 +155,10 @@ export function buildShipmentsView(input: {
       if (!o) return
       const inv = invoiceOfOrder(orderId, invoices)
       const upd = updByOrder.get(orderId) ?? null
-      const orderTotal = num(o.total_sale_inc_vat)
+      // Сравнивать оплату с прайсовой суммой нельзя: у партнёров скидка, и счёт выставлен
+      // на сумму после неё — иначе каждый оплаченный заказ подписывался бы «частично»
+      // (поймано на проде 07.12: 10 071 ₽ оплаты против 11 190 ₽ прайса у 05858).
+      const orderTotal = num(o.total_after_discount) ?? num(o.total_sale_inc_vat)
       const viewLines: ViewLine[] = (lines ?? []).map(l => ({
         label: (l.label ?? '').trim() || 'Позиция',
         qty: num(l.qty) ?? 0,
