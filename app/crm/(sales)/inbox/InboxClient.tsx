@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { workMinutesBetween, timerLevel, waitKind, formatWait, SOFT_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
 import { stageZone } from '@/lib/salesZones'
+import CallButton from '@/app/crm/CallButton'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -61,15 +62,25 @@ const CH: Record<string, { code: string; label: string; cls: string }> = {
   email:    { code: '@', label: 'Почта', cls: 'bg-[#f1f1ee] text-[#5f5f5a]' },
 }
 
+const PHONE_PATH = 'M3 2h3l1.5 3.5-2 1.3a8 8 0 004 4l1.2-2L14 10.3V13a1 1 0 01-1 1A11 11 0 012 3a1 1 0 011-1z'
+
 function ChBadge({ kind, missed }: { kind: string | null; missed?: boolean }) {
+  if (missed || kind === 'phone') {
+    return (
+      <span title="Звонок" className={`inline-grid h-4 w-5 shrink-0 place-items-center rounded ${missed ? 'bg-[#fdecea] text-[#b42318]' : 'bg-[#f1f1ee] text-[#5f5f5a]'}`}>
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d={PHONE_PATH} />{missed && <path d="M10 2l4 4M14 2l-4 4" />}</svg>
+      </span>
+    )
+  }
   const c = CH[kind ?? '']
   if (!c) return <span className="inline-block w-5 shrink-0" />
-  return (
-    <span title={c.label} className={`inline-grid h-4 w-5 shrink-0 place-items-center rounded text-[9px] font-bold ${missed ? 'bg-red-100 text-red-700' : c.cls}`}>
-      {c.code}
-    </span>
-  )
+  return <span title={c.label} className={`inline-grid h-4 w-5 shrink-0 place-items-center rounded text-[9px] font-bold tracking-[.2px] ${c.cls}`}>{c.code}</span>
 }
+
+// Шаблоны ответа — как на макете; нажатие подставляет текст в поле.
+const TEMPLATES = ['Здравствуйте! Подскажите размеры проёма — посчитаю сегодня', 'Пришлите фото места установки', 'Замер бесплатный, когда удобно?', 'Перезвоню в течение 10 минут', 'Срок изготовления 10 рабочих дней']
+const BALL_DAYS = 3
+const isBall = (r: Row, now: number) => r.state === 'none' && r.last_direction === 'out' && r.last_author_kind !== 'bot' && now - Date.parse(r.last_activity_at) >= BALL_DAYS * 86_400_000
 
 const MSK = 'Europe/Moscow'
 const fmtTime = (s: string) => new Date(s).toLocaleTimeString('ru-RU', { timeZone: MSK, hour: '2-digit', minute: '2-digit' })
@@ -139,7 +150,7 @@ export default function InboxClient() {
 
   const [rows, setRows] = useState<Row[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [filter, setFilter] = useState<'missed' | 'waiting' | 'all'>('waiting')
+  const [filter, setFilter] = useState<'missed' | 'waiting' | 'ball' | 'all'>('waiting')
   const [now, setNow] = useState(() => Date.now())
   const [feed, setFeed] = useState<Feed | null>(null)
   const [feedErr, setFeedErr] = useState<{ id: number; text: string } | null>(null)
@@ -218,8 +229,9 @@ export default function InboxClient() {
 
   const missedCount = useMemo(() => (rows ?? []).filter(r => r.state === 'missed').length, [rows])
   const waitingCount = useMemo(() => (rows ?? []).filter(r => r.waiting_since).length, [rows])
+  const ballCount = useMemo(() => (rows ?? []).filter(r => isBall(r, now)).length, [rows, now])
   const shown = useMemo(() => (rows ?? []).filter(r =>
-    filter === 'all' || (filter === 'missed' ? r.state === 'missed' : !!r.waiting_since)), [rows, filter])
+    filter === 'all' || (filter === 'missed' ? r.state === 'missed' : filter === 'ball' ? isBall(r, now) : !!r.waiting_since)), [rows, filter, now])
 
   const open = useCallback((id: number | null) => {
     setPane('chat'); setCloseOpen(false)
@@ -257,118 +269,133 @@ export default function InboxClient() {
 
   // ---------- Список клиентов: отдельный экран, как список сделок ----------
   if (!selected) {
+    const tabs = [['missed', 'Перезвонить', missedCount], ['waiting', 'Ждут ответа', waitingCount], ['ball', 'Мяч у клиента', ballCount], ['all', 'Все', rows?.length ?? 0]] as const
     return (
       <div className="flex h-full justify-center bg-[#f5f5f3] text-[#111110]">
         <div className="flex w-full max-w-[880px] flex-col border-x border-[#e4e4e0] bg-white">
-          <div className="border-b border-[#e4e4e0] px-4 pb-2 pt-4">
-            <div className="flex items-baseline justify-between">
-              <h1 className="text-lg font-semibold">Входящие</h1>
-              <span className="text-[11px] text-[#9a9a95]">пилот</span>
-            </div>
-            {health && <HealthStrip h={health} />}
-            <div className="mt-3 flex flex-wrap gap-1 text-sm">
-              {([['missed', 'Перезвонить', missedCount], ['waiting', 'Ждут ответа', waitingCount], ['all', 'Все', rows?.length ?? 0]] as const).map(([k, label, n]) => (
-                <button key={k} onClick={() => setFilter(k)}
-                  className={`rounded-full border px-3 py-1 ${filter === k ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] text-[#5f5f5a] hover:border-[#cfcfca]'}`}>
-                  {label}{rows ? <span className={`ml-1.5 tabular-nums ${filter !== k && k === 'missed' && n ? 'text-red-700' : ''}`}>{n}</span> : null}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap gap-1 border-b border-[#e4e4e0] px-2.5 pb-2 pt-2.5">
+            {tabs.map(([k, label, n]) => (
+              <button key={k} onClick={() => setFilter(k)}
+                className={`inline-flex h-6 items-center gap-[5px] whitespace-nowrap rounded-xl border px-[9px] text-[12px] ${filter === k ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] bg-white text-[#5f5f5a] hover:border-[#cfcfca]'}`}>
+                {label}
+                {rows && <span className={`min-w-[18px] rounded-[9px] px-[5px] text-center text-[11px] font-medium tabular-nums ${filter === k ? 'bg-[#3a3a37] text-[#e6e6e2]' : k === 'missed' && n ? 'bg-[#fdecea] text-[#b42318]' : 'bg-[#e4e4e0] text-[#5f5f5a]'}`}>{n}</span>}
+              </button>
+            ))}
           </div>
+          <div className="flex items-center gap-2 border-b border-[#e4e4e0] px-3 py-1.5 text-[12px] text-[#9a9a95]">
+            {health
+              ? <span>за 7 дней ответили <b className="tabular-nums text-[#111110]">{health.stats.within} из {health.stats.episodes}</b> за {SOFT_LIMIT_MIN} мин{health.truncated ? ' · данные неполные' : ''}</span>
+              : <span>скорость ответа загружается…</span>}
+            <Help tip={`Таймер — рабочие минуты (${WORK_HOURS.start}–${WORK_HOURS.end} МСК, выходные не считаются). Новый клиент краснеет после ${SOFT_LIMIT_MIN} мин, повторный — янтарный. Без перезвона дольше ${STALE_MISSED_DAYS} дней пропущенный уходит из списка. «Мяч у клиента» — последнее слово ваше, клиент молчит ${BALL_DAYS}+ дня.`} />
+          </div>
+          {health?.silent.map(c => (
+            <div key={c.channel} className="mx-3 mt-2 rounded-lg bg-[#fdf3e1] px-3 py-2 text-[12px] leading-[1.45] text-[#6b4005]">
+              <b>{CH_NAME[c.channel] ?? c.channel} молчит {c.silentWorkDays} раб. дн.</b>
+              {c.lastInAt ? ` Последнее — ${new Date(c.lastInAt).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'long' })},` : ''} обычно приходит ~{c.perDay} в день. Похоже на обрыв приёма, а не на отсутствие клиентов.
+            </div>
+          ))}
 
           <div className="flex-1 overflow-y-auto">
-            {err && <p className="m-4 rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {err}</p>}
-            {!rows && !err && <p className="p-4 text-sm text-[#9a9a95]">Загружаю…</p>}
+            {err && <p className="m-4 rounded-md bg-[#fdecea] p-3 text-[#b42318]">Не загрузилось: {err}</p>}
+            {!rows && !err && <p className="p-4 text-[#9a9a95]">Загружаю…</p>}
             {rows && shown.length === 0 && (
-              <p className="p-6 text-center text-sm text-[#9a9a95]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : 'За 14 дней обращений нет.'}</p>
+              <p className="p-6 text-center text-[#9a9a95]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : filter === 'ball' ? 'Никто не молчит после вашего ответа.' : 'За 14 дней обращений нет.'}</p>
             )}
             {shown.map(r => {
               const isNew = r.waiting_since && waitKind(r) === 'new'
+              const ballDays = Math.floor((now - Date.parse(r.last_activity_at)) / 86_400_000)
               return (
                 <button
                   key={r.contact_id}
                   onClick={() => open(r.contact_id)}
-                  className={`grid w-full grid-cols-[20px_1fr_auto] items-center gap-x-2 gap-y-0.5 border-b border-[#f0f0ed] px-4 py-2.5 text-left hover:bg-[#fafaf8] ${r.contact_id === cursor ? 'bg-[#efefec] shadow-[inset_2px_0_0_#111110]' : ''}`}
+                  className={`relative grid w-full grid-cols-[20px_1fr_auto] items-center gap-x-2 gap-y-0.5 border-b border-[#f0f0ec] px-3 py-2 text-left hover:bg-[#fafaf8] ${r.contact_id === cursor ? 'bg-[#efefec] shadow-[inset_2px_0_0_#111110]' : ''}`}
                 >
                   <ChBadge kind={r.last_channel} missed={r.state === 'missed'} />
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-sm font-semibold">{displayName(r.name, r.channels)}</span>
-                    {isNew && <span className="shrink-0 rounded bg-[#111110] px-1.5 text-[11px] text-white">новый</span>}
-                    {!r.owner_name && <span className="shrink-0 rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">без отв.</span>}
-                    {r.owner_name && <span className="shrink-0 truncate text-[11px] text-[#9a9a95]">{r.owner_name}</span>}
+                  <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+                    {r.waiting_since && <i className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#111110]" />}
+                    <span className="truncate">{displayName(r.name, r.channels)}</span>
+                    {isNew && <span className="shrink-0 rounded bg-[#111110] px-1.5 py-px text-[11px] font-normal text-white">новый</span>}
+                    {!r.owner_name && <span className="shrink-0 rounded bg-[#fdf3e1] px-1.5 py-px text-[11px] font-normal text-[#a15c07]">без отв.</span>}
+                    {r.owner_name && <span className="shrink-0 truncate text-[11px] font-normal text-[#9a9a95]">{r.owner_name}</span>}
                   </span>
                   {r.waiting_since
                     ? <WaitBadge row={r} now={now} />
-                    : <span className="shrink-0 text-[11px] text-[#9a9a95]">{fmtShort(r.last_activity_at)}</span>}
-                  <span className="col-start-2 col-end-4 truncate text-[13px] text-[#5f5f5a]">{preview(r)}</span>
+                    : isBall(r, now)
+                      ? <span className="shrink-0 rounded bg-[#fdf3e1] px-1.5 py-px text-[11px] font-semibold text-[#a15c07]">{ballDays} дн.</span>
+                      : <span className="shrink-0 text-[11px] text-[#9a9a95]">{fmtShort(r.last_activity_at)}</span>}
+                  <span className="col-start-2 col-end-4 truncate text-[12.5px] text-[#5f5f5a]">{preview(r)}</span>
                 </button>
               )
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#e4e4e0] px-4 py-2 text-[11px] text-[#9a9a95]">
-            <span className="hidden gap-1 md:inline-flex"><Kbd>J</Kbd><Kbd>K</Kbd> вниз/вверх · <Kbd>Enter</Kbd> открыть · <Kbd>Esc</Kbd> к списку</span>
-            <span>Таймер — рабочие минуты ({WORK_HOURS.start}–{WORK_HOURS.end} МСК, без выходных). Красный: новый клиент ждёт {SOFT_LIMIT_MIN}+ мин или пропущенный звонок; повторному — янтарный с {SOFT_LIMIT_MIN} мин. Без перезвона дольше {STALE_MISSED_DAYS} дней пропущенный уходит из списка.</span>
+          <div className="hidden flex-wrap items-center gap-2.5 border-t border-[#e4e4e0] px-3 py-[7px] text-[11px] text-[#9a9a95] md:flex">
+            <span className="inline-flex items-center gap-1"><Kbd>J</Kbd><Kbd>K</Kbd> вниз/вверх</span>
+            <span className="inline-flex items-center gap-1"><Kbd>Enter</Kbd> открыть</span>
+            <span className="inline-flex items-center gap-1"><Kbd>Esc</Kbd> к списку</span>
+            <span className="inline-flex items-center gap-1"><Kbd>⌘</Kbd><Kbd>Enter</Kbd> отправить</span>
           </div>
         </div>
       </div>
     )
   }
 
-  // ---------- Карточка клиента: данные слева, переписка справа ----------
+  // ---------- Карточка клиента: данные слева, переписка справа (как на макете) ----------
+  const loaded = feed?.contact.id === selected
+  const missedNow = current?.state === 'missed'
+  const openApp = loaded ? (feed.deals ?? []).find(d => d.system_of_record === 'app' && !d.lost_at && !d.won_at && !d.archived_at) : undefined
+  const stageLine = amo?.id !== selected ? 'Сделка в amoCRM: ищу…'
+    : openDeal ? null
+      : openApp ? null : 'Сделки ещё нет'
   return (
     <div className="flex h-full bg-[#f5f5f3] text-[#111110]">
       <aside className={`${pane === 'card' ? 'flex' : 'hidden'} w-full flex-col overflow-y-auto border-r border-[#e4e4e0] bg-white md:flex md:w-[380px] md:shrink-0`}>
-        <div className="bg-[#111110] px-4 pb-3 pt-3 text-[#f3f3f0]">
+        <div className="border-b border-[#e4e4e0] bg-[#111110] px-3.5 pb-2.5 pt-3 text-[#f3f3f0]">
           <button onClick={() => open(null)} className="flex w-full items-center gap-1.5 text-[12px] text-[#bdbdb8] hover:text-white">
-            ← Входящие
-            <span className="ml-auto hidden items-center gap-1 md:inline-flex"><Kbd dark>K</Kbd><Kbd dark>J</Kbd> соседний клиент</span>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 3L5 8l5 5" /></svg>Входящие
+            <span className="ml-auto hidden items-center gap-[3px] md:inline-flex"><Kbd dark>K</Kbd><Kbd dark>J</Kbd> соседний клиент</span>
           </button>
-          <div className="mt-2 flex items-start gap-2">
-            <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{name}</h1>
+          <div className="mb-0.5 mt-2 flex items-start gap-2">
+            <h2 className="min-w-0 flex-1 truncate text-[18px] font-semibold">{name}</h2>
             {current && <WaitBadge row={current} now={now} />}
           </div>
-          {phones.length > 0 && <div className="text-[13px] tabular-nums text-[#bdbdb8]">{phones.map(p => fmtPhone(p.value)).join(', ')}</div>}
+          {phones.length > 0 && <div className="tabular-nums text-[#bdbdb8]">{phones.map(p => fmtPhone(p.value)).join(', ')}</div>}
           <div className="mt-2.5 text-[12px] text-[#bdbdb8]">
-            {amo?.id !== selected ? 'Сделка в amoCRM: ищу…'
-              : openDeal ? <>{zone ? `${ZONE_NAMES[zone]} · ` : `${openDeal.pipeline} · `}<b className="font-semibold text-white">{openDeal.stage}</b></>
-              : 'Сделки в amoCRM нет'}
+            {stageLine ?? (openDeal
+              ? <>{zone ? `${ZONE_NAMES[zone]} · ` : `${openDeal.pipeline} · `}<b className="font-semibold text-white">{openDeal.stage}</b></>
+              : <>Сделка в приложении · <b className="font-semibold text-white">{openApp?.stage ?? 'открыта'}</b></>)}
           </div>
           <div className="mt-1.5 flex gap-0.5">
-            {[1, 2, 3].map(n => <i key={n} className={`h-[3px] flex-1 rounded ${zone && n <= zone ? 'bg-[#f3f3f0]' : 'bg-[#3a3a37]'}`} />)}
+            {[1, 2, 3].map(n => <i key={n} className={`h-[3px] flex-1 rounded-sm ${zone && n <= zone ? 'bg-[#f3f3f0]' : 'bg-[#3a3a37]'}`} />)}
           </div>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {phones[0] && (
-              <a href={`tel:+7${phones[0].value}`} className={`rounded-md border px-2.5 py-1 text-[12px] ${current?.state === 'missed' ? 'border-[#f3f3f0] bg-[#f3f3f0] text-[#111110]' : 'border-[#3a3a37] bg-[#2a2a28]'}`}>
-                Позвонить
-              </a>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            {phones[0] && <CallButton phone={`+7${phones[0].value}`} dark={missedNow ? 'pri' : 'plain'} noMobile />}
+            {loaded && (openApp
+              ? <button onClick={() => router.push(`/deal/${openApp.id}`)} className="h-6 rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2 text-[12px]">Открыть сделку</button>
+              : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className="h-6 rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2 text-[12px]">В сделку</button>)}
+            {loaded && !feed.contact.owner_user_id && (
+              <button disabled={busy} onClick={() => act({ action: 'take' })} className="h-6 rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2 text-[12px] disabled:opacity-50">Взять себе</button>
             )}
-            {feed?.contact.id === selected && (() => {
-              // 10.3: заявка → сделка одной кнопкой; есть открытая сделка приложения — ведём в неё, а не плодим дубль.
-              const openApp = (feed.deals ?? []).find(d => d.system_of_record === 'app' && !d.lost_at && !d.won_at && !d.archived_at)
-              return openApp
-                ? <button onClick={() => router.push(`/deal/${openApp.id}`)} className="rounded-md border border-[#f3f3f0] bg-[#f3f3f0] px-2.5 py-1 text-[12px] font-semibold text-[#111110]">Открыть сделку</button>
-                : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className="rounded-md border border-[#f3f3f0] bg-[#f3f3f0] px-2.5 py-1 text-[12px] font-semibold text-[#111110]">В сделку</button>
-            })()}
-            {feed?.contact.id === selected && !feed.contact.owner_user_id && (
-              <button disabled={busy} onClick={() => act({ action: 'take' })} className="rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2.5 py-1 text-[12px] disabled:opacity-50">
-                Взять себе
-              </button>
-            )}
-            <button onClick={() => setPane('chat')} className="ml-auto rounded-md border border-[#3a3a37] px-2.5 py-1 text-[12px] md:hidden">Переписка →</button>
           </div>
         </div>
 
-        {feed?.contact.id === selected && (
-          <section className="border-b border-[#e4e4e0] px-4 py-3 text-[13px]">
-            <dl className="grid grid-cols-[104px_1fr] items-center gap-x-2 gap-y-2">
+        <div className="flex gap-0.5 border-b border-[#e4e4e0] bg-white p-2 md:hidden">
+          <div className="flex w-full rounded-md bg-[#f5f5f3] p-0.5">
+            <button onClick={() => setPane('chat')} className="flex-1 rounded py-1 text-[12px] text-[#5f5f5a]">Переписка</button>
+            <button className="flex-1 rounded bg-white py-1 text-[12px] font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]">Клиент</button>
+          </div>
+        </div>
+
+        {loaded && (
+          <section className="border-b border-[#e4e4e0] px-3.5 py-3">
+            <dl className="grid grid-cols-[96px_1fr] items-center gap-x-2 gap-y-1.5 text-[12.5px]">
               <dt className="text-[#9a9a95]">Ответственный</dt>
               <dd>
                 <select
                   value={feed.contact.owner_user_id ?? ''}
                   disabled={busy}
                   onChange={e => act({ action: 'assign', userId: e.target.value || null })}
-                  className={`w-full rounded-md border border-[#e4e4e0] bg-white px-2 py-1 ${feed.contact.owner_user_id ? '' : 'text-amber-800'}`}
+                  className={`h-7 w-full rounded-md border border-[#e4e4e0] bg-white px-1.5 ${feed.contact.owner_user_id ? '' : 'text-[#a15c07]'}`}
                 >
                   <option value="">не назначен</option>
                   {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
@@ -387,17 +414,19 @@ export default function InboxClient() {
                 ))}
               </dd>
             </dl>
-            {actErr && <p className="mt-2 text-red-700">Не сохранилось: {actErr}</p>}
+            {actErr && <p className="mt-2 text-[#b42318]">Не сохранилось: {actErr}</p>}
           </section>
         )}
 
-        {feed?.contact.id === selected && (feed.deals ?? []).some(d => d.system_of_record === 'app') && (
-          <section className="border-b border-[#e4e4e0] px-4 py-3 text-[13px]">
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9a9a95]">Сделки в приложении</p>
+        {loaded && <SizesPanel items={feed.items} />}
+
+        {loaded && (feed.deals ?? []).some(d => d.system_of_record === 'app') && (
+          <section className="border-b border-[#e4e4e0] px-3.5 py-3">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Сделки в приложении</div>
             {(feed.deals ?? []).filter(d => d.system_of_record === 'app').map(d => (
-              <a key={d.id} href={`/deal/${d.id}`} className="flex items-center justify-between gap-2 py-1 hover:underline">
-                <span className="truncate">{d.title || d.client_name || `Сделка #${d.id}`}</span>
-                <span className="shrink-0 text-[12px] text-[#9a9a95]">{d.lost_at ? 'отказ' : d.won_at ? 'успешно' : d.stage ?? 'открыта'}</span>
+              <a key={d.id} href={`/deal/${d.id}`} className="mb-1.5 block rounded-md border border-[#e4e4e0] px-2.5 py-2 hover:border-[#c9c9c4]">
+                <b className="block truncate font-semibold">{d.title || d.client_name || `Сделка #${d.id}`}</b>
+                <span className="mt-0.5 block text-[12px] text-[#5f5f5a]">{d.lost_at ? 'Не реализовано' : d.won_at ? 'Успешно реализовано' : d.stage ?? 'открыта'}</span>
               </a>
             ))}
           </section>
@@ -406,34 +435,47 @@ export default function InboxClient() {
         <SummaryPanel key={selected} id={selected} />
       </aside>
 
-      <section className={`${pane === 'chat' ? 'flex' : 'hidden'} min-w-0 flex-1 flex-col md:flex`}>
-        <header className="flex items-center gap-2 border-b border-[#e4e4e0] bg-white px-4 py-2.5">
-          <button onClick={() => open(null)} className="text-sm text-[#5f5f5a] md:hidden">←</button>
-          <ChBadge kind={current?.last_channel ?? null} missed={current?.state === 'missed'} />
-          <div className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</div>
-          <button onClick={() => setPane('card')} className="rounded-md border border-[#e4e4e0] px-2.5 py-1 text-[12px] md:hidden">Клиент</button>
-          {current?.waiting_since && (
-            <div className="relative">
-              <button disabled={busy} onClick={() => setCloseOpen(o => !o)} className="rounded-md border border-[#e4e4e0] px-2.5 py-1 text-[12px] text-[#5f5f5a] hover:bg-[#f5f5f3] disabled:opacity-50">
-                Закрыть без ответа
-              </button>
-              {closeOpen && <CloseMenu onPick={note => { setCloseOpen(false); act({ action: 'close', note }) }} />}
+      <section className={`${pane === 'chat' ? 'flex' : 'hidden'} min-w-0 flex-1 flex-col bg-[#f5f5f3] md:flex`}>
+        <header className="flex min-h-[52px] flex-wrap items-center gap-2.5 border-b border-[#e4e4e0] bg-white px-2.5 py-2 md:px-4">
+          <button onClick={() => open(null)} className="grid h-7 w-7 place-items-center rounded-md md:hidden">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 3L5 8l5 5" /></svg>
+          </button>
+          <ChBadge kind={current?.last_channel ?? null} missed={missedNow} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[14px] font-semibold">{name}</div>
+            <div className="truncate text-[12px] tabular-nums text-[#9a9a95]">
+              {phones[0] ? fmtPhone(phones[0].value) : ''}{openDeal ? ` · ${openDeal.stage}` : openApp?.stage ? ` · ${openApp.stage}` : ''}
             </div>
-          )}
+          </div>
+          <div className="relative flex items-center gap-1.5">
+            {phones[0] && <span className="md:hidden"><CallButton phone={`+7${phones[0].value}`} primary={missedNow} noMobile /></span>}
+            {current?.waiting_since && (
+              <>
+                <button disabled={busy} onClick={() => setCloseOpen(o => !o)} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#e4e4e0] bg-white px-2.5 hover:bg-[#fafaf8] disabled:opacity-50">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9"><path d="M3 8.5l3.2 3L13 4.5" /></svg>Закрыть
+                </button>
+                {closeOpen && <CloseMenu onPick={note => { setCloseOpen(false); act({ action: 'close', note }) }} />}
+              </>
+            )}
+          </div>
+          <div className="flex w-full rounded-md bg-[#f5f5f3] p-0.5 md:hidden">
+            <button className="flex-1 rounded bg-white py-1 text-[12px] font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]">Переписка</button>
+            <button onClick={() => setPane('card')} className="flex-1 rounded py-1 text-[12px] text-[#5f5f5a]">Клиент</button>
+          </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
-          {feedErr?.id === selected && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {feedErr.text}</p>}
-          {feedLoading && <p className="text-sm text-[#9a9a95]">Загружаю…</p>}
-          {feed?.contact.id === selected && (
+        <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto p-3 md:px-5 md:py-4">
+          {feedErr?.id === selected && <p className="rounded-md bg-[#fdecea] p-3 text-[#b42318]">Не загрузилось: {feedErr.text}</p>}
+          {feedLoading && <p className="text-[#9a9a95]">Загружаю…</p>}
+          {loaded && (
             <>
-              {feed.hasMore && <p className="mb-3 text-center text-[11px] text-[#9a9a95]">Показаны последние 300 событий</p>}
+              {feed.hasMore && <p className="self-center text-[11px] text-[#9a9a95]">Показаны последние 300 событий</p>}
               {feed.items.map((it, i) => {
                 const prev = feed.items[i - 1]
                 const newDay = !prev || dayKey(prev.occurred_at) !== dayKey(it.occurred_at)
                 return (
-                  <div key={it.id}>
-                    {newDay && <div className="my-3 text-center text-[11px] text-[#9a9a95]">{fmtDay(it.occurred_at)}</div>}
+                  <div key={it.id} className="flex flex-col">
+                    {newDay && <div className="mb-0.5 mt-2 self-center text-[11px] text-[#9a9a95]">{fmtDay(it.occurred_at)}</div>}
                     <FeedItem it={it} />
                   </div>
                 )
@@ -443,9 +485,52 @@ export default function InboxClient() {
           )}
         </div>
 
-        <Composer key={selected} id={selected} enabled={feed?.contact.id === selected && !!feed.replyEnabled} onSent={() => setTick(t => t + 1)} />
+        <Composer key={selected} id={selected} enabled={loaded && !!feed.replyEnabled} channel={current?.last_channel ?? null} onSent={() => setTick(t => t + 1)} />
       </section>
     </div>
+  )
+}
+
+function Help({ tip }: { tip: string }) {
+  return (
+    <span className="group relative ml-auto inline-grid h-4 w-4 shrink-0 cursor-help place-items-center rounded-full border border-[#e4e4e0] text-[10px] text-[#9a9a95]">
+      ?
+      <span className="pointer-events-none absolute right-0 top-5 z-20 hidden w-[260px] rounded-md bg-[#111110] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[#eee] group-hover:block">{tip}</span>
+    </span>
+  )
+}
+
+// Размеры и фото, которые клиент прислал в переписке: числа вида 1200×1950, «1200 на 1950»,
+// и картинки-вложения. Только чтение — подсказка для расчёта, а не данные сделки.
+const SIZE_RE = /(\d{3,4})\s*(?:[xхX×*]|на)\s*(\d{3,4})/g
+function SizesPanel({ items }: { items: Item[] }) {
+  const sizes = [...new Set(items.filter(i => i.direction === 'in' && i.text).flatMap(i => [...i.text!.matchAll(SIZE_RE)].map(m => `${m[1]} × ${m[2]}`)))].slice(-6)
+  const photos = items.filter(i => i.direction === 'in').flatMap(i => (i.attachments ?? []).filter(a => a.uri && (a.kind ?? a.type) === 'image').map(a => a.uri!)).slice(-8)
+  return (
+    <section className="border-b border-[#e4e4e0] px-3.5 py-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
+        Размеры и фото из переписки
+        <Help tip="Подхватывается из сообщений клиента: числа вида 1200×1950 или «1200 на 1950» и картинки-вложения." />
+      </div>
+      {sizes.length || photos.length ? (
+        <div className="flex flex-col gap-1.5">
+          {sizes.map(sz => (
+            <div key={sz} className="flex items-center gap-2 rounded-md border border-[#e4e4e0] px-2 py-1.5 text-[12.5px]">
+              <b className="tabular-nums">{sz}</b><span className="ml-auto text-[11px] text-[#9a9a95]">из сообщения</span>
+            </div>
+          ))}
+          {photos.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {photos.map(u => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" className="h-14 w-14 rounded-md object-cover" /></a>)}
+            </div>
+          )}
+        </div>
+      ) : <div className="text-[12px] text-[#9a9a95]">Пока ничего: клиент не прислал размеры. Шаблон «Подскажите размеры» — внизу.</div>}
+      <a href="/calculator" className={`mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border text-[13px] ${sizes.length ? 'border-[#111110] bg-[#111110] text-white hover:bg-[#2b2b29]' : 'border-[#e4e4e0] bg-white hover:bg-[#fafaf8]'}`}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="1.5" width="10" height="13" rx="1.5" /><path d="M5.5 4.5h5M5.5 8h1M9.5 8h1M5.5 11h1M9.5 11h1" /></svg>Посчитать
+      </a>
+    </section>
   )
 }
 
@@ -497,36 +582,31 @@ function Attachments({ list }: { list: Item['attachments'] }) {
 function FeedItem({ it }: { it: Item }) {
   if (it.kind === 'system') {
     return (
-      <div className="my-2 flex justify-center">
-        <span className="rounded-full bg-[#f0f0ed] px-3 py-1 text-[12px] text-[#5f5f5a]">
-          {it.text}{it.author_name ? ` · ${it.author_name}` : ''} · {fmtTime(it.occurred_at)}
-        </span>
-      </div>
+      <span className="self-center rounded-xl border border-[#e4e4e0] bg-white px-2.5 py-[3px] text-[12px] text-[#5f5f5a]">
+        {it.text}{it.author_name ? ` · ${it.author_name}` : ''} · {fmtTime(it.occurred_at)}
+      </span>
     )
   }
   if (it.kind === 'call') {
     const missed = it.direction === 'in' && Number(it.meta?.talk_sec ?? 0) === 0
     return (
-      <div className="my-2 flex justify-center">
-        <span className={`rounded-full px-3 py-1 text-[12px] ${missed ? 'bg-red-50 text-red-700' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>
-          {callText(it.direction, it.meta)} · {fmtTime(it.occurred_at)}
-        </span>
-      </div>
+      <span className={`inline-flex items-center gap-1.5 self-center rounded-xl border px-2.5 py-[3px] text-[12px] ${missed ? 'border-[#f4c9c4] bg-[#fdecea] text-[#b42318]' : 'border-[#e4e4e0] bg-white text-[#5f5f5a]'}`}>
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d={PHONE_PATH} />{missed && <path d="M10 2l4 4M14 2l-4 4" />}</svg>
+        {callText(it.direction, it.meta)} · {fmtTime(it.occurred_at)}
+      </span>
     )
   }
   const out = it.direction === 'out'
+  const bot = out && it.author_kind === 'bot'
   const ch = CH[it.channel ?? '']
-  const who = out ? (it.author_kind === 'bot' ? 'Бот' : it.author_name ?? 'Менеджер') : null
+  const who = out ? (bot ? 'Бот' : it.author_name ?? 'Менеджер') : null
   return (
-    <div className={`my-1.5 flex ${out ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-[14px] leading-snug shadow-[0_1px_0_rgba(0,0,0,0.04)] ${out ? (it.author_kind === 'bot' ? 'bg-[#eef0fb]' : 'bg-[#e8f3e8]') : 'bg-white'}`}>
-        {who && <div className="mb-0.5 text-[11px] font-medium text-[#5f5f5a]">{who}</div>}
-        {it.text && <div className="whitespace-pre-wrap break-words">{it.text}</div>}
-        {/* Тексты исходящих Wazzup пишутся в базу с 13.10 (С1); у более ранних есть только факт ответа. */}
-        {!it.text && !it.attachments?.length && <div className="text-[13px] italic text-[#9a9a95]">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
-        <Attachments list={it.attachments} />
-        <div className="mt-0.5 text-right text-[10px] text-[#9a9a95]">{ch ? `${ch.label} · ` : ''}{fmtTime(it.occurred_at)}</div>
-      </div>
+    <div className={`max-w-[84%] whitespace-pre-wrap break-words rounded-[10px] border px-2.5 py-[7px] md:max-w-[68%] ${out ? `self-end ${bot ? 'border-[#3a3a37] bg-[#3a3a37]' : 'border-[#111110] bg-[#111110]'} text-[#f3f3f0]` : 'self-start border-[#e4e4e0] bg-white'}`}>
+      {it.text && <div>{it.text}</div>}
+      {/* Тексты исходящих Wazzup пишутся в базу с 13.10 (С1); у более ранних есть только факт ответа. */}
+      {!it.text && !it.attachments?.length && <div className="text-[12.5px] italic opacity-60">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
+      <Attachments list={it.attachments} />
+      <span className={`mt-0.5 block text-right text-[10.5px] ${out ? 'text-[#9a9a95]' : 'text-[#9a9a95]'}`}>{ch ? `${ch.label} · ` : ''}{fmtTime(it.occurred_at)}{who ? ` · ${who}` : ''}</span>
     </div>
   )
 }
@@ -535,41 +615,47 @@ const RUB = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 
 // Сделки клиента в amoCRM: пока менеджеры работают там, это правда о сделке.
 function AmoDeals({ info }: { info: AmoInfo | null }) {
-  if (!info) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-[#9a9a95]">Сделки в amoCRM: ищу по телефону…</div>
-  if (info.error) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-red-700">Сделки в amoCRM не загрузились: {info.error}</div>
-  if (info.noPhone) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-[#9a9a95]">Сделки в amoCRM: у клиента нет телефона, искать не по чему</div>
-  if (info.deals.length === 0) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-amber-700">В amoCRM по этому номеру сделок нет</div>
+  const body = !info ? <div className="text-[12px] text-[#9a9a95]">Ищу по телефону…</div>
+    : info.error ? <div className="text-[12px] text-[#b42318]">Не загрузились: {info.error}</div>
+      : info.noPhone ? <div className="text-[12px] text-[#9a9a95]">У клиента нет телефона, искать не по чему.</div>
+        : info.deals.length === 0 ? <div className="text-[12px] text-[#9a9a95]">Сделок по этому номеру нет.</div>
+          : <>
+            {info.deals.slice(0, 3).map(d => {
+              const z = /продаж/i.test(d.pipeline) ? stageZone(d.stage) : null
+              return (
+                <a key={d.id} href={d.url} target="_blank" rel="noreferrer" className="mb-1.5 block rounded-md border border-[#e4e4e0] px-2.5 py-2 hover:border-[#c9c9c4]">
+                  <span className="flex justify-between gap-1.5"><b className="truncate font-semibold">{d.name}</b><span className="shrink-0 text-[#9a9a95]">amo ↗</span></span>
+                  <span className="mt-[3px] block text-[12px] text-[#5f5f5a]">{d.stage}</span>
+                  <span className="mt-1.5 flex gap-0.5">{[1, 2, 3].map(n => <i key={n} className={`h-[3px] flex-1 rounded-sm ${z && n <= z ? 'bg-[#111110]' : 'bg-[#e4e4e0]'}`} />)}</span>
+                  <span className="mt-[3px] block text-[12px] text-[#5f5f5a]">{z ? ZONE_NAMES[z] : d.pipeline}{d.price ? ` · бюджет из amo ${RUB(d.price)}` : ''}{d.responsible ? ` · ${d.responsible}` : ''}</span>
+                </a>
+              )
+            })}
+            {info.deals.length > 3 && <div className="text-[11px] text-[#9a9a95]">и ещё {info.deals.length - 3} в amoCRM</div>}
+          </>
   return (
-    <div className="space-y-1 border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[13px]">
-      {info.deals.slice(0, 3).map(d => (
-        <a key={d.id} href={d.url} target="_blank" rel="noreferrer" className="flex flex-wrap items-baseline gap-x-2 hover:underline">
-          <span className={`rounded px-1.5 text-[11px] ${d.closed ? (d.won ? 'bg-green-100 text-green-800' : 'bg-[#ecece8] text-[#5f5f5a]') : 'bg-blue-50 text-blue-800'}`}>{d.stage}</span>
-          <span className="min-w-0 truncate">{d.name}</span>
-          {d.price ? <span className="text-[#5f5f5a]">{RUB(d.price)}</span> : null}
-          <span className="text-[11px] text-[#9a9a95]">{d.responsible ?? 'без ответственного'} · amoCRM ↗</span>
-        </a>
-      ))}
-      {info.deals.length > 3 && <div className="text-[11px] text-[#9a9a95]">и ещё {info.deals.length - 3} в amoCRM</div>}
-    </div>
+    <section className="border-b border-[#e4e4e0] px-3.5 py-3">
+      <div className="mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Сделки в amoCRM <span className="font-normal normal-case tracking-normal">только чтение</span></div>
+      {body}
+    </section>
   )
 }
 
 // Ответ клиенту в его последний мессенджер через Wazzup. Пока владелец не включил отправку
 // (CRM_REPLY_ENABLED), поле видно, но кнопки нет — отвечать в amoCRM, как раньше.
-function Composer({ id, enabled, onSent }: { id: number; enabled: boolean; onSent: () => void }) {
+function Composer({ id, enabled, channel, onSent }: { id: number; enabled: boolean; channel: string | null; onSent: () => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  if (!enabled) {
-    return (
-      <footer className="border-t border-[#e4e4e0] bg-white px-4 py-2.5 text-[12px] text-[#9a9a95]">
-        Отправка из приложения выключена — отвечайте как обычно, в amoCRM.
-      </footer>
-    )
-  }
+  const [copied, setCopied] = useState(false)
+  const chName = CH[channel ?? '']?.label ?? 'мессенджер'
   const send = () => {
     const t = text.trim()
     if (!t || busy) return
+    if (!enabled) {
+      navigator.clipboard?.writeText(t).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500) }, () => setErr('Не скопировалось — выделите текст вручную'))
+      return
+    }
     setBusy(true); setErr(null)
     fetch(`/api/crm/inbox/${id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) })
       .then(async r => {
@@ -581,21 +667,32 @@ function Composer({ id, enabled, onSent }: { id: number; enabled: boolean; onSen
       .finally(() => setBusy(false))
   }
   return (
-    <footer className="border-t border-[#e4e4e0] bg-white px-3 py-2">
-      {err && <p className="mb-1 text-[12px] text-red-700">Не отправлено: {err}</p>}
-      <div className="flex items-end gap-2">
+    <footer className="border-t border-[#e4e4e0] bg-white px-3 pb-2.5 pt-2">
+      <div className="flex gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none]">
+        {TEMPLATES.map(t => (
+          <button key={t} onClick={() => setText(t)} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl border border-[#e4e4e0] bg-white px-[9px] text-[12px] text-[#5f5f5a] hover:border-[#cfcfca]">{t}</button>
+        ))}
+      </div>
+      {err && <p className="mb-1 text-[12px] text-[#b42318]">{enabled ? 'Не отправлено: ' : ''}{err}</p>}
+      <div className="flex items-end gap-2 rounded-lg border border-[#e4e4e0] py-1.5 pl-2.5 pr-1.5 focus-within:border-[#9a9a95]">
         <textarea
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }}
-          rows={2}
           maxLength={4000}
-          placeholder="Ответ клиенту — уйдёт в его последний мессенджер (⌘+Enter)"
-          className="min-h-[44px] flex-1 resize-y rounded-md border border-[#e4e4e0] px-2.5 py-1.5 text-[14px] outline-none focus:border-[#9a9a95]"
+          placeholder={`Ответ в ${chName}…`}
+          className="h-10 flex-1 resize-none bg-transparent leading-[1.4] outline-none"
         />
-        <button onClick={send} disabled={busy || !text.trim()} className="rounded-md bg-[#111110] px-3 py-2 text-[13px] text-white disabled:opacity-40">
-          {busy ? 'Отправляю…' : 'Отправить'}
+        <button onClick={send} disabled={busy || !text.trim()} title={enabled ? 'Отправить (⌘+Enter)' : 'Скопировать текст — отправка из приложения выключена'}
+          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#111110] bg-[#111110] px-2.5 text-white hover:bg-[#2b2b29] disabled:opacity-40">
+          {enabled
+            ? (busy ? 'Отправляю…' : <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M2 8l12-6-4 13-2.5-5.5L2 8z" /></svg>)
+            : copied ? 'Скопировано' : 'Скопировать'}
         </button>
+      </div>
+      <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#9a9a95]">
+        {enabled ? `Уйдёт в ${chName} — канал, откуда клиент писал последним` : 'Отправка из приложения выключена: текст копируется, отвечайте в amoCRM, как обычно'}
+        <span className="ml-auto hidden md:inline"><Kbd>⌘</Kbd> <Kbd>Enter</Kbd> {enabled ? 'отправить' : 'скопировать'} · <Kbd>Esc</Kbd> к списку</span>
       </div>
     </footer>
   )
@@ -632,11 +729,15 @@ function SummaryPanel({ id }: { id: number }) {
   const s = st?.summary
   const calcs = st?.calculations ?? []
   return (
-    <div className="border-b border-[#e4e4e0] px-4 py-2 text-[13px]">
+    <div className="border-b border-[#e4e4e0] px-3.5 py-3 text-[12.5px]">
       <div className="flex flex-wrap items-center gap-2">
-        <button onClick={() => setOpen(o => !o)} className="text-[12px] font-medium text-[#5f5f5a]">Сводка {open ? '▴' : '▾'}</button>
+        <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
+          {open ? '▾' : '▸'}
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5 6.4 9.1 2 7.5l4.4-1.6z" /></svg>
+          ИИ-сводка
+        </button>
         {st?.createdAt && <span className="text-[11px] text-[#9a9a95]">написана {fmtShort(st.createdAt)} по {st.eventsUsed} событиям{st.stale ? ' · есть новые сообщения' : ''}</span>}
-        <button onClick={write} disabled={busy || !st} className="ml-auto rounded-md border border-[#e4e4e0] px-2.5 py-0.5 text-[12px] text-[#5f5f5a] hover:bg-[#f5f5f3] disabled:opacity-50">
+        <button onClick={write} disabled={busy || !st} title="Платный вызов модели" className="ml-auto h-6 rounded-md border border-[#e4e4e0] px-2 text-[12px] text-[#5f5f5a] hover:bg-[#fafaf8] disabled:opacity-50">
           {busy ? 'Пишу…' : s ? (st?.stale ? 'Обновить' : 'Написать заново') : 'Написать сводку'}
         </button>
       </div>
@@ -666,43 +767,3 @@ function SummaryPanel({ id }: { id: number }) {
 }
 
 const CH_NAME: Record<string, string> = { whatsapp: 'WhatsApp', telegram: 'Telegram', max: 'MAX', avito: 'Авито', phone: 'Звонки', site: 'Сайт', email: 'Почта' }
-
-// Над списком: замолчавший живой канал (поломка приёма, а не отсутствие клиентов) и скорость
-// первого ответа за 7 дней. Цифры — с знаменателем: «за 15 мин — 250 из 406».
-function HealthStrip({ h }: { h: Health }) {
-  const [open, setOpen] = useState(false)
-  const s = h.stats
-  return (
-    <div className="mt-2 space-y-1.5 text-[12px]">
-      {h.silent.map(c => (
-        <div key={c.channel} className="rounded-md bg-red-50 px-2 py-1.5 text-red-800">
-          {CH_NAME[c.channel] ?? c.channel} молчит {c.silentWorkDays} раб. дн
-          {c.lastInAt ? ` (последнее — ${new Date(c.lastInAt).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'long' })})` : ''}
-          , обычно ~{c.perDay} в день. Похоже, сообщения не доходят — проверьте подключение канала.
-        </div>
-      ))}
-      <button onClick={() => setOpen(o => !o)} className="block w-full rounded-md bg-[#f5f5f3] px-2 py-1.5 text-left text-[#5f5f5a] hover:bg-[#efefec]">
-        Первый ответ за 7 дней: медиана <b className="text-[#111110]">{s.medianMin == null ? '—' : formatWait(s.medianMin)}</b>
-        {' · '}за {SOFT_LIMIT_MIN} мин — {s.within} из {s.replied}
-        {' · '}без ответа — {s.episodes - s.replied}
-        {s.missedCalls ? <> · пропущенных без перезвона — <span className={s.missedNoCallback ? 'text-red-700' : ''}>{s.missedNoCallback} из {s.missedCalls}</span></> : null}
-        {h.truncated ? ' · данные неполные' : ''}
-        <span className="float-right">{open ? '▴' : '▾'}</span>
-      </button>
-      {open && (
-        <table className="w-full text-[12px]">
-          <thead className="text-[#9a9a95]"><tr><th className="text-left font-normal">Кто ответил</th><th className="text-right font-normal">ответов</th><th className="text-right font-normal">за {SOFT_LIMIT_MIN} мин</th><th className="text-right font-normal">медиана</th></tr></thead>
-          <tbody>
-            {s.byManager.map(m => (
-              <tr key={m.name} className="border-t border-[#f0f0ed]">
-                <td>{m.name}</td><td className="text-right tabular-nums">{m.replied}</td>
-                <td className="text-right tabular-nums">{m.within} из {m.replied}</td>
-                <td className="text-right tabular-nums">{formatWait(m.medianMin)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  )
-}
