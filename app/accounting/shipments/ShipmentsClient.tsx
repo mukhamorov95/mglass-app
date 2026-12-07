@@ -142,7 +142,9 @@ export default function ShipmentsClient() {
               <input type="date" value={to} onChange={e => setTo(e.target.value)}
                 className="mt-0.5 px-2.5 py-1.5 rounded-lg border border-[#e4e4e0] text-[13px]" />
             </div>
-            {t && (
+            {/* Пока ответ за новый период не пришёл, итог прошлого не показываем:
+                иначе в шапке одна цифра, а в списке другая. */}
+            {t && !loading && (
               <div className="ml-auto text-right">
                 <div className="text-[13px] text-[#6b6b66]">
                   {t.shipments} отгр. · {t.orders} зак.{t.piecesKnown ? ` · ${t.pieces} шт.` : ''}
