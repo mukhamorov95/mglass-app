@@ -70,6 +70,11 @@ export const SENSITIVE_TABLES = new Set([
   'shop_board_cards', 'shop_board_events', // поручения цеха: кто взял, кто сорвал срок, переписка
   'pbx_calls',        // все звонки АТС: телефоны клиентов, кто и сколько говорил
   'inbound_events',   // сырые вебхуки Wazzup/АТС: тексты клиентов, телефоны, имена
+  'contacts',         // клиенты розничной CRM: имена, закреплённый менеджер
+  'contact_channels', // телефоны, WhatsApp, Telegram клиентов
+  'activities',       // лента клиента: переписка и звонки
+  'crm_projector_state', // служебный курсор разбора — только сервер
+  'crm_contact_summaries', // ИИ-сводка по клиенту: пересказ его переписки
   'client_advances',  // авансы клиентов: суммы, кто и когда заплатил вперёд
   'cashflow_subfund_plans', // план подфонда ДДС в месяц — оклады людей по именам
   'cashflow_period_snapshots', // план и факт поступлений компании по средам
@@ -78,6 +83,7 @@ export const SENSITIVE_TABLES = new Set([
   'payment_request_payments', 'fp_directives', // оплаты заявок и недельные решения о расходах
   'fp_distributions', // утверждённое распределение денег недели по фондам
   'finplan_model_versions', // утверждённые версии финмодели: оклады, постоянные, маржа
+  'production_piece_marks', // кто и сколько листов сделал на этапе — выработка людей цеха
 ])
 
 // Новые таблицы без денег и людей — перечислены явно, с причиной. Тест
@@ -86,6 +92,7 @@ export const SENSITIVE_TABLES = new Set([
 // отличается от «забыли» только записью здесь.
 export const NOT_SENSITIVE_TABLES = new Set<string>([
   'content_objects', 'content_publications', 'content_metrics', // реестр публикаций маркетинга: ЖК, ссылки, UTM, просмотры — без людей и денег
+  'avito_items', 'avito_item_stats', // наши же объявления Авито и их просмотры/контакты по дням — ни клиентов, ни денег
 ])
 
 // Таблицы витрины: их публичность — замысел, а не упущение.

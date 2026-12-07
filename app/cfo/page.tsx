@@ -109,6 +109,9 @@ export default async function CfoDashboardPage() {
             </p>
           </div>
           <div className="flex gap-2">
+            <Link href="/cfo/wednesday" className="px-3 py-1.5 text-xs rounded-lg bg-[#111110] text-white font-medium">
+              Среда →
+            </Link>
             <Link href="/cfo/model" className="px-3 py-1.5 text-xs border border-[#0f8b93] rounded-lg text-[#0f8b93] font-medium hover:bg-[#e6f1f1] transition-colors">
               Финмодель →
             </Link>

@@ -64,6 +64,8 @@ export async function middleware(request: NextRequest) {
                     // Внутри только тексты и цены наших объявлений — они и так видны на Авито.
                     pathname.startsWith('/api/avito/feed') ||
                     pathname.startsWith('/api/onlinepbx/') ||
+                    // Приём заявок от провайдеров (Envybox): секрет в URL проверяет сам роут.
+                    pathname.startsWith('/api/intake/') ||
                     pathname.startsWith('/api/payments/') ||
                     // ICS-фид календаря владельца: календарь не умеет логиниться,
                     // аутентификация — секрет в URL (проверяется в самом роуте)

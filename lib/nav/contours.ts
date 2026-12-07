@@ -15,6 +15,9 @@ const MGLASS: NavEntry[] = [
   { groupLabel: 'Главное' },
   { href: '/',                   label: 'Главная · утро команды', icon: '🏠' },
   { groupLabel: 'Продажи' },
+  // CRM Э1: пилот на владельце, экран сам пускает только admin/ceo
+  { href: '/crm/inbox',          label: 'Входящие · пилот',  icon: '📥' },
+  { href: '/crm/pipeline',       label: 'Воронка amo · пилот', icon: '🗂️' },
   { href: '/deals',              label: 'Сделки',            icon: '🤝' },
   { href: '/crm',                label: 'Воронка продаж',    icon: '📊' },
   { href: '/clients',            label: 'Клиенты',           icon: '👤' },
@@ -166,6 +169,7 @@ const CEO: NavEntry[] = [
   { href: '/admin/sales-control', label: 'Контроль продаж',  icon: '🎯' },
   { groupLabel: 'Финансы' },
   { href: '/cfo',                label: 'Дашборд CFO',       icon: '📊' },
+  { href: '/cfo/wednesday',      label: 'Среда · ФП',        icon: '🗓' },
   { href: '/accounting',         label: 'Бухгалтерия',       icon: '🧾' },
   { href: '/cfo/receivables',    label: 'Дебиторка',         icon: '💸' },
   { href: '/cfo/invoices',       label: 'Реестр счетов',     icon: '📄' },
