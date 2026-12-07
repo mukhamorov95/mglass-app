@@ -17,6 +17,7 @@ const MGLASS: NavEntry[] = [
   { groupLabel: 'Продажи' },
   // CRM Э1: пилот на владельце, экран сам пускает только admin/ceo
   { href: '/crm/inbox',          label: 'Входящие · пилот',  icon: '📥' },
+  { href: '/crm/today',          label: 'Сегодня · пилот',   icon: '☀️' },
   { href: '/crm/pipeline',       label: 'Воронка amo · пилот', icon: '🗂️' },
   { href: '/deals',              label: 'Сделки',            icon: '🤝' },
   { href: '/crm',                label: 'Воронка продаж',    icon: '📊' },
