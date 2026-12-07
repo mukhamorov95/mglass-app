@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { BALL_DAYS, isBallText } from '@/lib/crm/clientSignals'
 import { workMinutesBetween, timerLevel, waitKind, formatWait, SOFT_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
 import { stageZone } from '@/lib/salesZones'
 import CallButton from '@/app/crm/CallButton'
@@ -79,8 +80,7 @@ function ChBadge({ kind, missed }: { kind: string | null; missed?: boolean }) {
 
 // Шаблоны ответа — как на макете; нажатие подставляет текст в поле.
 const TEMPLATES = ['Здравствуйте! Подскажите размеры проёма — посчитаю сегодня', 'Пришлите фото места установки', 'Замер бесплатный, когда удобно?', 'Перезвоню в течение 10 минут', 'Срок изготовления 10 рабочих дней']
-const BALL_DAYS = 3
-const isBall = (r: Row, now: number) => r.state === 'none' && r.last_direction === 'out' && r.last_author_kind !== 'bot' && now - Date.parse(r.last_activity_at) >= BALL_DAYS * 86_400_000
+const isBall = (r: Row, now: number) => r.state === 'none' && r.last_direction === 'out' && r.last_author_kind !== 'bot' && isBallText(r.last_kind, r.last_text) && now - Date.parse(r.last_activity_at) >= BALL_DAYS * 86_400_000
 
 const MSK = 'Europe/Moscow'
 const fmtTime = (s: string) => new Date(s).toLocaleTimeString('ru-RU', { timeZone: MSK, hour: '2-digit', minute: '2-digit' })
@@ -293,7 +293,7 @@ export default function InboxClient() {
             {health
               ? <span>за 7 дней ответили <b className="tabular-nums text-[#111110]">{health.stats.within} из {health.stats.episodes}</b> за {SOFT_LIMIT_MIN} мин{health.truncated ? ' · данные неполные' : ''}</span>
               : <span>скорость ответа загружается…</span>}
-            <Help tip={`Таймер — рабочие минуты (${WORK_HOURS.start}–${WORK_HOURS.end} МСК, выходные не считаются). Новый клиент краснеет после ${SOFT_LIMIT_MIN} мин, повторный — янтарный. Без перезвона дольше ${STALE_MISSED_DAYS} дней пропущенный уходит из списка. «Мяч у клиента» — последнее слово ваше, клиент молчит ${BALL_DAYS}+ дня.`} />
+            <Help tip={`Таймер — рабочие минуты (${WORK_HOURS.start}–${WORK_HOURS.end} МСК, выходные не считаются). Новый клиент краснеет после ${SOFT_LIMIT_MIN} мин, повторный — янтарный. Без перезвона дольше ${STALE_MISSED_DAYS} дней пропущенный уходит из списка. «Мяч у клиента» — последним было ваше сообщение (не звонок и не «спасибо»), клиент молчит ${BALL_DAYS}+ дня.`} />
           </div>
           {health?.silent.map(c => (
             <div key={c.channel} className="mx-3 mt-2 rounded-lg bg-[#fdf3e1] px-3 py-2 text-[12px] leading-[1.45] text-[#6b4005]">
