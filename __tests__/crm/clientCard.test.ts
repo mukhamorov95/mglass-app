@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanName, hasPassport, nowLine, type NowInput } from '@/lib/crm/clientCard'
+import { cleanName, hasPassport, nowLine, paidInChat, type NowInput, type PaidItem } from '@/lib/crm/clientCard'
 
 const base: NowInput = { state: 'none', waitingNew: false, waitText: null, ballDays: null, task: null, aiNext: null }
 
@@ -49,5 +49,34 @@ describe('nowLine', () => {
   it('без сигналов — сводка или «ничего не горит»', () => {
     expect(nowLine({ ...base, aiNext: 'Отправить договор' }).title).toBe('Отправить договор')
     expect(nowLine(base).title).toBe('Ничего не горит')
+  })
+})
+
+describe('paidInChat', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z')
+  const m = (direction: 'in' | 'out', text: string, daysAgo = 1): PaidItem => ({ direction, kind: 'message', text, occurred_at: new Date(now - daysAgo * 86_400_000).toISOString() })
+  it('наше подтверждение', () => {
+    expect(paidInChat([m('out', 'Марина, оплату получили\nДушевую запускаем в работу')], now)).not.toBeNull()
+    expect(paidInChat([m('out', 'Предоплата поступила, спасибо')], now)).not.toBeNull()
+    expect(paidInChat([m('out', 'Получили вашу оплату')], now)).not.toBeNull()
+  })
+  it('клиент оплатил', () => {
+    expect(paidInChat([m('in', 'Я оплатила, пересылаю чек')], now)).not.toBeNull()
+    expect(paidInChat([m('in', 'перевели аванс')], now)).not.toBeNull()
+  })
+  it('не оплата', () => {
+    expect(paidInChat([m('in', 'клиентка сейчас оплатит и я перешлю платёжку')], now)).toBeNull()
+    expect(paidInChat([m('in', 'мы ещё не оплатили')], now)).toBeNull()
+    expect(paidInChat([m('out', 'Как получите оплату — сообщите')], now)).toBeNull()
+    expect(paidInChat([m('out', 'Счёт на оплату во вложении')], now)).toBeNull()
+    expect(paidInChat([m('in', 'вычтем 2500 за замер, она его уже оплатила')], now)).toBeNull()
+    expect(paidInChat([m('in', 'предупрежу клиентку, чтобы она прорабу перевела денег')], now)).toBeNull()
+  })
+  it('старше окна — не считается', () => {
+    expect(paidInChat([m('out', 'оплату получили', 45)], now)).toBeNull()
+  })
+  it('в «Что сейчас» — после ждущего ответа, до просроченного дела', () => {
+    expect(nowLine({ ...base, paidStage: 'Счёт выставлен', task: { title: 'x', due: 'вчера', late: true } }).title).toContain('В переписке оплата')
+    expect(nowLine({ ...base, state: 'waiting', paidStage: 'Счёт выставлен' }).title).toBe('Клиент ждёт ответа')
   })
 })

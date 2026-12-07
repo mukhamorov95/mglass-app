@@ -6,7 +6,7 @@ import { BALL_DAYS, isBallText } from '@/lib/crm/clientSignals'
 import { workMinutesBetween, timerLevel, waitKind, formatWait, SOFT_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
 import { stageZone } from '@/lib/salesZones'
 import CallButton from '@/app/crm/CallButton'
-import { cleanName, hasPassport, nowLine } from '@/lib/crm/clientCard'
+import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCard'
 import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 
 type Channel = { kind: string; value: string; label: string | null }
@@ -45,6 +45,7 @@ type Feed = {
   deals?: AppDeal[]
 }
 type Staff = { id: string; name: string }
+type Reminder = { id: number; title: string; due_at: string; done_at: string | null }
 type AppDeal = { id: number; client_name: string | null; title: string | null; stage: string | null; lost_at: string | null; won_at: string | null; archived_at: string | null; system_of_record: string | null; created_at: string }
 type AmoDeal = { id: number; name: string; price: number | null; stage: string; pipeline: string; closed: boolean; won: boolean; responsible: string | null; updatedAt: string; url: string }
 type Health = {
@@ -169,6 +170,7 @@ export default function InboxClient() {
   const [seeAll, setSeeAll] = useState(false)
   const [summary, setSummary] = useState<(SummaryState & { id: number }) | null>(null)
   const [tasks, setTasks] = useState<{ dealId: number; list: DealTask[] } | null>(null)
+  const [reminders, setReminders] = useState<{ id: number; list: Reminder[] } | null>(null)
 
   // Сторож каналов и скорость первого ответа — раз в 5 минут, этого достаточно для сводки.
   useEffect(() => {
@@ -295,6 +297,12 @@ export default function InboxClient() {
     getJson<{ tasks: DealTask[] }>(`/api/crm/deals/${openAppId}/tasks`).then(j => setTasks({ dealId: openAppId, list: j.tasks }), () => setTasks(null))
   }, [openAppId])
   useEffect(() => { loadTasks() }, [loadTasks])
+  // Напоминания по клиенту — для тех, у кого нет сделки в приложении (клиент ведётся в amo).
+  const loadReminders = useCallback(() => {
+    if (!selected) return
+    getJson<{ reminders: Reminder[] }>(`/api/crm/inbox/${selected}/reminders`).then(j => setReminders({ id: selected, list: j.reminders }), () => setReminders(null))
+  }, [selected])
+  useEffect(() => { loadReminders() }, [loadReminders])
 
   // ---------- Список клиентов: отдельный экран, как список сделок ----------
   if (!selected) {
@@ -377,7 +385,14 @@ export default function InboxClient() {
     : openDeal ? null
       : openApp ? null : 'Сделки ещё нет'
   const orderLine = openDeal ? `${openDeal.name}${openDeal.price ? ` · ${RUB(openDeal.price)}` : ''}` : openApp ? openApp.title ?? openApp.client_name ?? `Сделка #${openApp.id}` : null
-  const task = tasks && tasks.dealId === openApp?.id ? nextTask(tasks.list) : null
+  // Следующее дело — ближайшее из дел сделки и напоминаний по клиенту.
+  const task = nextTask<{ id: number; title: string; due_at: string; done_at: string | null; src: 'deal' | 'contact' }>([
+    ...(tasks && tasks.dealId === openApp?.id ? tasks.list.map(t => ({ ...t, src: 'deal' as const })) : []),
+    ...(reminders?.id === selected ? reminders.list.map(r => ({ ...r, src: 'contact' as const })) : []),
+  ])
+  // Оплата в переписке, а этап amo ещё в «Квалификации»/«Продаже» — менеджер забыл сдвинуть этап.
+  const paidMsg = loaded ? paidInChat(feed.items, now) : null
+  const paidStage = paidMsg && openDeal && !openDeal.closed && zone != null && zone < 3 ? openDeal.stage : null
   // Откуда пришёл — первое событие ленты (карточка могла появиться позже: импорт переписки). Лента обрезана — «не раньше».
   const firstItem = loaded ? feed.items[0] : undefined
   const firstAt = [firstItem?.occurred_at, loaded ? feed.contact.created_at : undefined].filter((x): x is string => !!x).sort()[0]
@@ -439,6 +454,7 @@ export default function InboxClient() {
           <NowPanel
             line={nowLine({
               state: current?.state ?? null,
+              paidStage,
               waitingNew: !!current?.waiting_since && waitKind(current) === 'new',
               waitText: current?.waiting_since ? [...feed.items].reverse().find(i => i.direction === 'in' && i.kind === 'message' && i.text)?.text ?? null : null,
               ballDays: current && isBall(current, now) ? Math.floor((now - Date.parse(current.last_activity_at)) / 86_400_000) : null,
@@ -447,9 +463,9 @@ export default function InboxClient() {
             })}
             task={task}
             dealId={openApp?.id ?? null}
+            contactId={selected}
             now={now}
-            onChanged={loadTasks}
-            onToDeal={() => router.push(`/crm/pipeline?new=${selected}`)}
+            onChanged={() => { loadTasks(); loadReminders() }}
           />
         )}
 
@@ -575,10 +591,11 @@ const SEC = 'mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9
 const LIGHT_BTN = 'h-6 rounded-md border border-[#e4e4e0] bg-white px-2 text-[12px] hover:bg-[#fafaf8] disabled:opacity-50'
 
 // «Что сейчас» — одна строка, что сделать с клиентом. Правило — lib/crm/clientCard.ts (nowLine).
-// Напоминание — дело сделки в приложении (CRM 10.1); у клиента без сделки сначала «В сделку».
+// Напоминание — дело сделки в приложении (CRM 10.1), у клиента без сделки — напоминание по клиенту (contact_reminders).
 const NOW_CLS = { red: 'bg-[#fdecea] text-[#b42318]', amber: 'bg-[#fdf3e1] text-[#6b4005]', plain: 'bg-white text-[#111110]' } as const
-function NowPanel({ line, task, dealId, now, onChanged, onToDeal }: {
-  line: ReturnType<typeof nowLine>; task: DealTask | null; dealId: number | null; now: number; onChanged: () => void; onToDeal: () => void
+function NowPanel({ line, task, dealId, contactId, now, onChanged }: {
+  line: ReturnType<typeof nowLine>; task: { id: number; title: string; src: 'deal' | 'contact' } | null
+  dealId: number | null; contactId: number; now: number; onChanged: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -596,14 +613,25 @@ function NowPanel({ line, task, dealId, now, onChanged, onToDeal }: {
       <div className="text-[13.5px] font-semibold leading-snug">{line.title}</div>
       {line.detail && <div className="mt-0.5 text-[12.5px] leading-snug opacity-90">{line.detail}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {task && <button disabled={busy} onClick={() => send(`/api/crm/tasks/${task.id}`, 'PATCH', { done: true })} className={LIGHT_BTN}>Сделано: {task.title}</button>}
-        {dealId
-          ? (pick
-            ? quickDue(now).map(q => (
-                <button key={q.label} disabled={busy} onClick={() => send(`/api/crm/deals/${dealId}/tasks`, 'POST', { kind: 'message', title: 'Напомнить клиенту о себе', due_at: q.at })} className={LIGHT_BTN}>{q.label}</button>
-              ))
-            : <button onClick={() => setPick(true)} className={LIGHT_BTN}>Напомнить…</button>)
-          : <button onClick={onToDeal} className={LIGHT_BTN} title="Напоминания живут в сделке приложения">В сделку, чтобы напомнить</button>}
+        {task && (
+          <button disabled={busy} className={LIGHT_BTN}
+            onClick={() => task.src === 'deal'
+              ? send(`/api/crm/tasks/${task.id}`, 'PATCH', { done: true })
+              : send(`/api/crm/inbox/${contactId}/reminders`, 'PATCH', { id: task.id, done: true })}>
+            Сделано: {task.title}
+          </button>
+        )}
+        {pick
+          ? <>
+              {quickDue(now).map(q => (
+                <button key={q.label} disabled={busy} className={LIGHT_BTN}
+                  onClick={() => dealId
+                    ? send(`/api/crm/deals/${dealId}/tasks`, 'POST', { kind: 'message', title: 'Напомнить клиенту о себе', due_at: q.at })
+                    : send(`/api/crm/inbox/${contactId}/reminders`, 'POST', { title: 'Напомнить клиенту о себе', due_at: q.at })}>{q.label}</button>
+              ))}
+              <button onClick={() => setPick(false)} className={LIGHT_BTN}>Отмена</button>
+            </>
+          : <button onClick={() => setPick(true)} className={LIGHT_BTN}>Напомнить…</button>}
       </div>
       {err && <p className="mt-1 text-[12px] text-[#b42318]">Не сохранилось: {err}</p>}
     </section>
