@@ -35,10 +35,11 @@ function today() {
 // отсутствие строки в payments — «нет», а не ноль посреди оплаченных.
 function paidLabel(o: ViewOrder): { text: string; tone: string } {
   const base = o.orderTotal
+  const how = o.cash ? ' · наличными' : ''
   if (o.paid == null || o.paid <= 0) return { text: 'не оплачен', tone: 'text-[#9a9a95]' }
-  if (base == null) return { text: `${fmtRub(o.paid)} (сумма заказа неизвестна)`, tone: 'text-amber-700' }
-  if (o.paid + 1 >= base) return { text: 'оплачен', tone: 'text-emerald-700' }
-  return { text: `частично · ${fmtRub(o.paid)} из ${fmtRub(base)}`, tone: 'text-amber-700' }
+  if (base == null) return { text: `${fmtRub(o.paid)} (сумма заказа неизвестна)${how}`, tone: 'text-amber-700' }
+  if (o.paid + 1 >= base) return { text: `оплачен${how}`, tone: 'text-emerald-700' }
+  return { text: `частично · ${fmtRub(o.paid)} из ${fmtRub(base)}${how}`, tone: 'text-amber-700' }
 }
 
 function OrderRow({ o }: { o: ViewOrder }) {
@@ -74,7 +75,9 @@ function OrderRow({ o }: { o: ViewOrder }) {
         <span className="text-[#6b6b66]">
           УПД: {o.upd
             ? <b className="text-[#111110]">№ {o.upd.number} от {fmtDay(o.upd.date)}</b>
-            : <span className="text-[#9a9a95]">не выписан</span>}
+            : o.cash
+              ? <span className="text-[#9a9a95]">не нужен — наличные</span>
+              : <span className="text-[#9a9a95]">не выписан</span>}
         </span>
       </div>
 

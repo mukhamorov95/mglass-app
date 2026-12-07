@@ -6,6 +6,8 @@ export type PaidByPayment = {
   source: string | null
   entered_by_name: string | null
   paid_at: string | null
+  /** Способ оплаты (payments.method): «Наличные» означает, что денег на счёте нет. */
+  method?: string | null
 }
 
 export type PaidBy = { label: string | null; title: string }
@@ -29,10 +31,19 @@ export function latestPayment<T extends PaidByPayment>(pays: T[]): T | null {
   return best
 }
 
+export const CASH = 'Наличные'
+
+/** Оплата наличными: денег на расчётном счёте нет, отгрузочный документ по ней не выписывается. */
+export const isCashPayment = (p: { method?: string | null } | null | undefined) => p?.method === CASH
+
 export function paidByOf(p: PaidByPayment | null): PaidBy | null {
   if (!p) return null
   const date = ruDate(p.paid_at)
   const who = p.entered_by_name?.trim() || null
+  // Наличные важнее автора: по ним не выписывается УПД, и это видно в строке заказа.
+  if (isCashPayment(p)) {
+    return { label: 'наличные', title: `Наличными ${date}${who ? `, отметил(а) ${who}` : ''}. УПД по такой оплате не выписывается.` }
+  }
   if (p.source === BANK) {
     return { label: 'банк', title: `Пришло по выписке банка ${date}${who ? `, провёл(а) ${who}` : ''}` }
   }

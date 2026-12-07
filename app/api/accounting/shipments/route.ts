@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { mskDayKey } from '@/lib/time'
 import { UPD_ACCOUNTING_ROLES, missingSchema } from '@/lib/b2b/updRegistry'
 import { paidByOrder, type InvoiceRow, type PaymentRow } from '@/lib/b2b/orderPayments'
+import { isCashPayment } from '@/lib/b2b/paidBy'
 import {
   buildShipmentsView, periodTotals,
   type ShipHead, type ShipInvoice, type ShipItem, type ShipOrderLink, type ShipOrderRow, type ShipUpd,
@@ -87,20 +88,29 @@ export async function GET(req: NextRequest) {
   // Оплата — одной раскладкой из lib/b2b/orderPayments: своей арифметики здесь нет.
   const invoiceIds = invoices.map(i => i.id)
   const [payByOrder, payByInvoice] = await Promise.all([
-    svc.from('payments').select('amount, b2b_order_id, invoice_id, voided_at').in('b2b_order_id', orderIds),
+    svc.from('payments').select('amount, b2b_order_id, invoice_id, voided_at, method').in('b2b_order_id', orderIds),
     invoiceIds.length
-      ? svc.from('payments').select('amount, b2b_order_id, invoice_id, voided_at').in('invoice_id', invoiceIds)
+      ? svc.from('payments').select('amount, b2b_order_id, invoice_id, voided_at, method').in('invoice_id', invoiceIds)
       : Promise.resolve({ data: [], error: null } as { data: unknown[]; error: null }),
   ])
   if (payByOrder.error) return NextResponse.json({ error: `Оплаты: ${payByOrder.error.message}` }, { status: 500 })
   if (payByInvoice.error) return NextResponse.json({ error: `Оплаты по счетам: ${payByInvoice.error.message}` }, { status: 500 })
   const seen = new Set<string>()
-  const payments: PaymentRow[] = []
-  for (const p of [...(payByOrder.data ?? []), ...(payByInvoice.data ?? [])] as PaymentRow[]) {
+  const payments: (PaymentRow & { method?: string | null })[] = []
+  for (const p of [...(payByOrder.data ?? []), ...(payByInvoice.data ?? [])] as (PaymentRow & { method?: string | null })[]) {
     const key = `${p.b2b_order_id ?? ''}|${p.invoice_id ?? ''}|${p.amount}|${p.voided_at ?? ''}`
     if (seen.has(key)) continue
     seen.add(key)
     payments.push(p)
+  }
+  // Наличные: по такой оплате УПД не выписывается (решение владельца 07.12). Платёж по
+  // сводному счёту помечает все его заказы — отдельной наличной доли у счёта не бывает.
+  const cashOrders = new Set<number>()
+  for (const p of payments) {
+    if (p.voided_at || !isCashPayment(p)) continue
+    if (p.b2b_order_id != null) { cashOrders.add(Number(p.b2b_order_id)); continue }
+    const inv = invoices.find(i => i.id === Number(p.invoice_id))
+    for (const id of (inv?.order_ids ?? []).map(Number)) cashOrders.add(id)
   }
   // Доли при раскладке объединённого счёта — тоже по сумме после скидки.
   const orderTotals = new Map(orders.map(o => [o.id, Number(o.total_after_discount ?? o.total_sale_inc_vat) || 0]))
@@ -113,6 +123,6 @@ export async function GET(req: NextRequest) {
   }
   const upds = (updRes.data ?? []) as ShipUpd[]
 
-  const view = buildShipmentsView({ heads, items, links, orders, invoices, upds, paid })
+  const view = buildShipmentsView({ heads, items, links, orders, invoices, upds, paid, cashOrders })
   return NextResponse.json({ from, to, shipments: view, totals: periodTotals(view) })
 }

@@ -70,6 +70,8 @@ export type ViewOrder = {
   invoiceDate: string | null
   /** Оплачено по заказу на сегодня (из payments, через lib/b2b/orderPayments). */
   paid: number | null
+  /** Оплата пришла наличными — денег на расчётном счёте нет, УПД по ней не выписывается. */
+  cash: boolean
   upd: { number: number; year: number; date: string } | null
 }
 
@@ -123,8 +125,11 @@ export function buildShipmentsView(input: {
   invoices: ShipInvoice[]
   upds: ShipUpd[]
   paid: Map<number, number>
+  /** Заказы, по которым есть живой платёж наличными (payments.method = «Наличные»). */
+  cashOrders?: Set<number>
 }): ViewShipment[] {
   const { heads, items, links, orders, invoices, upds, paid } = input
+  const cashOrders = input.cashOrders ?? new Set<number>()
   const orderById = new Map(orders.map(o => [o.id, o]))
   const updByOrder = new Map(upds.map(u => [Number(u.b2b_order_id), u]))
 
@@ -186,6 +191,7 @@ export function buildShipmentsView(input: {
         invoiceNo: inv?.invoice_no?.trim() ?? null,
         invoiceDate: inv?.issued_at ?? null,
         paid: paid.has(orderId) ? Math.round((paid.get(orderId) as number) * 100) / 100 : null,
+        cash: cashOrders.has(orderId),
         upd: upd ? { number: upd.number, year: upd.year, date: upd.doc_date } : null,
       })
     }
