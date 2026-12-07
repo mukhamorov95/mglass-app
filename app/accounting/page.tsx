@@ -418,12 +418,19 @@ export default function AccountingPage() {
                   {label}
                   <TabBadge value={tabCount(k)} tone={k === 'queue' ? 'dark' : 'amber'} />
                 </button>
-                {/* Реестр УПД — отдельная страница (этап 8 ORDER_PANEL_ROUTE), закупщику закрыт. */}
+                {/* Реестр УПД и отгрузки — отдельные страницы (ORDER_PANEL_ROUTE этап 8,
+                    ACCOUNTING_FLOW_ROUTE Б3), закупщику закрыты. */}
                 {k === 'docs' && (
-                  <Link href="/accounting/upd"
-                    className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
-                    УПД ↗
-                  </Link>
+                  <>
+                    <Link href="/accounting/upd"
+                      className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
+                      УПД ↗
+                    </Link>
+                    <Link href="/accounting/shipments"
+                      className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
+                      Отгрузки ↗
+                    </Link>
+                  </>
                 )}
               </Fragment>
             ))}
