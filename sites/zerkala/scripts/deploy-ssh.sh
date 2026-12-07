@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Выкладка out/ на хостинг reg.ru по SSH-ключу (решение владельца 08.12.2026).
+# Без флага — только показывает, что изменится; заливает с --apply.
+# Хост, пользователь и каталог сайта — в ~/.config/mglass-deploy/zerkala.env, не в репозитории.
+# Каждая новая страница выходит на сайт только после отдельного «да» владельца на её текст.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+CONF_DIR="${MGLASS_DEPLOY_DIR:-$HOME/.config/mglass-deploy}"
+case "$CONF_DIR" in *" "*) echo "Путь к ключу без пробелов: $CONF_DIR"; exit 1 ;; esac
+# shellcheck disable=SC1091
+source "$CONF_DIR/zerkala.env"
+: "${DEPLOY_HOST:?}" "${DEPLOY_USER:?}" "${DEPLOY_PATH:?}"
+
+APPLY=0
+[ "${1:-}" = "--apply" ] && APPLY=1
+
+[ -f out/sitemap.xml ] || { echo "Нет out/ — сначала npm run build:static"; exit 1; }
+
+# Карта сайта должна быть из той же сборки, что и правка дат (08.12 ушла карта с датой 19.11).
+updated=$(sed -n 's/.*contentUpdated: "\([0-9-]*\)".*/\1/p' lib/site.ts)
+grep -q "<lastmod>$updated" out/sitemap.xml || { echo "В out/sitemap.xml нет lastmod $updated — пересоберите из смерженного main"; exit 1; }
+
+git fetch -q origin main
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ] || [ -n "$(git status --porcelain -- .)" ]; then
+  echo "Внимание: каталог не равен origin/main (HEAD $(git rev-parse --short HEAD), main $(git rev-parse --short origin/main)) или есть незакоммиченные правки"
+  [ "$APPLY" = 1 ] && { echo "Выкладка только из смерженного main"; exit 1; }
+fi
+
+SSH=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$CONF_DIR/regru_zerkala"
+     -o UserKnownHostsFile="$CONF_DIR/known_hosts" -o StrictHostKeyChecking=yes)
+RSYNC=(rsync -rlzc --itemize-changes -e "${SSH[*]}")
+TARGET="$DEPLOY_USER@$DEPLOY_HOST:${DEPLOY_PATH:?}/"
+
+if [ "$APPLY" = 0 ]; then
+  changes=$("${RSYNC[@]}" --dry-run out/ "$TARGET")
+  echo "Новые страницы (уйдут в публикацию):"
+  echo "$changes" | awk '$1 ~ /^<f\+/ && $2 ~ /\.html$/ {print "  + " $2}'
+  echo "Изменённые страницы:"
+  echo "$changes" | awk '$1 ~ /^<f[^+]/ && $2 ~ /\.html$/ {print "  ~ " $2}'
+  echo "Всего файлов к передаче: $(echo "$changes" | grep -c '^<f' || true). Залить: bash scripts/deploy-ssh.sh --apply"
+  exit 0
+fi
+
+sent=$("${RSYNC[@]}" out/ "$TARGET")
+echo "Передано файлов: $(echo "$sent" | grep -c '^<f' || true)"
+
+site=$(sed -n 's/.*NEXT_PUBLIC_SITE_URL=\([^ ]*\).*/\1/p' package.json)
+site=${site:-https://www.mglass-zerkala.ru}
+bad=0
+for u in $(curl -s "$site/sitemap.xml?cb=$(date +%s)" | grep -o '<loc>[^<]*' | sed 's/<loc>//'); do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "$u")
+  [ "$code" = 200 ] || { echo "  $code $u"; bad=$((bad + 1)); }
+done
+echo "Адреса sitemap не 200: $bad"
+[ "$bad" = 0 ]
