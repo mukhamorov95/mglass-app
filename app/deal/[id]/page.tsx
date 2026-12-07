@@ -1,6 +1,7 @@
 'use client'
 
 import DealTasks from './DealTasks'
+import DealFeed from './DealFeed'
 import CallButton from '@/app/crm/CallButton'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -698,6 +699,11 @@ export default function DealPage() {
             ))}
           </div>
         )}
+      </div>
+
+      {/* 10.4: звонки, переписка и этапы — одной лентой, без похода во «Входящие» и amo. */}
+      <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4">
+        <DealFeed dealId={deal.id} reloadKey={deal.updated_at} />
       </div>
 
       {/* Ш3: что клиент собрал в 3D-конструкторе на сайте — открывается тем же расчётом. */}
