@@ -124,7 +124,8 @@ export default async function WednesdayPage({ searchParams }: { searchParams: Pr
   const decide = decideBlock(week.end, reqs, fundFree.pays, fundFree.free, fundName)
   const dir = dirQ.data as { status: string; exec_by: string | null; final_by: string | null } | null
   const cur = inc.period
-  const wedLabel = cur ? (cur.period.tail ? `до конца месяца (${DD(cur.period.end)})` : `к среде ${DD(cur.period.end)}`) : ''
+  const curPeriod = periods.find(p => today >= p.start && today <= p.end)
+  const wedLabel = curPeriod ? (curPeriod.tail ? `до конца месяца (${DD(curPeriod.end)})` : `к среде ${DD(curPeriod.end)}`) : ''
   const fundsVsBank = cash.balances.lines.length ? Math.round((cash.balances.amount - cash.inFunds.amount) * 100) / 100 : null
 
   return (
@@ -181,7 +182,10 @@ export default async function WednesdayPage({ searchParams }: { searchParams: Pr
         </Card>
 
         <Card n={3} q="Сколько денег есть сейчас и сколько можно одобрить?">
-          <Fig title="На счетах и в кассе" f={cash.balances} empty="опорных остатков нет — загрузите выписку или введите остаток в «Финнеделе»" />
+          {cash.balances.lines.length
+            ? <Fig title="На счетах и в кассе" f={cash.balances} />
+            : <Plain title="На счетах и в кассе" value="—" tone="text-amber-700"
+                hint="остаток неизвестен: нет опорного остатка — загрузите выписку или введите остаток в «Бухгалтерия → Финнеделя»" />}
           {cash.noAnchor.length > 0 && <p className="text-[11px] text-amber-700">Без опорного остатка, в сумму не вошли: {cash.noAnchor.join(', ')}</p>}
           <Fig title="В фондах" f={cash.inFunds} sign={false} />
           <Fig title="Зарезервировано" f={cash.reserved} empty="одобренных и не оплаченных заявок в утверждённых неделях нет" />
