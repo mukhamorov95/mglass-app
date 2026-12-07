@@ -13,8 +13,12 @@ describe('таймер первого ответа', () => {
     expect(workMinutesBetween(msk('2026-12-06T23:00:00'), msk('2026-12-07T09:10:00'))).toBe(10)
   })
 
-  it('вечер до закрытия плюс утро после открытия', () => {
-    expect(workMinutesBetween(msk('2026-12-06T20:50:00'), msk('2026-12-07T09:05:00'))).toBe(15)
+  it('вечер до закрытия в 18:00 плюс утро после открытия', () => {
+    expect(workMinutesBetween(msk('2026-12-06T17:50:00'), msk('2026-12-07T09:05:00'))).toBe(15)
+  })
+
+  it('после 18:00 таймер стоит до утра', () => {
+    expect(workMinutesBetween(msk('2026-12-06T18:30:00'), msk('2026-12-06T22:00:00'))).toBe(0)
   })
 
   it('обратный порядок и ноль — ноль', () => {
@@ -31,6 +35,6 @@ describe('таймер первого ответа', () => {
   it('подпись', () => {
     expect(formatWait(7)).toBe('7 мин')
     expect(formatWait(65)).toBe('1 ч 05 мин')
-    expect(formatWait(12 * 60 * 3)).toBe('3 раб. дн')
+    expect(formatWait(9 * 60 * 3)).toBe('3 раб. дн')
   })
 })
