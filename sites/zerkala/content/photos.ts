@@ -51,6 +51,14 @@ import a6514 from "@/assets/photos/zerkalo-6514.jpg";
 import a7130 from "@/assets/photos/zerkalo-7130.jpg";
 import a10666 from "@/assets/photos/zerkalo-10666.jpg";
 import a10670 from "@/assets/photos/zerkalo-10670.jpg";
+import a10688 from "@/assets/photos/zerkalo-10688.jpg";
+import a5705 from "@/assets/photos/zerkalo-5705.jpg";
+import a14802 from "@/assets/photos/zerkalo-14802.jpg";
+import a4014 from "@/assets/photos/zerkalo-4014.jpg";
+// Два кадра состаренного зеркала сняты на этапе отделки (готовых в архиве нет): обрезаны до
+// зеркала, подпись — только про то, что видно.
+import a15945 from "@/assets/photos/zerkalo-15945.jpg";
+import a15943 from "@/assets/photos/zerkalo-15943.jpg";
 
 // Фото работ из mglass-web (раздел «Наши работы») и из архива «Монтажей». Подписи — по
 // тому, что видно на кадре; размер и адрес объекта неизвестны, поэтому их в подписях нет.
@@ -110,6 +118,12 @@ export const PHOTOS = {
   facetWall: { img: a7130, month: "2023-12", alt: "Зеркальная стена с фацетным рисунком в кухне-гостиной, в отражении остров и зона отдыха", caption: "Зеркальная стена с фацетным рисунком" },
   salonArches: { img: a10666, month: "2024-12", alt: "Два подвесных арочных зеркала с подсветкой над рабочим местом в салоне красоты", caption: "Подвесные арочные зеркала в салоне красоты" },
   salonArchSingle: { img: a10670, month: "2024-12", alt: "Арочные зеркала с подсветкой у рабочих мест мастеров в салоне красоты", caption: "Арочные зеркала у рабочих мест мастеров" },
+  graphitePanel: { img: a10688, month: "2024-12", alt: "Узкая высокая панель из графитового зеркала на торце стены в гостиной", caption: "Графитовое зеркало узкой панелью на торце стены" },
+  agedPanelBed: { img: a15945, month: "2026-10", alt: "Вертикальная панель из состаренного зеркала у изголовья кровати с вырезом под блок розеток", caption: "Состаренное зеркало у изголовья, вырез под розетки" },
+  agedLayoutHall: { img: a15943, month: "2026-10", alt: "Фрагмент зеркальной стены из состаренного зеркала с тонкой чёрной раскладкой в прихожей", caption: "Состаренное зеркало с чёрной раскладкой" },
+  wardrobeMirror: { img: a5705, month: "2023-06", alt: "Зеркальное полотно от пола до потолка в линии белых шкафов гардеробной", caption: "Полотно в рост в линии шкафов гардеробной" },
+  freeformHall: { img: a14802, month: "2026-02", alt: "Зеркало свободной формы без рамы на стене коридора, в отражении спальня", caption: "Фигурный рез: зеркало свободной формы" },
+  facetMoulding: { img: a4014, month: "2023-02", alt: "Большое зеркало с фацетом по краю в обрамлении стенового молдинга", caption: "Зеркало с фацетом в стеновом молдинге" },
 } satisfies Record<string, Photo>;
 
 export type PhotoKey = keyof typeof PHOTOS;
@@ -157,6 +171,7 @@ export const WORK_SECTIONS: WorkSection[] = [
     photos: [
       "archGoldFloor", "capsulesBlack", "goldFrameDouble", "ovalBlackCeiling", "ovalGold", "roundedDarkFrame",
       "hallBlack", "blackFrameLight", "figureTwoOvals", "capsuleBlack", "plainMarble",
+      "freeformHall", "wardrobeMirror",
     ],
   },
   {
@@ -167,7 +182,14 @@ export const WORK_SECTIONS: WorkSection[] = [
       { href: "/zerkalnoe-panno", label: "Зеркальное панно" },
       { href: "/zerkala-s-facetom", label: "Зеркала с фацетом" },
     ],
-    photos: ["facetWall", "facetPanel", "wallTv", "facetFrameNiche", "wcStripLight", "wallAuraStone"],
+    photos: ["facetWall", "facetPanel", "wallTv", "facetFrameNiche", "wcStripLight", "wallAuraStone", "facetMoulding"],
+  },
+  {
+    id: "tonirovannye",
+    title: "Тонированные и состаренные",
+    text: "Графитовое зеркало панелью на стене, состаренное зеркало у изголовья и зеркальная стена из состаренного зеркала с чёрной раскладкой.",
+    links: [{ href: "/tonirovannye-zerkala", label: "Тонированные зеркала" }],
+    photos: ["graphitePanel", "agedPanelBed", "agedLayoutHall"],
   },
   {
     id: "salony",
