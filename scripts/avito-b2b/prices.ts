@@ -27,7 +27,7 @@ function findEnv(): string {
 const env = Object.fromEntries(readFileSync(findEnv(), 'utf8').split('\n').filter(l => /^[A-Z_]+=/.test(l)).map(l => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1).replace(/^"|"$/g, '')] }))
 const svc = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY)
 
-type Ex = { listing: string; label: string; id: number; w: number; h: number; t: boolean; facet?: 10 | 15 | 20; perM2?: boolean }
+type Ex = { listing: string; label: string; id: number; w: number; h: number; t: boolean; facet?: 10 | 15 | 20; perM2?: boolean; curved?: boolean }
 
 // id — b2b_materials. Пример «за м²» считается на листе 1000×2000: на 1 м² у закалённой детали
 // срабатывает минимальная цена позиции (b2b_rates.min_glass_tempering) и цена за м² искажается.
@@ -74,6 +74,22 @@ const EXAMPLES: Ex[] = [
   { listing: 'В2 Салоны', label: 'Серебро 4 мм, 600×900', id: 60, w: 600, h: 900, t: false },
   { listing: 'В2 Салоны', label: 'Серебро 4 мм, 800×1200', id: 60, w: 800, h: 1200, t: false },
   { listing: 'В2 Салоны', label: 'Серебро 6 мм, 1000×1800 (в рост)', id: 61, w: 1000, h: 1800, t: false },
+  // Волна 3 (07.12): виды работ из разбора спроса, docs/avito-b2b/DEMAND_ANALYSIS.md.
+  { listing: 'Д Межкомнатная дверь', label: 'Матовое Matelux 4 мм', id: 12, w: 1000, h: 2000, t: false, perM2: true },
+  { listing: 'Д Межкомнатная дверь', label: 'Сатинированное 4 мм', id: 21, w: 1000, h: 2000, t: false, perM2: true },
+  { listing: 'Д Межкомнатная дверь', label: 'Тонированное бронза/графит 4 мм', id: 16, w: 1000, h: 2000, t: false, perM2: true },
+  { listing: 'Д Межкомнатная дверь', label: 'Матовое Matelux 4 мм, 400×1500', id: 12, w: 400, h: 1500, t: false },
+  { listing: 'Д Межкомнатная дверь', label: 'Матовое Matelux 4 мм, 250×350 (вставка)', id: 12, w: 250, h: 350, t: false },
+  { listing: 'О Отверстия партиями', label: 'Прозрачное 6 мм, закалка, 300×300, без отверстий', id: 3, w: 300, h: 300, t: true },
+  { listing: 'О Отверстия партиями', label: 'Прозрачное 4 мм, 200×300, без закалки и отверстий', id: 1, w: 200, h: 300, t: false },
+  { listing: 'Ф Сложная форма', label: 'Зеркало серебро 4 мм, круг Ø1000', id: 60, w: 1000, h: 1000, t: false, curved: true },
+  { listing: 'Ф Сложная форма', label: 'Зеркало серебро 4 мм, 1000×1000 прямоугольное (сравнение)', id: 60, w: 1000, h: 1000, t: false },
+  { listing: 'Ф Сложная форма', label: 'Зеркало серебро 4 мм, овал 800×1200', id: 60, w: 800, h: 1200, t: false, curved: true },
+  { listing: 'Ф Сложная форма', label: 'Прозрачное 8 мм, закалка, круг Ø1000', id: 4, w: 1000, h: 1000, t: true, curved: true },
+  { listing: 'Ф Сложная форма', label: 'Прозрачное 8 мм, закалка, 1000×1000 прямоугольное (сравнение)', id: 4, w: 1000, h: 1000, t: true },
+  { listing: 'Б Балкон и окно', label: 'Прозрачное 4 мм, 700×1400', id: 1, w: 700, h: 1400, t: false },
+  { listing: 'Б Балкон и окно', label: 'Прозрачное 5 мм, 700×1400', id: 2, w: 700, h: 1400, t: false },
+  { listing: 'Б Балкон и окно', label: 'Прозрачное 4 мм, 500×600', id: 1, w: 500, h: 600, t: false },
 ]
 
 const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU').replace(/ /g, ' ')} ₽`
@@ -99,7 +115,7 @@ async function main() {
     if (!m) throw new Error(`Материал ${e.id} (${e.label}) не активен — пример устарел`)
     const it = computeQuoteItem({
       material: m, width: e.w, height: e.h, quantity: 1, hasTempering: e.t,
-      hasFacet: !!e.facet, facetTypeMm: e.facet ?? null, shape: 'rect', applyMinPrice: true,
+      hasFacet: !!e.facet, facetTypeMm: e.facet ?? null, shape: e.curved ? 'curved' : 'rect', applyMinPrice: true,
     }, ref)
     const price = e.perM2 ? `${rub(it.saleIncVat / it.totalAreaNet)} за м²` : rub(it.saleIncVat)
     console.log(`| ${e.listing} | ${e.label} | ${price} |`)
