@@ -39,6 +39,8 @@ type Feed = {
   channels: Channel[]; items: Item[]; hasMore: boolean
 }
 type Staff = { id: string; name: string }
+type AmoDeal = { id: number; name: string; price: number | null; stage: string; pipeline: string; closed: boolean; won: boolean; responsible: string | null; updatedAt: string; url: string }
+type AmoInfo = { id: number; noPhone?: boolean; deals: AmoDeal[]; error?: string }
 
 const CH: Record<string, { icon: string; label: string }> = {
   whatsapp: { icon: '🟢', label: 'WhatsApp' },
@@ -115,6 +117,7 @@ export default function InboxClient() {
   const [tick, setTick] = useState(0)
   const [busy, setBusy] = useState(false)
   const [actErr, setActErr] = useState<string | null>(null)
+  const [amo, setAmo] = useState<AmoInfo | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -145,6 +148,15 @@ export default function InboxClient() {
     const t = setInterval(load, 30_000)
     return () => clearInterval(t)
   }, [selected, tick])
+
+  // Сделки клиента в amoCRM — один запрос при открытии клиента (только чтение amo).
+  useEffect(() => {
+    if (!selected) return
+    getJson<{ noPhone: boolean; deals: AmoDeal[] }>(`/api/crm/inbox/${selected}/amo`).then(
+      j => setAmo({ id: selected, noPhone: j.noPhone, deals: j.deals }),
+      e => setAmo({ id: selected, deals: [], error: errText(e) }),
+    )
+  }, [selected])
 
   // «Взять», «Закрепить», «Закрыть без ответа» — пишут только в нашу базу, в amoCRM ничего не уходит.
   const act = (body: Record<string, unknown>) => {
@@ -285,6 +297,8 @@ export default function InboxClient() {
               </div>
             )}
 
+            {selected && <AmoDeals info={amo?.id === selected ? amo : null} />}
+
             <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
               {feedErr?.id === selected && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {feedErr.text}</p>}
               {feedLoading && <p className="text-sm text-[#9a9a95]">Загружаю…</p>}
@@ -367,6 +381,29 @@ function FeedItem({ it }: { it: Item }) {
         <Attachments list={it.attachments} />
         <div className="mt-0.5 text-right text-[10px] text-[#9a9a95]">{ch ? `${ch.label} · ` : ''}{fmtTime(it.occurred_at)}</div>
       </div>
+    </div>
+  )
+}
+
+const RUB = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
+
+// Сделки клиента в amoCRM: пока менеджеры работают там, это правда о сделке.
+function AmoDeals({ info }: { info: AmoInfo | null }) {
+  if (!info) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-[#9a9a95]">Сделки в amoCRM: ищу по телефону…</div>
+  if (info.error) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-red-700">Сделки в amoCRM не загрузились: {info.error}</div>
+  if (info.noPhone) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-[#9a9a95]">Сделки в amoCRM: у клиента нет телефона, искать не по чему</div>
+  if (info.deals.length === 0) return <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[12px] text-amber-700">В amoCRM по этому номеру сделок нет</div>
+  return (
+    <div className="space-y-1 border-b border-[#e4e4e0] bg-[#fafaf8] px-4 py-2 text-[13px]">
+      {info.deals.slice(0, 3).map(d => (
+        <a key={d.id} href={d.url} target="_blank" rel="noreferrer" className="flex flex-wrap items-baseline gap-x-2 hover:underline">
+          <span className={`rounded px-1.5 text-[11px] ${d.closed ? (d.won ? 'bg-green-100 text-green-800' : 'bg-[#ecece8] text-[#5f5f5a]') : 'bg-blue-50 text-blue-800'}`}>{d.stage}</span>
+          <span className="min-w-0 truncate">{d.name}</span>
+          {d.price ? <span className="text-[#5f5f5a]">{RUB(d.price)}</span> : null}
+          <span className="text-[11px] text-[#9a9a95]">{d.responsible ?? 'без ответственного'} · amoCRM ↗</span>
+        </a>
+      ))}
+      {info.deals.length > 3 && <div className="text-[11px] text-[#9a9a95]">и ещё {info.deals.length - 3} в amoCRM</div>}
     </div>
   )
 }

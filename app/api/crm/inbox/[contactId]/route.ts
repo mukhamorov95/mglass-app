@@ -92,7 +92,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ contact
     ownerName = target.name
   }
   const { data: upd, error: uErr } = await sb.from('contacts')
-    .update({ owner_user_id: ownerId, updated_at: now }).eq('id', id).select('id')
+    .update({ owner_user_id: ownerId, owner_source: 'app', updated_at: now }).eq('id', id).select('id')
   if (uErr) return NextResponse.json({ error: uErr.message }, { status: 500 })
   if (!upd?.length) return NextResponse.json({ error: 'Клиент не найден' }, { status: 404 })
   await sb.from('activities').insert(event(
