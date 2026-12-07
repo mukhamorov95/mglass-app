@@ -7,6 +7,7 @@ import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 import { workMinutesBetween, timerLevel, formatWait } from '@/lib/crm/responseTimer'
+import { Bar, LoadFail } from '@/app/crm/CrmUi'
 
 // Клиент из «Входящих» по телефону карточки: куда открыть и что с ним сейчас.
 type Signal = { c: number; n: string | null; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
@@ -309,22 +310,30 @@ export default function PipelineClient() {
           <span className="ml-auto hidden items-center gap-1.5 whitespace-nowrap tabular-nums text-[#5f5f5a] lg:flex">
             {shownOpen} {plural(shownOpen)}: {rub(openCols.reduce((a, c) => a + columnTotal(c.cards), 0))}
             <button onClick={refresh} disabled={loading} title={`amo только чтение · данные на ${tm(board.fetchedAt)} — обновить`}
-              className="grid h-7 w-7 place-items-center rounded-md text-[#9a9a95] hover:bg-[#f5f5f3] hover:text-[#111110] disabled:animate-spin">↻</button>
+              className="grid h-7 w-7 place-items-center rounded-md text-[#9a9a95] hover:bg-[#f5f5f3] hover:text-[#111110] disabled:animate-spin">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M13.5 8a5.5 5.5 0 11-1.6-3.9" /><path d="M13.5 2.5v3h-3" /></svg>
+            </button>
           </span>
         )}
         <button onClick={() => setCreating(true)} disabled={!board}
           className="ml-auto h-7 whitespace-nowrap rounded-md border border-[#1f5fbf] bg-[#1f5fbf] px-2.5 text-[13px] font-semibold text-white hover:bg-[#184f9f] disabled:opacity-40 lg:ml-0">+ Новая сделка</button>
       </div>
 
-      {moveErr && <div className="mx-4 mt-3 rounded-md border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{moveErr}</div>}
-      {err && <div className="m-4 rounded-md border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{err}</div>}
-      {!board && !err && <div className="p-6 text-[13px] text-[#9a9a95]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу…</div>}
+      {moveErr && (
+        <div role="alert" className="mx-3 mt-2.5 flex items-center gap-2 rounded-md bg-[#fdecea] px-3 py-2 text-[13px] text-[#b42318] md:mx-4">
+          <span className="min-w-0 flex-1">{moveErr}</span>
+          <button onClick={() => setMoveErr(null)} aria-label="Скрыть" className="grid h-6 w-6 place-items-center rounded text-[16px] leading-none hover:bg-[#f9d6d1]">×</button>
+        </div>
+      )}
+      {err && <LoadFail title={board ? 'Не обновилось' : 'Сделки не загрузились'} reason={err} onRetry={() => { setErr(null); refresh() }} className="mx-3 mt-2.5 md:mx-4" />}
+      {!board && !err && <BoardSkeleton />}
 
       {board && (
         <div ref={boardRef} className="min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden p-2 md:snap-proximity md:px-3 md:pb-3 md:pt-2.5">
           <div className="flex h-full w-max gap-2">
           {columns.map(col => {
             const thin = col.cards.length === 0 && col.kind === 'open'
+            const zoneLabel = col.zone ? `${col.zone} · ${ZONE_NAME[col.zone]}` : col.kind === 'open' ? 'вне зон' : `итог · ${board.closedDays} дн.`
             const zc = col.kind === 'won' ? '#1f7a3f' : col.kind === 'lost' ? '#9a9a95' : ZONE_COLOR[col.zone ?? 0] ?? '#e4e4e0'
             return (
               <section key={col.id}
@@ -333,8 +342,15 @@ export default function PipelineClient() {
                 onDrop={e => { e.preventDefault(); setOver(null); if (drag) move(drag, col); setDrag(null) }}
                 data-empty={thin ? '1' : undefined} className={`flex min-h-0 flex-none snap-start flex-col rounded-md ${thin ? 'w-[132px]' : 'w-[300px] md:w-[232px]'} ${over === col.id ? 'bg-[#dfe7f3] ring-2 ring-[#1f5fbf]/40' : ''}`}>
                 <header className={`mb-2 px-1 pb-2 pt-1 text-center ${col.kind === 'won' ? 'rounded-t-md bg-[#e8f4ec]' : ''}`} style={{ borderBottom: `3px solid ${zc}` }}>
-                  <div className="text-[10px] uppercase tracking-[.3px] text-[#9a9a95]">{col.zone ? `${col.zone} · ${ZONE_NAME[col.zone]}` : col.kind === 'open' ? 'вне зон' : `итог · ${board.closedDays} дн.`}</div>
-                  <div className="truncate text-[11.5px] font-semibold uppercase tracking-[.3px]" title={col.name}>{col.name}</div>
+                  {thin ? (
+                    // Узкая пустая колонка: название этапа в две строки вместо «ПОЛУЧЕНА НОВАЯ …»; высота — как у соседних шапок.
+                    <div className="flex h-[32px] items-end justify-center" title={`${zoneLabel} · ${col.name}`}>
+                      <span className="line-clamp-2 text-[10.5px] font-semibold uppercase leading-[13px] tracking-[.2px] text-[#5f5f5a]">{col.name}</span>
+                    </div>
+                  ) : <>
+                    <div className="text-[10px] uppercase tracking-[.3px] text-[#9a9a95]">{zoneLabel}</div>
+                    <div className="truncate text-[11.5px] font-semibold uppercase tracking-[.3px]" title={col.name}>{col.name}</div>
+                  </>}
                   <div className="mt-0.5 text-[12px] tabular-nums text-[#5f5f5a]">{col.cards.length} {plural(col.cards.length)}: {rub(columnTotal(col.cards))}</div>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto pb-1">
@@ -362,6 +378,30 @@ export default function PipelineClient() {
             if (col && card) move(card, col, reason)
           }} />
       )}
+    </div>
+  )
+}
+
+// Пока сделки едут из amo (первый раз до 20 с): колонки той же формы, что воронка, — экран не прыгает.
+function BoardSkeleton() {
+  return (
+    <div role="status" aria-label="Загружаю сделки" className="flex min-h-0 flex-1 flex-col overflow-hidden p-2 md:px-3 md:pb-3 md:pt-2.5">
+      <p className="mb-1.5 px-1 text-[12px] text-[#9a9a95]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу</p>
+      <div className="flex min-h-0 flex-1 gap-2">
+        {[4, 3, 5, 2, 4, 3].map((n, i) => (
+          <section key={i} className="flex w-[300px] flex-none flex-col md:w-[232px]">
+            <header className="mb-2 flex flex-col items-center gap-1.5 px-1 pb-2 pt-1" style={{ borderBottom: `3px solid ${ZONE_COLOR[i < 3 ? 1 : 2]}` }}>
+              <Bar w={84} h={8} /><Bar w={120} h={10} /><Bar w={96} h={9} />
+            </header>
+            {Array.from({ length: n }, (_, j) => (
+              <div key={j} className="mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-md border border-[#e4e4e0] bg-white px-2.5 py-[9px]">
+                <Bar w={30} h={30} className="rounded-full" />
+                <span className="space-y-1.5 pt-0.5"><Bar w="60%" h={9} /><Bar w="85%" h={11} /><Bar w="45%" h={9} /></span>
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
     </div>
   )
 }
