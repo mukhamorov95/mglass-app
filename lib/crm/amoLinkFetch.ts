@@ -16,10 +16,10 @@ export async function findAmoContacts(phoneKey: string): Promise<AmoContactRaw[]
 }
 
 /** Сделки и ответственный клиента в amo по его телефонам. Пусто — номера в amo нет. */
-export async function amoDealsByPhones(phoneKeys: string[]): Promise<{ amoContactId: number | null; deals: AmoDeal[]; responsibleAmoId: number | null }> {
+export async function amoDealsByPhones(phoneKeys: string[]): Promise<{ amoContactId: number | null; amoContactName: string | null; deals: AmoDeal[]; responsibleAmoId: number | null }> {
   const contacts: AmoContactRaw[] = []
   for (const k of [...new Set(phoneKeys)].slice(0, 3)) contacts.push(...await findAmoContacts(k))
-  if (contacts.length === 0) return { amoContactId: null, deals: [], responsibleAmoId: null }
+  if (contacts.length === 0) return { amoContactId: null, amoContactName: null, deals: [], responsibleAmoId: null }
 
   const leadIds = [...new Set(contacts.flatMap(c => (c._embedded?.leads ?? []).map(l => l.id)))].slice(0, 50)
   const [leads, pipelines, users] = await Promise.all([
@@ -31,5 +31,5 @@ export async function amoDealsByPhones(phoneKeys: string[]): Promise<{ amoContac
   for (const p of pipelines) for (const s of p._embedded.statuses) stages.set(`${p.id}:${s.id}`, { pipeline: p.name, stage: s.name })
   const names = new Map(users.map(u => [u.id, u.name]))
   const deals = toDeals(leads, stages, names, getDomain())
-  return { amoContactId: contacts[0].id, deals, responsibleAmoId: amoResponsible(deals, contacts[0].responsible_user_id) }
+  return { amoContactId: contacts[0].id, amoContactName: contacts[0].name ?? null, deals, responsibleAmoId: amoResponsible(deals, contacts[0].responsible_user_id) }
 }

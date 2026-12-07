@@ -6,6 +6,8 @@ import { BALL_DAYS, isBallText } from '@/lib/crm/clientSignals'
 import { workMinutesBetween, timerLevel, waitKind, formatWait, SOFT_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
 import { stageZone } from '@/lib/salesZones'
 import CallButton from '@/app/crm/CallButton'
+import { cleanName, hasPassport, nowLine } from '@/lib/crm/clientCard'
+import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -38,7 +40,7 @@ type Item = {
   occurred_at: string
 }
 type Feed = {
-  contact: { id: number; name: string | null; owner_user_id: string | null; owner: { name: string | null } | null }
+  contact: { id: number; name: string | null; owner_user_id: string | null; owner: { name: string | null } | null; created_at?: string }
   channels: Channel[]; items: Item[]; hasMore: boolean; replyEnabled?: boolean
   deals?: AppDeal[]
 }
@@ -51,7 +53,7 @@ type Health = {
     byManager: { name: string; replied: number; within: number; medianMin: number }[] }
   truncated: boolean
 }
-type AmoInfo = { id: number; noPhone?: boolean; deals: AmoDeal[]; error?: string }
+type AmoInfo = { id: number; noPhone?: boolean; amoContactName?: string | null; deals: AmoDeal[]; error?: string }
 
 const CH: Record<string, { code: string; label: string; cls: string }> = {
   whatsapp: { code: 'WA', label: 'WhatsApp', cls: 'bg-[#e4f3e8] text-[#227a43]' },
@@ -118,6 +120,7 @@ function preview(r: Row) {
   if (r.last_kind === 'call') return callText(r.last_direction, r.last_meta)
   if (r.last_kind === 'system') return r.last_text ?? 'Отметка'
   const who = r.last_direction === 'out' ? (r.last_author_kind === 'bot' ? 'Бот: ' : 'Вы: ') : ''
+  if (hasPassport(r.last_text)) return who + 'Паспортные данные — скрыты'
   return who + (r.last_text?.replace(/\s+/g, ' ') || 'Вложение')
 }
 
@@ -163,6 +166,9 @@ export default function InboxClient() {
   const [pane, setPane] = useState<'chat' | 'card'>('chat')
   const [closeOpen, setCloseOpen] = useState(false)
   const [cursor, setCursor] = useState<number | null>(null)
+  const [seeAll, setSeeAll] = useState(false)
+  const [summary, setSummary] = useState<(SummaryState & { id: number }) | null>(null)
+  const [tasks, setTasks] = useState<{ dealId: number; list: DealTask[] } | null>(null)
 
   // Сторож каналов и скорость первого ответа — раз в 5 минут, этого достаточно для сводки.
   useEffect(() => {
@@ -179,8 +185,8 @@ export default function InboxClient() {
 
   // Состояние меняется только в колбэке ответа: список и лента обновляются раз в 30 секунд.
   const loadList = useCallback(() => {
-    getJson<{ rows: Row[] }>('/api/crm/inbox?days=14').then(
-      j => { setRows(j.rows); setErr(null); setNow(Date.now()) },
+    getJson<{ rows: Row[]; seeAll?: boolean }>('/api/crm/inbox?days=14').then(
+      j => { setRows(j.rows); setSeeAll(!!j.seeAll); setErr(null); setNow(Date.now()) },
       e => setErr(errText(e)),
     )
   }, [])
@@ -209,13 +215,19 @@ export default function InboxClient() {
     const ctl = new AbortController()
     const t = setTimeout(() => ctl.abort(), 20_000)
     fetch(`/api/crm/inbox/${selected}/amo`, { cache: 'no-store', signal: ctl.signal })
-      .then(async res => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error ?? res.statusText); return j as { noPhone: boolean; deals: AmoDeal[] } })
+      .then(async res => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error ?? res.statusText); return j as { noPhone: boolean; amoContactName: string | null; deals: AmoDeal[] } })
       .then(
-        j => setAmo({ id: selected, noPhone: j.noPhone, deals: j.deals }),
+        j => setAmo({ id: selected, noPhone: j.noPhone, amoContactName: j.amoContactName, deals: j.deals }),
         e => setAmo({ id: selected, deals: [], error: ctl.signal.aborted ? 'amoCRM не ответил за 20 секунд — откройте клиента ещё раз' : errText(e) }),
       )
       .finally(() => clearTimeout(t))
     return () => { clearTimeout(t); ctl.abort() }
+  }, [selected])
+
+  // ИИ-сводка и расчёты клиента: читаем сохранённое (бесплатно), пишет модель только по кнопке.
+  useEffect(() => {
+    if (!selected) return
+    getJson<SummaryState>(`/api/crm/inbox/${selected}/summary`).then(j => setSummary({ ...j, id: selected }), () => setSummary(null))
   }, [selected])
 
   // «Взять», «Закрепить», «Закрыть без ответа» — пишут только в нашу базу, в amoCRM ничего не уходит.
@@ -272,7 +284,17 @@ export default function InboxClient() {
   const openDeal = amo?.id === selected ? amo.deals.find(d => !d.closed) ?? amo.deals[0] ?? null : null
   const zone = openDeal && /продаж/i.test(openDeal.pipeline) ? stageZone(openDeal.stage) : null
   const phones = feed?.contact.id === selected ? feed.channels.filter(c => c.kind === 'phone') : []
-  const name = feed?.contact.id === selected ? displayName(feed.contact.name, feed.channels) : current ? displayName(current.name, current.channels) : '…'
+  const amoName = amo?.id === selected ? cleanName(amo.amoContactName) : null
+  const name = feed?.contact.id === selected ? cleanName(feed.contact.name) ?? amoName ?? displayName(null, feed.channels)
+    : current ? cleanName(current.name) ?? displayName(null, current.channels) : '…'
+
+  // Дела сделки в приложении — для «Что сейчас» и «Напомнить». У клиента только в amo дел здесь нет.
+  const openAppId = feed?.contact.id === selected ? (feed.deals ?? []).find(d => d.system_of_record === 'app' && !d.lost_at && !d.won_at && !d.archived_at)?.id ?? null : null
+  const loadTasks = useCallback(() => {
+    if (!openAppId) return
+    getJson<{ tasks: DealTask[] }>(`/api/crm/deals/${openAppId}/tasks`).then(j => setTasks({ dealId: openAppId, list: j.tasks }), () => setTasks(null))
+  }, [openAppId])
+  useEffect(() => { loadTasks() }, [loadTasks])
 
   // ---------- Список клиентов: отдельный экран, как список сделок ----------
   if (!selected) {
@@ -354,10 +376,19 @@ export default function InboxClient() {
   const stageLine = amo?.id !== selected ? 'Сделка в amoCRM: ищу…'
     : openDeal ? null
       : openApp ? null : 'Сделки ещё нет'
+  const orderLine = openDeal ? `${openDeal.name}${openDeal.price ? ` · ${RUB(openDeal.price)}` : ''}` : openApp ? openApp.title ?? openApp.client_name ?? `Сделка #${openApp.id}` : null
+  const task = tasks && tasks.dealId === openApp?.id ? nextTask(tasks.list) : null
+  // Первое событие в ленте — откуда пришёл; при обрезанной ленте (300 событий) берём только дату карточки.
+  const firstItem = loaded && !feed.hasMore ? feed.items[0] : undefined
+  const firstSeen = loaded ? [feed.contact.created_at ? fmtDay(feed.contact.created_at) : null, firstItem?.channel ? CH[firstItem.channel]?.label : null].filter(Boolean).join(' · ') : ''
+  const amoWon = amo?.id === selected ? amo.deals.filter(d => d.won).length : 0
+  const appWon = loaded ? (feed.deals ?? []).filter(d => d.won_at).length : 0
+  const pastOrders = amo?.id !== selected && !appWon ? '…' : amoWon + appWon > 0 ? `${amoWon + appWon} оплаченн${amoWon + appWon === 1 ? 'ый' : 'ых'}` : 'нет'
+  const passportSeen = loaded && feed.items.some(i => hasPassport(i.text))
   return (
     <div className="flex h-full bg-[#f5f5f3] text-[#111110]">
       <aside className={`${pane === 'card' ? 'flex' : 'hidden'} w-full flex-col overflow-y-auto border-r border-[#e4e4e0] bg-white md:flex md:w-[380px] md:shrink-0`}>
-        <div className="border-b border-[#e4e4e0] bg-[#111110] px-3.5 pb-2.5 pt-3 text-[#f3f3f0]">
+        <div className="border-b border-[#e4e4e0] bg-[#111110] px-3.5 pb-3 pt-3 text-[#f3f3f0]">
           <button onClick={() => open(null)} className="flex w-full items-center gap-1.5 text-[12px] text-[#bdbdb8] hover:text-white">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 3L5 8l5 5" /></svg>Входящие
             <span className="ml-auto hidden items-center gap-[3px] md:inline-flex"><Kbd dark>K</Kbd><Kbd dark>J</Kbd> соседний клиент</span>
@@ -366,22 +397,32 @@ export default function InboxClient() {
             <h2 className="min-w-0 flex-1 truncate text-[18px] font-semibold">{name}</h2>
             {current && <WaitBadge row={current} now={now} />}
           </div>
-          {phones.length > 0 && <div className="tabular-nums text-[#bdbdb8]">{phones.map(p => fmtPhone(p.value)).join(', ')}</div>}
-          <div className="mt-2.5 text-[12px] text-[#bdbdb8]">
-            {stageLine ?? (openDeal
-              ? <>{zone ? `${ZONE_NAMES[zone]} · ` : `${openDeal.pipeline} · `}<b className="font-semibold text-white">{openDeal.stage}</b></>
-              : <>Сделка в приложении · <b className="font-semibold text-white">{openApp?.stage ?? 'открыта'}</b></>)}
-          </div>
-          <div className="mt-1.5 flex gap-0.5">
+          {loaded && (
+            <div className="truncate text-[12px] tabular-nums text-[#bdbdb8]">
+              {[...phones.map(p => fmtPhone(p.value)), ...[...new Set(feed.channels.filter(c => c.kind !== 'phone').map(c => CH[c.kind]?.label ?? c.kind))]].join(' · ')}
+            </div>
+          )}
+          {orderLine && <div className="mt-2.5 truncate font-semibold text-white" title={orderLine}>{orderLine}</div>}
+          <div className="mt-2 flex gap-0.5">
             {[1, 2, 3].map(n => <i key={n} className={`h-[3px] flex-1 rounded-sm ${zone && n <= zone ? 'bg-[#f3f3f0]' : 'bg-[#3a3a37]'}`} />)}
+          </div>
+          <div className="mt-1 grid grid-cols-3 text-[11px] text-[#7d7d78]">
+            {[1, 2, 3].map(n => <span key={n} className={`${n === 2 ? 'text-center' : n === 3 ? 'text-right' : ''} ${zone === n ? 'font-semibold text-white' : ''}`}>{ZONE_NAMES[n]}</span>)}
+          </div>
+          <div className="mt-1 text-[12px] text-[#bdbdb8]">
+            {stageLine ?? (openDeal ? <>Этап: <b className="font-semibold text-white">{openDeal.stage}</b>{zone ? '' : ` · ${openDeal.pipeline}`}</>
+              : <>Этап: <b className="font-semibold text-white">{openApp?.stage ?? 'открыта'}</b></>)}
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {phones[0] && <CallButton phone={`+7${phones[0].value}`} dark={missedNow ? 'pri' : 'plain'} noMobile />}
             {loaded && (openApp
-              ? <button onClick={() => router.push(`/deal/${openApp.id}`)} className="h-6 rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2 text-[12px]">Открыть сделку</button>
-              : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className="h-6 rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2 text-[12px]">В сделку</button>)}
+              ? <button onClick={() => router.push(`/deal/${openApp.id}`)} className={DARK_BTN}>Сделка</button>
+              : openDeal
+                ? <a href={openDeal.url} target="_blank" rel="noreferrer" className={`${DARK_BTN} inline-flex items-center`}>Сделка в amo ↗</a>
+                : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className={DARK_BTN}>В сделку</button>)}
+            <a href="/calculator" className={`${DARK_BTN} inline-flex items-center`}>Посчитать</a>
             {loaded && !feed.contact.owner_user_id && (
-              <button disabled={busy} onClick={() => act({ action: 'take' })} className="h-6 rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2 text-[12px] disabled:opacity-50">Взять себе</button>
+              <button disabled={busy} onClick={() => act({ action: 'take' })} className={`${DARK_BTN} disabled:opacity-50`}>Взять себе</button>
             )}
           </div>
         </div>
@@ -394,22 +435,53 @@ export default function InboxClient() {
         </div>
 
         {loaded && (
+          <NowPanel
+            line={nowLine({
+              state: current?.state ?? null,
+              waitingNew: !!current?.waiting_since && waitKind(current) === 'new',
+              waitText: current?.waiting_since ? [...feed.items].reverse().find(i => i.direction === 'in' && i.kind === 'message' && i.text)?.text ?? null : null,
+              ballDays: current && isBall(current, now) ? Math.floor((now - Date.parse(current.last_activity_at)) / 86_400_000) : null,
+              task: task ? { title: task.title, due: fmtDue(task.due_at, now), late: dueState(task.due_at, now) === 'late' } : null,
+              aiNext: summary?.id === selected && summary.summary && !summary.stale ? summary.summary.nextStep || null : null,
+            })}
+            task={task}
+            dealId={openApp?.id ?? null}
+            now={now}
+            onChanged={loadTasks}
+            onToDeal={() => router.push(`/crm/pipeline?new=${selected}`)}
+          />
+        )}
+
+        {loaded && (
+          <OrderPanel
+            items={feed.items}
+            amo={amo?.id === selected ? amo : null}
+            openDeal={openDeal}
+            appDeals={feed.deals ?? []}
+            calcs={summary?.id === selected ? summary.calculations : null}
+          />
+        )}
+
+        {loaded && (
           <section className="border-b border-[#e4e4e0] px-3.5 py-3">
-            <dl className="grid grid-cols-[96px_1fr] items-center gap-x-2 gap-y-1.5 text-[12.5px]">
+            <div className={SEC}>Клиент</div>
+            <dl className="grid grid-cols-[110px_1fr] items-center gap-x-2 gap-y-1.5 text-[12.5px]">
               <dt className="text-[#9a9a95]">Ответственный</dt>
               <dd>
-                <select
-                  value={feed.contact.owner_user_id ?? ''}
-                  disabled={busy}
-                  onChange={e => act({ action: 'assign', userId: e.target.value || null })}
-                  className={`h-7 w-full rounded-md border border-[#e4e4e0] bg-white px-1.5 ${feed.contact.owner_user_id ? '' : 'text-[#a15c07]'}`}
-                >
-                  <option value="">не назначен</option>
-                  {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  {feed.contact.owner_user_id && !staff.some(u => u.id === feed.contact.owner_user_id) && (
-                    <option value={feed.contact.owner_user_id}>{feed.contact.owner?.name ?? 'другой сотрудник'}</option>
-                  )}
-                </select>
+                {seeAll ? (
+                  <select
+                    value={feed.contact.owner_user_id ?? ''}
+                    disabled={busy}
+                    onChange={e => act({ action: 'assign', userId: e.target.value || null })}
+                    className={`h-7 w-full rounded-md border border-[#e4e4e0] bg-white px-1.5 ${feed.contact.owner_user_id ? '' : 'text-[#a15c07]'}`}
+                  >
+                    <option value="">не назначен</option>
+                    {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                    {feed.contact.owner_user_id && !staff.some(u => u.id === feed.contact.owner_user_id) && (
+                      <option value={feed.contact.owner_user_id}>{feed.contact.owner?.name ?? 'другой сотрудник'}</option>
+                    )}
+                  </select>
+                ) : <span className={feed.contact.owner_user_id ? '' : 'text-[#a15c07]'}>{feed.contact.owner?.name ?? 'не назначен'}</span>}
               </dd>
               <dt className="text-[#9a9a95]">Каналы</dt>
               <dd className="flex flex-wrap gap-x-3 gap-y-1">
@@ -420,26 +492,16 @@ export default function InboxClient() {
                   </span>
                 ))}
               </dd>
+              {firstSeen && <><dt className="text-[#9a9a95]">Пришёл</dt><dd className="text-[#5f5f5a]">{firstSeen}</dd></>}
+              <dt className="text-[#9a9a95]">Прошлые заказы</dt>
+              <dd className="text-[#5f5f5a]">{pastOrders}</dd>
+              {passportSeen && <><dt className="text-[#9a9a95]">Документы</dt><dd className="text-[#5f5f5a]">паспорт в переписке — скрыт</dd></>}
             </dl>
             {actErr && <p className="mt-2 text-[#b42318]">Не сохранилось: {actErr}</p>}
           </section>
         )}
 
-        {loaded && <SizesPanel items={feed.items} />}
-
-        {loaded && (feed.deals ?? []).some(d => d.system_of_record === 'app') && (
-          <section className="border-b border-[#e4e4e0] px-3.5 py-3">
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Сделки в приложении</div>
-            {(feed.deals ?? []).filter(d => d.system_of_record === 'app').map(d => (
-              <a key={d.id} href={`/deal/${d.id}`} className="mb-1.5 block rounded-md border border-[#e4e4e0] px-2.5 py-2 hover:border-[#c9c9c4]">
-                <b className="block truncate font-semibold">{d.title || d.client_name || `Сделка #${d.id}`}</b>
-                <span className="mt-0.5 block text-[12px] text-[#5f5f5a]">{d.lost_at ? 'Не реализовано' : d.won_at ? 'Успешно реализовано' : d.stage ?? 'открыта'}</span>
-              </a>
-            ))}
-          </section>
-        )}
-        <AmoDeals info={amo?.id === selected ? amo : null} />
-        <SummaryPanel key={selected} id={selected} />
+        <SummaryPanel key={selected} id={selected} st={summary?.id === selected ? summary : null} onWritten={j => setSummary({ ...j, id: selected })} />
       </aside>
 
       <section className={`${pane === 'chat' ? 'flex' : 'hidden'} min-w-0 flex-1 flex-col bg-[#f5f5f3] md:flex`}>
@@ -507,36 +569,100 @@ function Help({ tip }: { tip: string }) {
   )
 }
 
-// Размеры и фото, которые клиент прислал в переписке: числа вида 1200×1950, «1200 на 1950»,
-// и картинки-вложения. Только чтение — подсказка для расчёта, а не данные сделки.
+const DARK_BTN = 'h-6 rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2 text-[12px]'
+const SEC = 'mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]'
+const LIGHT_BTN = 'h-6 rounded-md border border-[#e4e4e0] bg-white px-2 text-[12px] hover:bg-[#fafaf8] disabled:opacity-50'
+
+// «Что сейчас» — одна строка, что сделать с клиентом. Правило — lib/crm/clientCard.ts (nowLine).
+// Напоминание — дело сделки в приложении (CRM 10.1); у клиента без сделки сначала «В сделку».
+const NOW_CLS = { red: 'bg-[#fdecea] text-[#b42318]', amber: 'bg-[#fdf3e1] text-[#6b4005]', plain: 'bg-white text-[#111110]' } as const
+function NowPanel({ line, task, dealId, now, onChanged, onToDeal }: {
+  line: ReturnType<typeof nowLine>; task: DealTask | null; dealId: number | null; now: number; onChanged: () => void; onToDeal: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [pick, setPick] = useState(false)
+  const send = (url: string, method: string, body: unknown) => {
+    setBusy(true); setErr(null)
+    fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText) })
+      .then(() => { setPick(false); onChanged() }, e => setErr(errText(e)))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <section className={`border-b border-[#e4e4e0] px-3.5 py-3 ${NOW_CLS[line.tone]}`}>
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-[.4px] opacity-70">Что сейчас</div>
+      <div className="text-[13.5px] font-semibold leading-snug">{line.title}</div>
+      {line.detail && <div className="mt-0.5 text-[12.5px] leading-snug opacity-90">{line.detail}</div>}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {task && <button disabled={busy} onClick={() => send(`/api/crm/tasks/${task.id}`, 'PATCH', { done: true })} className={LIGHT_BTN}>Сделано: {task.title}</button>}
+        {dealId
+          ? (pick
+            ? quickDue(now).map(q => (
+                <button key={q.label} disabled={busy} onClick={() => send(`/api/crm/deals/${dealId}/tasks`, 'POST', { kind: 'message', title: 'Напомнить клиенту о себе', due_at: q.at })} className={LIGHT_BTN}>{q.label}</button>
+              ))
+            : <button onClick={() => setPick(true)} className={LIGHT_BTN}>Напомнить…</button>)
+          : <button onClick={onToDeal} className={LIGHT_BTN} title="Напоминания живут в сделке приложения">В сделку, чтобы напомнить</button>}
+      </div>
+      {err && <p className="mt-1 text-[12px] text-[#b42318]">Не сохранилось: {err}</p>}
+    </section>
+  )
+}
+
+// «Заказ» — что известно о заказе и чего не хватает: изделие, размеры и фото из переписки, расчёты, бюджет и сделки amo.
 const SIZE_RE = /(\d{3,4})\s*(?:[xхX×*]|на)\s*(\d{3,4})/g
-function SizesPanel({ items }: { items: Item[] }) {
-  const sizes = [...new Set(items.filter(i => i.direction === 'in' && i.text).flatMap(i => [...i.text!.matchAll(SIZE_RE)].map(m => `${m[1]} × ${m[2]}`)))].slice(-6)
+function OrderPanel({ items, amo, openDeal, appDeals, calcs }: {
+  items: Item[]; amo: AmoInfo | null; openDeal: AmoDeal | null; appDeals: AppDeal[]; calcs: SummaryState['calculations'] | null
+}) {
+  const sizes = [...new Set(items.filter(i => i.direction === 'in' && i.text && !hasPassport(i.text)).flatMap(i => [...i.text!.matchAll(SIZE_RE)].map(m => `${m[1]} × ${m[2]}`)))].slice(-6)
   const photos = items.filter(i => i.direction === 'in').flatMap(i => (i.attachments ?? []).filter(a => a.uri && (a.kind ?? a.type) === 'image').map(a => a.uri!)).slice(-8)
+  const app = appDeals.filter(d => d.system_of_record === 'app')
+  const otherAmo = (amo?.deals ?? []).filter(d => d.id !== openDeal?.id)
+  const MISS = 'text-[#a15c07]'
   return (
     <section className="border-b border-[#e4e4e0] px-3.5 py-3">
-      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
-        Размеры и фото из переписки
-        <Help tip="Подхватывается из сообщений клиента: числа вида 1200×1950 или «1200 на 1950» и картинки-вложения." />
-      </div>
-      {sizes.length || photos.length ? (
-        <div className="flex flex-col gap-1.5">
-          {sizes.map(sz => (
-            <div key={sz} className="flex items-center gap-2 rounded-md border border-[#e4e4e0] px-2 py-1.5 text-[12.5px]">
-              <b className="tabular-nums">{sz}</b><span className="ml-auto text-[11px] text-[#9a9a95]">из сообщения</span>
-            </div>
+      <div className={`${SEC} flex items-center gap-1.5`}>Заказ<Help tip="Размеры подхватываются из сообщений клиента (1200×1950, «1200 на 1950»), фото — из вложений. Расчёты — по телефону клиента. Сделки и бюджет — из amoCRM, только чтение." /></div>
+      <dl className="grid grid-cols-[110px_1fr] gap-x-2 gap-y-1.5 text-[12.5px]">
+        <dt className="text-[#9a9a95]">Изделие</dt>
+        <dd>{openDeal?.name ?? app[0]?.title ?? <span className={MISS}>не ясно — уточнить</span>}</dd>
+        <dt className="text-[#9a9a95]">Размеры</dt>
+        <dd className="tabular-nums">{sizes.length ? sizes.join(', ') : <span className={MISS}>нет — спросить</span>}</dd>
+        <dt className="text-[#9a9a95]">Фото</dt>
+        <dd>{photos.length
+          ? <span className="flex flex-wrap gap-1">{photos.map(u => (
+              <a key={u} href={u} target="_blank" rel="noreferrer">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={u} alt="" className="h-10 w-10 rounded object-cover" />
+              </a>
+            ))}</span>
+          : <span className={MISS}>нет — попросить</span>}</dd>
+        <dt className="text-[#9a9a95]">Расчёты, КП</dt>
+        <dd>{calcs == null ? <span className="text-[#9a9a95]">…</span> : calcs.length === 0 ? <span className={MISS}>нет — посчитать</span>
+          : <span className="flex flex-col">{calcs.slice(0, 3).map(c => (
+              <a key={c.id} href={`/calculations/${c.id}`} className="truncate hover:underline">{c.order_number ?? `№${c.id}`} · {c.product_type ?? 'изделие'}{c.final_price ? ` · ${RUB(c.final_price)}` : ''}</a>
+            ))}{calcs.length > 3 && <span className="text-[#9a9a95]">и ещё {calcs.length - 3}</span>}</span>}</dd>
+        {openDeal?.price ? <><dt className="text-[#9a9a95]">Бюджет</dt><dd className="tabular-nums">{RUB(openDeal.price)} <span className="text-[#9a9a95]">из amo</span></dd></> : null}
+        {openDeal?.responsible && <><dt className="text-[#9a9a95]">В amo ведёт</dt><dd>{openDeal.responsible}</dd></>}
+      </dl>
+      {amo?.error && <p className="mt-2 text-[12px] text-[#b42318]">Сделки amo не загрузились: {amo.error}</p>}
+      {!amo && <p className="mt-2 text-[12px] text-[#9a9a95]">Ищу сделки в amoCRM…</p>}
+      {(otherAmo.length > 0 || app.length > 0) && (
+        <div className="mt-2.5 border-t border-[#f0f0ec] pt-2">
+          <div className="mb-1 text-[11px] text-[#9a9a95]">Другие сделки</div>
+          {app.map(d => (
+            <a key={`a${d.id}`} href={`/deal/${d.id}`} className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
+              <span className="truncate">{d.title || d.client_name || `Сделка #${d.id}`}</span>
+              <span className="shrink-0 text-[#9a9a95]">{d.lost_at ? 'не реализовано' : d.won_at ? 'реализовано' : d.stage ?? 'открыта'}</span>
+            </a>
           ))}
-          {photos.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {photos.map(u => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" className="h-14 w-14 rounded-md object-cover" /></a>)}
-            </div>
-          )}
+          {otherAmo.slice(0, 4).map(d => (
+            <a key={d.id} href={d.url} target="_blank" rel="noreferrer" className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
+              <span className="truncate">{d.name}</span><span className="shrink-0 text-[#9a9a95]">{d.stage} ↗</span>
+            </a>
+          ))}
+          {otherAmo.length > 4 && <div className="text-[11px] text-[#9a9a95]">и ещё {otherAmo.length - 4} в amoCRM</div>}
         </div>
-      ) : <div className="text-[12px] text-[#9a9a95]">Пока ничего: клиент не прислал размеры. Шаблон «Подскажите размеры» — внизу.</div>}
-      <a href="/calculator" className={`mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border text-[13px] ${sizes.length ? 'border-[#111110] bg-[#111110] text-white hover:bg-[#2b2b29]' : 'border-[#e4e4e0] bg-white hover:bg-[#fafaf8]'}`}>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="1.5" width="10" height="13" rx="1.5" /><path d="M5.5 4.5h5M5.5 8h1M9.5 8h1M5.5 11h1M9.5 11h1" /></svg>Посчитать
-      </a>
+      )}
     </section>
   )
 }
@@ -587,6 +713,7 @@ function Attachments({ list }: { list: Item['attachments'] }) {
 }
 
 function FeedItem({ it }: { it: Item }) {
+  const [reveal, setReveal] = useState(false)
   if (it.kind === 'system') {
     return (
       <span className="self-center rounded-xl border border-[#e4e4e0] bg-white px-2.5 py-[3px] text-[12px] text-[#5f5f5a]">
@@ -609,7 +736,9 @@ function FeedItem({ it }: { it: Item }) {
   const who = out ? (bot ? 'Бот' : it.author_name ?? 'Менеджер') : null
   return (
     <div className={`max-w-[84%] whitespace-pre-wrap break-words rounded-[10px] border px-2.5 py-[7px] md:max-w-[68%] ${out ? `self-end ${bot ? 'border-[#3a3a37] bg-[#3a3a37]' : 'border-[#111110] bg-[#111110]'} text-[#f3f3f0]` : 'self-start border-[#e4e4e0] bg-white'}`}>
-      {it.text && <div>{it.text}</div>}
+      {it.text && (hasPassport(it.text) && !reveal
+        ? <button onClick={() => setReveal(true)} className="text-left text-[12.5px] italic opacity-80 hover:underline">Паспортные данные скрыты — показать</button>
+        : <div>{it.text}</div>)}
       {/* Тексты исходящих Wazzup пишутся в базу с 13.10 (С1); у более ранних есть только факт ответа. */}
       {!it.text && !it.attachments?.length && <div className="text-[12.5px] italic opacity-60">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
       <Attachments list={it.attachments} />
@@ -619,34 +748,6 @@ function FeedItem({ it }: { it: Item }) {
 }
 
 const RUB = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
-
-// Сделки клиента в amoCRM: пока менеджеры работают там, это правда о сделке.
-function AmoDeals({ info }: { info: AmoInfo | null }) {
-  const body = !info ? <div className="text-[12px] text-[#9a9a95]">Ищу по телефону…</div>
-    : info.error ? <div className="text-[12px] text-[#b42318]">Не загрузились: {info.error}</div>
-      : info.noPhone ? <div className="text-[12px] text-[#9a9a95]">У клиента нет телефона, искать не по чему.</div>
-        : info.deals.length === 0 ? <div className="text-[12px] text-[#9a9a95]">Сделок по этому номеру нет.</div>
-          : <>
-            {info.deals.slice(0, 3).map(d => {
-              const z = /продаж/i.test(d.pipeline) ? stageZone(d.stage) : null
-              return (
-                <a key={d.id} href={d.url} target="_blank" rel="noreferrer" className="mb-1.5 block rounded-md border border-[#e4e4e0] px-2.5 py-2 hover:border-[#c9c9c4]">
-                  <span className="flex justify-between gap-1.5"><b className="truncate font-semibold">{d.name}</b><span className="shrink-0 text-[#9a9a95]">amo ↗</span></span>
-                  <span className="mt-[3px] block text-[12px] text-[#5f5f5a]">{d.stage}</span>
-                  <span className="mt-1.5 flex gap-0.5">{[1, 2, 3].map(n => <i key={n} className={`h-[3px] flex-1 rounded-sm ${z && n <= z ? 'bg-[#111110]' : 'bg-[#e4e4e0]'}`} />)}</span>
-                  <span className="mt-[3px] block text-[12px] text-[#5f5f5a]">{z ? ZONE_NAMES[z] : d.pipeline}{d.price ? ` · бюджет из amo ${RUB(d.price)}` : ''}{d.responsible ? ` · ${d.responsible}` : ''}</span>
-                </a>
-              )
-            })}
-            {info.deals.length > 3 && <div className="text-[11px] text-[#9a9a95]">и ещё {info.deals.length - 3} в amoCRM</div>}
-          </>
-  return (
-    <section className="border-b border-[#e4e4e0] px-3.5 py-3">
-      <div className="mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Сделки в amoCRM <span className="font-normal normal-case tracking-normal">только чтение</span></div>
-      {body}
-    </section>
-  )
-}
 
 // Ответ клиенту в его последний мессенджер через Wazzup. Пока владелец не включил отправку
 // (CRM_REPLY_ENABLED), поле видно, но кнопки нет — отвечать в amoCRM, как раньше.
@@ -715,26 +816,20 @@ type SummaryState = {
 
 // ИИ-сводка по клиенту: пишется только по нажатию (платный вызов модели) и хранится.
 // Денег в тексте нет — суммы берутся из расчётов клиента, строкой ниже.
-function SummaryPanel({ id }: { id: number }) {
-  const [st, setSt] = useState<SummaryState | null>(null)
+function SummaryPanel({ id, st, onWritten }: { id: number; st: SummaryState | null; onWritten: (j: SummaryState) => void }) {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [open, setOpen] = useState(true)
-
-  useEffect(() => {
-    getJson<SummaryState>(`/api/crm/inbox/${id}/summary`).then(setSt, e => setErr(errText(e)))
-  }, [id])
+  const [open, setOpen] = useState(false)
 
   const write = () => {
     setBusy(true); setErr(null)
     fetch(`/api/crm/inbox/${id}/summary`, { method: 'POST' })
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setSt(j as SummaryState) })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); onWritten(j as SummaryState); setOpen(true) })
       .catch(e => setErr(errText(e)))
       .finally(() => setBusy(false))
   }
 
   const s = st?.summary
-  const calcs = st?.calculations ?? []
   return (
     <div className="border-b border-[#e4e4e0] px-3.5 py-3 text-[12.5px]">
       <div className="flex flex-wrap items-center gap-2">
@@ -757,17 +852,6 @@ function SummaryPanel({ id }: { id: number }) {
           <dt className="text-[#9a9a95]">Дальше</dt><dd className="font-medium">{s.nextStep || '—'}</dd>
           {s.risks.length > 0 && <><dt className="text-[#9a9a95]">Риски</dt><dd className="text-amber-800">{s.risks.join(' · ')}</dd></>}
         </dl>
-      )}
-      {open && st && (
-        <div className="mt-1 text-[12px] text-[#5f5f5a]">
-          {calcs.length === 0
-            ? <span className="text-[#9a9a95]">Расчётов по телефону клиента нет</span>
-            : <>Расчёты: {calcs.slice(0, 3).map(c => (
-                <a key={c.id} href={`/calculations/${c.id}`} className="mr-2 hover:underline">
-                  {c.order_number ?? `№${c.id}`} · {c.product_type ?? 'изделие'}{c.final_price ? ` · ${RUB(c.final_price)}` : ''}
-                </a>
-              ))}{calcs.length > 3 && <span className="text-[#9a9a95]">и ещё {calcs.length - 3}</span>}</>}
-        </div>
       )}
     </div>
   )
