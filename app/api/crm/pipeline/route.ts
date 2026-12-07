@@ -1,5 +1,7 @@
 import { after, NextResponse } from 'next/server'
 import { requireOwner } from '@/lib/apiAuth'
+import { getSessionUser } from '@/lib/getRole'
+import { createServiceClient } from '@/lib/supabase-service'
 import { buildSalesBoard, fetchAmoSnapshot, type AmoSnapshot } from '@/lib/crm/pipelineFetch'
 
 // Воронка «Продажи»: сделки amo (только GET) + сделки приложения. Пилот — только владелец
@@ -30,7 +32,11 @@ export async function GET(req: Request) {
     if (!fresh && snap && age < FRESH_MS) use = snap
     else if (!fresh && snap && age < STALE_MS) { use = snap; after(() => refresh().then(() => undefined, () => undefined)) }
     else use = await refresh()
-    return NextResponse.json(await buildSalesBoard(use))
+    // «Только мои»: сделки amo — по id пользователя amo, сделки приложения — по uuid.
+    const user = await getSessionUser()
+    const { data: prof } = user ? await createServiceClient().from('users').select('amo_user_id').eq('id', user.id).maybeSingle() : { data: null }
+    const me = { uuid: user?.id ?? null, amoId: (prof as { amo_user_id: number | null } | null)?.amo_user_id ?? null }
+    return NextResponse.json({ ...(await buildSalesBoard(use)), me })
   } catch (e) {
     return NextResponse.json({ error: `Воронка не собралась: ${(e as Error).message.slice(0, 200)}` }, { status: 502 })
   }

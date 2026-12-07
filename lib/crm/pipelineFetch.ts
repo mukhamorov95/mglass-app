@@ -27,7 +27,7 @@ export type Board = {
   closedDays: number
 }
 
-const APP_DEAL_COLS = 'id, title, client_name, phone, stage, price, product, tags, source, manager_id, created_at, updated_at, stage_changed_at, next_contact_at, lost_at, lost_reason, won_at'
+const APP_DEAL_COLS = 'id, title, client_name, phone, stage, price, product, tags, source, manager_id, created_by, created_at, updated_at, stage_changed_at, next_contact_at, lost_at, lost_reason, won_at'
 
 function statusFilter(pipelineId: number, ids: number[]): Record<string, string> {
   const p: Record<string, string> = {}

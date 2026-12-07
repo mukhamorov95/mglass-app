@@ -26,6 +26,7 @@ export type AppDealRow = {
   tags: string[] | null
   source: string | null
   manager_id: string | null
+  created_by?: string | null
   created_at: string
   updated_at: string
   stage_changed_at: string | null
@@ -109,6 +110,8 @@ export function appDealCard(
     responsibleId: 0,
     responsibleUuid: row.manager_id,
     responsible: row.manager_id ? managers.get(row.manager_id) ?? null : null,
+    createdBy: row.created_by ? managers.get(row.created_by) ?? null : null,
+    createdByUuid: row.created_by ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     closedAt: row.lost_at ?? row.won_at,
