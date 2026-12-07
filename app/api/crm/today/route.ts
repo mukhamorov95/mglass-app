@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import { isOwnerRole } from '@/lib/getRole'
 import { requireDealActor } from '@/lib/b2c/dealScope'
 import { createServiceClient } from '@/lib/supabase-service'
 import { buildToday, type TodayDeal, type TodayTask } from '@/lib/crm/today'
@@ -56,9 +55,11 @@ export async function GET(req: Request) {
 
   let waiting: Person[] | null = null
   let ball: Person[] | null = null
-  if (isOwnerRole(actor.role)) {
+  {
     let people: Person[]
     try { people = await loadInboxPeople(svc, now) } catch (e) { return NextResponse.json({ error: errMsg(e) }, { status: 500 }) }
+    // Менеджер в «Ждут ответа» и «Мяч у клиента» видит только своих клиентов — то же правило, что во «Входящих».
+    if (mine) people = people.filter(p => p.owner === actor.userId)
     waiting = people
       .filter(r => r.state === 'missed' || r.state === 'waiting')
       .sort((a, b) => (a.state === b.state ? 0 : a.state === 'missed' ? -1 : 1)

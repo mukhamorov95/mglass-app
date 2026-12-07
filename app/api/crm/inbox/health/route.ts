@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireOwner } from '@/lib/apiAuth'
+import { requireCrmActor, requireSeeAll } from '@/lib/crm/crmActor'
 import { createServiceClient } from '@/lib/supabase-service'
 import { silentChannels, type ChannelStat } from '@/lib/crm/channelHealth'
 import { responseStats, type Episode } from '@/lib/crm/responseStats'
@@ -7,8 +7,10 @@ import { responseStats, type Episode } from '@/lib/crm/responseStats'
 // Сводка над «Входящими»: какие живые каналы замолчали (шаг D) и скорость первого ответа
 // за 7 дней (шаг E). Только для владельца, как и сами «Входящие» в пилоте.
 export async function GET() {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
+  const denied = requireSeeAll(actor)
+  if (denied) return denied
 
   const sb = createServiceClient()
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString()
