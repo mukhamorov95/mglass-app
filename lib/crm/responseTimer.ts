@@ -1,5 +1,7 @@
-// Таймер первого ответа во «Входящих» (решение владельца 07.12.2026): норматив 15 минут,
-// мягкий — подсвечиваем, не наказываем. До 15 минут серый, до 30 янтарный, дальше красный.
+// Таймер первого ответа во «Входящих». Норматив 15 рабочих минут, подсвечиваем, не наказываем.
+// Правило цвета (решение владельца 07.12.2026 по макету): красный — только там, где теряется
+// клиент: новый клиент ждёт 15+ минут или пропущенный звонок. Повторному клиенту таймер не
+// краснеет — максимум янтарный, иначе красным горит весь список и сигнал обесценивается.
 // Считаются только рабочие минуты: ночное сообщение утром начинает отсчёт с открытия.
 //
 // Рабочее время менеджера — 9:00–18:00 по Москве, суббота и воскресенье не считаются (решения
@@ -7,7 +9,8 @@
 
 export const WORK_HOURS = { start: 9, end: 18 } as const
 export const SOFT_LIMIT_MIN = 15
-export const HARD_LIMIT_MIN = 30
+/** Новый клиент: с этой минуты таймер янтарный, с SOFT_LIMIT_MIN — красный. */
+export const NEW_WARN_MIN = 8
 
 const MSK_OFFSET_MS = 3 * 3600_000
 const DAY_MS = 86_400_000
@@ -32,11 +35,18 @@ export function workMinutesBetween(from: Date, to: Date, hours: { start: number;
 }
 
 export type TimerLevel = 'ok' | 'warn' | 'late'
+/** new — человек ни разу не отвечал клиенту; missed — ждёт только из-за пропущенного звонка. */
+export type WaitKind = 'new' | 'repeat' | 'missed'
 
-export function timerLevel(minutes: number): TimerLevel {
-  if (minutes >= HARD_LIMIT_MIN) return 'late'
-  if (minutes >= SOFT_LIMIT_MIN) return 'warn'
-  return 'ok'
+export function timerLevel(minutes: number, kind: WaitKind): TimerLevel {
+  if (kind === 'missed') return 'late'
+  if (kind === 'new') return minutes >= SOFT_LIMIT_MIN ? 'late' : minutes >= NEW_WARN_MIN ? 'warn' : 'ok'
+  return minutes >= SOFT_LIMIT_MIN ? 'warn' : 'ok'
+}
+
+export function waitKind(r: { state: InboxState; last_reply_at: string | null }): WaitKind {
+  if (r.state === 'missed') return 'missed'
+  return r.last_reply_at ? 'repeat' : 'new'
 }
 
 /** «12 мин», «1 ч 05 мин», «3 дн» — сколько рабочего времени клиент ждёт. */

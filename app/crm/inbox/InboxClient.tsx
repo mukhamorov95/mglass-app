@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { workMinutesBetween, timerLevel, formatWait, SOFT_LIMIT_MIN, HARD_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
+import { workMinutesBetween, timerLevel, waitKind, formatWait, SOFT_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
+import { stageZone } from '@/lib/salesZones'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -48,14 +49,24 @@ type Health = {
 }
 type AmoInfo = { id: number; noPhone?: boolean; deals: AmoDeal[]; error?: string }
 
-const CH: Record<string, { icon: string; label: string }> = {
-  whatsapp: { icon: '🟢', label: 'WhatsApp' },
-  telegram: { icon: '✈️', label: 'Telegram' },
-  max:      { icon: '🟣', label: 'MAX' },
-  avito:    { icon: '🅰️', label: 'Авито' },
-  phone:    { icon: '📞', label: 'Звонок' },
-  site:     { icon: '🌐', label: 'Сайт' },
-  email:    { icon: '✉️', label: 'Почта' },
+const CH: Record<string, { code: string; label: string; cls: string }> = {
+  whatsapp: { code: 'WA', label: 'WhatsApp', cls: 'bg-[#e4f3e8] text-[#227a43]' },
+  telegram: { code: 'TG', label: 'Telegram', cls: 'bg-[#e3f0f8] text-[#1d6a96]' },
+  max:      { code: 'MX', label: 'MAX', cls: 'bg-[#ece9f7] text-[#5a46a8]' },
+  avito:    { code: 'AV', label: 'Авито', cls: 'bg-[#f1efe9] text-[#6b6656]' },
+  phone:    { code: 'ТЛ', label: 'Звонок', cls: 'bg-[#f1f1ee] text-[#5f5f5a]' },
+  site:     { code: 'СТ', label: 'Сайт', cls: 'bg-[#f1f1ee] text-[#5f5f5a]' },
+  email:    { code: '@', label: 'Почта', cls: 'bg-[#f1f1ee] text-[#5f5f5a]' },
+}
+
+function ChBadge({ kind, missed }: { kind: string | null; missed?: boolean }) {
+  const c = CH[kind ?? '']
+  if (!c) return <span className="inline-block w-5 shrink-0" />
+  return (
+    <span title={c.label} className={`inline-grid h-4 w-5 shrink-0 place-items-center rounded text-[9px] font-bold ${missed ? 'bg-red-100 text-red-700' : c.cls}`}>
+      {c.code}
+    </span>
+  )
 }
 
 const MSK = 'Europe/Moscow'
@@ -74,11 +85,12 @@ async function getJson<T>(url: string): Promise<T> {
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const fmtSec = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`
+const fmtPhone = (v: string) => `+7 ${v.slice(0, 3)} ${v.slice(3, 6)}-${v.slice(6, 8)}-${v.slice(8)}`
 
 function displayName(name: string | null, channels: Channel[]) {
   if (name) return name
   const ph = channels.find(c => c.kind === 'phone' || c.kind === 'whatsapp')
-  if (ph) return `+7 ${ph.value.slice(0, 3)} ${ph.value.slice(3, 6)}-${ph.value.slice(6, 8)}-${ph.value.slice(8)}`
+  if (ph) return fmtPhone(ph.value)
   const tg = channels.find(c => c.label)
   return tg?.label ?? 'Без имени'
 }
@@ -97,16 +109,26 @@ function preview(r: Row) {
 }
 
 const LEVEL_CLS = {
-  ok:   'bg-[#f0f0ed] text-[#5f5f5a]',
+  ok:   'text-[#9a9a95]',
   warn: 'bg-amber-100 text-amber-800',
   late: 'bg-red-100 text-red-700',
 } as const
 
-function WaitBadge({ since, now }: { since: string; now: number }) {
-  const min = workMinutesBetween(new Date(since), new Date(now))
-  const lvl = timerLevel(min)
-  return <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${LEVEL_CLS[lvl]}`}>{formatWait(min)}</span>
+function WaitBadge({ row, now }: { row: Row; now: number }) {
+  if (!row.waiting_since) return null
+  const min = workMinutesBetween(new Date(row.waiting_since), new Date(now))
+  const lvl = timerLevel(min, waitKind(row))
+  return (
+    <span title="Рабочие минуты: 9–18 МСК, выходные не считаются" className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${LEVEL_CLS[lvl]}`}>
+      {formatWait(min)}
+    </span>
+  )
 }
+
+const CLOSE_REASONS = ['Клиент написал «спасибо»', 'Ответили в другом канале или по телефону', 'Спам или ошибся номером']
+
+// Учёт «ввод в поле» — горячие клавиши списка не должны перехватывать набор текста.
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
 export default function InboxClient() {
   const router = useRouter()
@@ -125,6 +147,9 @@ export default function InboxClient() {
   const [actErr, setActErr] = useState<string | null>(null)
   const [amo, setAmo] = useState<AmoInfo | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
+  const [pane, setPane] = useState<'chat' | 'card'>('chat')
+  const [closeOpen, setCloseOpen] = useState(false)
+  const [cursor, setCursor] = useState<number | null>(null)
 
   // Сторож каналов и скорость первого ответа — раз в 5 минут, этого достаточно для сводки.
   useEffect(() => {
@@ -187,160 +212,246 @@ export default function InboxClient() {
   const feedLoading = !!selected && feed?.contact.id !== selected && feedErr?.id !== selected
 
   const lastItemId = feed?.items[feed.items.length - 1]?.id
-  useEffect(() => { bottomRef.current?.scrollIntoView({ block: 'end' }) }, [lastItemId, selected])
+  useEffect(() => { bottomRef.current?.scrollIntoView({ block: 'end' }) }, [lastItemId, selected, pane])
 
   const missedCount = useMemo(() => (rows ?? []).filter(r => r.state === 'missed').length, [rows])
   const waitingCount = useMemo(() => (rows ?? []).filter(r => r.waiting_since).length, [rows])
   const shown = useMemo(() => (rows ?? []).filter(r =>
     filter === 'all' || (filter === 'missed' ? r.state === 'missed' : !!r.waiting_since)), [rows, filter])
 
-  const open = (id: number | null) => router.replace(id ? `/crm/inbox?c=${id}` : '/crm/inbox', { scroll: false })
+  const open = useCallback((id: number | null) => {
+    setPane('chat'); setCloseOpen(false)
+    if (id) setCursor(id)
+    router.replace(id ? `/crm/inbox?c=${id}` : '/crm/inbox', { scroll: false })
+  }, [router])
   const current = rows?.find(r => r.contact_id === selected) ?? null
 
+  // J/K — соседний клиент (в списке двигают курсор, в карточке сразу открывают), Enter — открыть, Esc — к списку.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (k === 'escape') { if (closeOpen) setCloseOpen(false); else if (selected) open(null); return }
+      const ids = shown.map(r => r.contact_id)
+      if (!ids.length) return
+      const at = ids.indexOf(selected ?? cursor ?? -1)
+      const step = k === 'j' || k === 'о' || e.key === 'ArrowDown' ? 1 : k === 'k' || k === 'л' || e.key === 'ArrowUp' ? -1 : 0
+      if (step) {
+        e.preventDefault()
+        const next = ids[Math.min(ids.length - 1, Math.max(0, at < 0 ? 0 : at + step))]
+        if (selected) open(next); else setCursor(next)
+      } else if (k === 'enter' && !selected && cursor) {
+        open(cursor)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shown, selected, cursor, closeOpen, open])
+
+  const openDeal = amo?.id === selected ? amo.deals.find(d => !d.closed) ?? amo.deals[0] ?? null : null
+  const zone = openDeal && /продаж/i.test(openDeal.pipeline) ? stageZone(openDeal.stage) : null
+  const phones = feed?.contact.id === selected ? feed.channels.filter(c => c.kind === 'phone') : []
+  const name = feed?.contact.id === selected ? displayName(feed.contact.name, feed.channels) : current ? displayName(current.name, current.channels) : '…'
+
+  // ---------- Список клиентов: отдельный экран, как список сделок ----------
+  if (!selected) {
+    return (
+      <div className="flex h-[calc(100dvh-3rem)] justify-center bg-[#f5f5f3] text-[#111110] lg:h-dvh">
+        <div className="flex w-full max-w-[880px] flex-col border-x border-[#e4e4e0] bg-white">
+          <div className="border-b border-[#e4e4e0] px-4 pb-2 pt-4">
+            <div className="flex items-baseline justify-between">
+              <h1 className="text-lg font-semibold">Входящие</h1>
+              <span className="text-[11px] text-[#9a9a95]">пилот</span>
+            </div>
+            {health && <HealthStrip h={health} />}
+            <div className="mt-3 flex flex-wrap gap-1 text-sm">
+              {([['missed', 'Перезвонить', missedCount], ['waiting', 'Ждут ответа', waitingCount], ['all', 'Все', rows?.length ?? 0]] as const).map(([k, label, n]) => (
+                <button key={k} onClick={() => setFilter(k)}
+                  className={`rounded-full border px-3 py-1 ${filter === k ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] text-[#5f5f5a] hover:border-[#cfcfca]'}`}>
+                  {label}{rows ? <span className={`ml-1.5 tabular-nums ${filter !== k && k === 'missed' && n ? 'text-red-700' : ''}`}>{n}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {err && <p className="m-4 rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {err}</p>}
+            {!rows && !err && <p className="p-4 text-sm text-[#9a9a95]">Загружаю…</p>}
+            {rows && shown.length === 0 && (
+              <p className="p-6 text-center text-sm text-[#9a9a95]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : 'За 14 дней обращений нет.'}</p>
+            )}
+            {shown.map(r => {
+              const isNew = r.waiting_since && waitKind(r) === 'new'
+              return (
+                <button
+                  key={r.contact_id}
+                  onClick={() => open(r.contact_id)}
+                  className={`grid w-full grid-cols-[20px_1fr_auto] items-center gap-x-2 gap-y-0.5 border-b border-[#f0f0ed] px-4 py-2.5 text-left hover:bg-[#fafaf8] ${r.contact_id === cursor ? 'bg-[#efefec] shadow-[inset_2px_0_0_#111110]' : ''}`}
+                >
+                  <ChBadge kind={r.last_channel} missed={r.state === 'missed'} />
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-sm font-semibold">{displayName(r.name, r.channels)}</span>
+                    {isNew && <span className="shrink-0 rounded bg-[#111110] px-1.5 text-[11px] text-white">новый</span>}
+                    {!r.owner_name && <span className="shrink-0 rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">без отв.</span>}
+                    {r.owner_name && <span className="shrink-0 truncate text-[11px] text-[#9a9a95]">{r.owner_name}</span>}
+                  </span>
+                  {r.waiting_since
+                    ? <WaitBadge row={r} now={now} />
+                    : <span className="shrink-0 text-[11px] text-[#9a9a95]">{fmtShort(r.last_activity_at)}</span>}
+                  <span className="col-start-2 col-end-4 truncate text-[13px] text-[#5f5f5a]">{preview(r)}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#e4e4e0] px-4 py-2 text-[11px] text-[#9a9a95]">
+            <span className="hidden gap-1 md:inline-flex"><Kbd>J</Kbd><Kbd>K</Kbd> вниз/вверх · <Kbd>Enter</Kbd> открыть · <Kbd>Esc</Kbd> к списку</span>
+            <span>Таймер — рабочие минуты ({WORK_HOURS.start}–{WORK_HOURS.end} МСК, без выходных). Красный: новый клиент ждёт {SOFT_LIMIT_MIN}+ мин или пропущенный звонок; повторному — янтарный с {SOFT_LIMIT_MIN} мин. Без перезвона дольше {STALE_MISSED_DAYS} дней пропущенный уходит из списка.</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ---------- Карточка клиента: данные слева, переписка справа ----------
   return (
     <div className="flex h-[calc(100dvh-3rem)] bg-[#f5f5f3] text-[#111110] lg:h-dvh">
-      {/* Слева — клиенты */}
-      <aside className={`${selected ? 'hidden md:flex' : 'flex'} w-full flex-col border-r border-[#e4e4e0] bg-white md:w-[360px] md:shrink-0`}>
-        <div className="border-b border-[#e4e4e0] px-4 pb-2 pt-4">
-          <div className="flex items-baseline justify-between">
-            <h1 className="text-lg font-semibold">Входящие</h1>
-            <span className="text-[11px] text-[#9a9a95]">пилот</span>
+      <aside className={`${pane === 'card' ? 'flex' : 'hidden'} w-full flex-col overflow-y-auto border-r border-[#e4e4e0] bg-white md:flex md:w-[380px] md:shrink-0`}>
+        <div className="bg-[#111110] px-4 pb-3 pt-3 text-[#f3f3f0]">
+          <button onClick={() => open(null)} className="flex w-full items-center gap-1.5 text-[12px] text-[#bdbdb8] hover:text-white">
+            ← Входящие
+            <span className="ml-auto hidden items-center gap-1 md:inline-flex"><Kbd dark>K</Kbd><Kbd dark>J</Kbd> соседний клиент</span>
+          </button>
+          <div className="mt-2 flex items-start gap-2">
+            <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{name}</h1>
+            {current && <WaitBadge row={current} now={now} />}
           </div>
-          {health && <HealthStrip h={health} />}
-          <div className="mt-3 flex flex-wrap gap-1 text-sm">
-            <button onClick={() => setFilter('missed')} className={`rounded-md px-2.5 py-1 ${filter === 'missed' ? 'bg-red-600 text-white' : missedCount ? 'text-red-700 hover:bg-red-50' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
-              Пропущенные{rows ? ` · ${missedCount}` : ''}
-            </button>
-            <button onClick={() => setFilter('waiting')} className={`rounded-md px-2.5 py-1 ${filter === 'waiting' ? 'bg-[#111110] text-white' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
-              Ждут ответа{rows ? ` · ${waitingCount}` : ''}
-            </button>
-            <button onClick={() => setFilter('all')} className={`rounded-md px-2.5 py-1 ${filter === 'all' ? 'bg-[#111110] text-white' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
-              Все{rows ? ` · ${rows.length}` : ''}
-            </button>
+          {phones.length > 0 && <div className="text-[13px] tabular-nums text-[#bdbdb8]">{phones.map(p => fmtPhone(p.value)).join(', ')}</div>}
+          <div className="mt-2.5 text-[12px] text-[#bdbdb8]">
+            {amo?.id !== selected ? 'Сделка в amoCRM: ищу…'
+              : openDeal ? <>{zone ? `${ZONE_NAMES[zone]} · ` : `${openDeal.pipeline} · `}<b className="font-semibold text-white">{openDeal.stage}</b></>
+              : 'Сделки в amoCRM нет'}
           </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
-          {err && <p className="m-4 rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {err}</p>}
-          {!rows && !err && <p className="p-4 text-sm text-[#9a9a95]">Загружаю…</p>}
-          {rows && shown.length === 0 && (
-            <p className="p-4 text-sm text-[#9a9a95]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : 'За 14 дней обращений нет.'}</p>
-          )}
-          {shown.map(r => {
-            const ch = CH[r.last_channel ?? ''] ?? null
-            return (
-              <button
-                key={r.contact_id}
-                onClick={() => open(r.contact_id)}
-                className={`block w-full border-b border-[#f0f0ed] px-4 py-3 text-left hover:bg-[#fafaf8] ${r.state === 'missed' ? 'border-l-2 border-l-red-500' : ''} ${r.contact_id === selected ? 'bg-[#f5f5f3]' : ''}`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{displayName(r.name, r.channels)}</span>
-                  {r.waiting_since
-                    ? <WaitBadge since={r.waiting_since} now={now} />
-                    : <span className="shrink-0 text-[11px] text-[#9a9a95]">{fmtShort(r.last_activity_at)}</span>}
-                </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-[#5f5f5a]">
-                  {ch && <span title={ch.label} className="shrink-0 text-[11px]">{ch.icon}</span>}
-                  <span className="truncate">{preview(r)}</span>
-                </div>
-                <div className={`mt-0.5 text-[11px] ${r.owner_name ? 'text-[#9a9a95]' : 'text-amber-700'}`}>
-                  {r.owner_name ? `👤 ${r.owner_name}` : 'Без ответственного'}
-                </div>
+          <div className="mt-1.5 flex gap-0.5">
+            {[1, 2, 3].map(n => <i key={n} className={`h-[3px] flex-1 rounded ${zone && n <= zone ? 'bg-[#f3f3f0]' : 'bg-[#3a3a37]'}`} />)}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {phones[0] && (
+              <a href={`tel:+7${phones[0].value}`} className={`rounded-md border px-2.5 py-1 text-[12px] ${current?.state === 'missed' ? 'border-[#f3f3f0] bg-[#f3f3f0] text-[#111110]' : 'border-[#3a3a37] bg-[#2a2a28]'}`}>
+                Позвонить
+              </a>
+            )}
+            {feed?.contact.id === selected && !feed.contact.owner_user_id && (
+              <button disabled={busy} onClick={() => act({ action: 'take' })} className="rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2.5 py-1 text-[12px] disabled:opacity-50">
+                Взять себе
               </button>
-            )
-          })}
+            )}
+            <button onClick={() => setPane('chat')} className="ml-auto rounded-md border border-[#3a3a37] px-2.5 py-1 text-[12px] md:hidden">Переписка →</button>
+          </div>
         </div>
 
-        <p className="border-t border-[#e4e4e0] px-4 py-2 text-[11px] leading-snug text-[#9a9a95]">
-          Таймер — рабочие минуты ({WORK_HOURS.start}:00–{WORK_HOURS.end}:00 МСК, без выходных) с первого обращения после последнего ответа человека.
-          Серый до {SOFT_LIMIT_MIN} мин, янтарный до {HARD_LIMIT_MIN}, дальше красный. Ответ бота Авито не считается.
-          Пропущенные звонки — сверху; без перезвона дольше {STALE_MISSED_DAYS} дней от последнего звонка уходят из списка.
-        </p>
-      </aside>
-
-      {/* Справа — вся переписка и звонки */}
-      <section className={`${selected ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col`}>
-        {!selected && <div className="m-auto text-sm text-[#9a9a95]">Выберите клиента слева</div>}
-        {selected && (
-          <>
-            <header className="flex items-center gap-3 border-b border-[#e4e4e0] bg-white px-4 py-3">
-              <button onClick={() => open(null)} className="text-sm text-[#5f5f5a] md:hidden">← Назад</button>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{feed?.contact.id === selected ? displayName(feed.contact.name, feed.channels) : current ? displayName(current.name, current.channels) : '…'}</div>
-                {feed?.contact.id === selected && (
-                  <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-[#9a9a95]">
-                    {feed.channels.map(c => (
-                      <span key={`${c.kind}:${c.value}`}>{CH[c.kind]?.icon} {c.label ?? (c.kind === 'phone' || c.kind === 'whatsapp' ? `+7${c.value}` : CH[c.kind]?.label ?? c.kind)}</span>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {current?.waiting_since && <WaitBadge since={current.waiting_since} now={now} />}
-            </header>
-
-            {feed?.contact.id === selected && (
-              <div className="flex flex-wrap items-center gap-2 border-b border-[#e4e4e0] bg-white px-4 py-2 text-[13px]">
-                <span className="text-[#9a9a95]">Ответственный:</span>
+        {feed?.contact.id === selected && (
+          <section className="border-b border-[#e4e4e0] px-4 py-3 text-[13px]">
+            <dl className="grid grid-cols-[104px_1fr] items-center gap-x-2 gap-y-2">
+              <dt className="text-[#9a9a95]">Ответственный</dt>
+              <dd>
                 <select
                   value={feed.contact.owner_user_id ?? ''}
                   disabled={busy}
                   onChange={e => act({ action: 'assign', userId: e.target.value || null })}
-                  className="rounded-md border border-[#e4e4e0] bg-white px-2 py-1"
+                  className={`w-full rounded-md border border-[#e4e4e0] bg-white px-2 py-1 ${feed.contact.owner_user_id ? '' : 'text-amber-800'}`}
                 >
-                  <option value="">— не закреплён —</option>
+                  <option value="">не назначен</option>
                   {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                   {feed.contact.owner_user_id && !staff.some(u => u.id === feed.contact.owner_user_id) && (
                     <option value={feed.contact.owner_user_id}>{feed.contact.owner?.name ?? 'другой сотрудник'}</option>
                   )}
                 </select>
-                <button disabled={busy} onClick={() => act({ action: 'take' })} className="rounded-md border border-[#e4e4e0] px-2.5 py-1 hover:bg-[#f5f5f3] disabled:opacity-50">
-                  Взять себе
-                </button>
-                {current?.waiting_since && (
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      const note = window.prompt('Закрыть без ответа. Почему? (необязательно: «спасибо», «спам», «уже договорились по телефону»)')
-                      if (note !== null) act({ action: 'close', note })
-                    }}
-                    className="ml-auto rounded-md border border-[#e4e4e0] px-2.5 py-1 text-[#5f5f5a] hover:bg-[#f5f5f3] disabled:opacity-50"
-                  >
-                    Закрыть без ответа
-                  </button>
-                )}
-                {actErr && <span className="w-full text-red-700">Не сохранилось: {actErr}</span>}
-              </div>
-            )}
-
-            {selected && <AmoDeals info={amo?.id === selected ? amo : null} />}
-            {selected && <SummaryPanel key={selected} id={selected} />}
-
-            <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
-              {feedErr?.id === selected && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {feedErr.text}</p>}
-              {feedLoading && <p className="text-sm text-[#9a9a95]">Загружаю…</p>}
-              {feed?.contact.id === selected && (
-                <>
-                  {feed.hasMore && <p className="mb-3 text-center text-[11px] text-[#9a9a95]">Показаны последние 300 событий</p>}
-                  {feed.items.map((it, i) => {
-                    const prev = feed.items[i - 1]
-                    const newDay = !prev || dayKey(prev.occurred_at) !== dayKey(it.occurred_at)
-                    return (
-                      <div key={it.id}>
-                        {newDay && <div className="my-3 text-center text-[11px] text-[#9a9a95]">{fmtDay(it.occurred_at)}</div>}
-                        <FeedItem it={it} />
-                      </div>
-                    )
-                  })}
-                  <div ref={bottomRef} />
-                </>
-              )}
-            </div>
-
-            {selected && <Composer key={selected} id={selected} enabled={feed?.contact.id === selected && !!feed.replyEnabled} onSent={() => setTick(t => t + 1)} />}
-          </>
+              </dd>
+              <dt className="text-[#9a9a95]">Каналы</dt>
+              <dd className="flex flex-wrap gap-x-3 gap-y-1">
+                {feed.channels.map(c => (
+                  <span key={`${c.kind}:${c.value}`} className="inline-flex items-center gap-1">
+                    <ChBadge kind={c.kind} />
+                    <span className="text-[12px] text-[#5f5f5a]">{c.label ?? (c.kind === 'phone' || c.kind === 'whatsapp' ? fmtPhone(c.value) : CH[c.kind]?.label ?? c.kind)}</span>
+                  </span>
+                ))}
+              </dd>
+            </dl>
+            {actErr && <p className="mt-2 text-red-700">Не сохранилось: {actErr}</p>}
+          </section>
         )}
+
+        <AmoDeals info={amo?.id === selected ? amo : null} />
+        <SummaryPanel key={selected} id={selected} />
+      </aside>
+
+      <section className={`${pane === 'chat' ? 'flex' : 'hidden'} min-w-0 flex-1 flex-col md:flex`}>
+        <header className="flex items-center gap-2 border-b border-[#e4e4e0] bg-white px-4 py-2.5">
+          <button onClick={() => open(null)} className="text-sm text-[#5f5f5a] md:hidden">←</button>
+          <ChBadge kind={current?.last_channel ?? null} missed={current?.state === 'missed'} />
+          <div className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</div>
+          <button onClick={() => setPane('card')} className="rounded-md border border-[#e4e4e0] px-2.5 py-1 text-[12px] md:hidden">Клиент</button>
+          {current?.waiting_since && (
+            <div className="relative">
+              <button disabled={busy} onClick={() => setCloseOpen(o => !o)} className="rounded-md border border-[#e4e4e0] px-2.5 py-1 text-[12px] text-[#5f5f5a] hover:bg-[#f5f5f3] disabled:opacity-50">
+                Закрыть без ответа
+              </button>
+              {closeOpen && <CloseMenu onPick={note => { setCloseOpen(false); act({ action: 'close', note }) }} />}
+            </div>
+          )}
+        </header>
+
+        <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
+          {feedErr?.id === selected && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {feedErr.text}</p>}
+          {feedLoading && <p className="text-sm text-[#9a9a95]">Загружаю…</p>}
+          {feed?.contact.id === selected && (
+            <>
+              {feed.hasMore && <p className="mb-3 text-center text-[11px] text-[#9a9a95]">Показаны последние 300 событий</p>}
+              {feed.items.map((it, i) => {
+                const prev = feed.items[i - 1]
+                const newDay = !prev || dayKey(prev.occurred_at) !== dayKey(it.occurred_at)
+                return (
+                  <div key={it.id}>
+                    {newDay && <div className="my-3 text-center text-[11px] text-[#9a9a95]">{fmtDay(it.occurred_at)}</div>}
+                    <FeedItem it={it} />
+                  </div>
+                )
+              })}
+              <div ref={bottomRef} />
+            </>
+          )}
+        </div>
+
+        <Composer key={selected} id={selected} enabled={feed?.contact.id === selected && !!feed.replyEnabled} onSent={() => setTick(t => t + 1)} />
       </section>
+    </div>
+  )
+}
+
+const ZONE_NAMES: Record<number, string> = { 1: 'Квалификация', 2: 'Продажа', 3: 'Производство' }
+
+function Kbd({ children, dark }: { children: React.ReactNode; dark?: boolean }) {
+  return <kbd className={`rounded border border-b-2 px-1 font-sans text-[10px] ${dark ? 'border-[#3a3a37] bg-[#2a2a28] text-[#bdbdb8]' : 'border-[#e4e4e0] bg-white text-[#5f5f5a]'}`}>{children}</kbd>
+}
+
+// Причина закрытия без ответа — выбором, а не окном браузера; своя — строкой и Enter.
+function CloseMenu({ onPick }: { onPick: (note: string) => void }) {
+  const [other, setOther] = useState('')
+  return (
+    <div className="absolute right-0 top-9 z-30 w-72 rounded-lg border border-[#e4e4e0] bg-white p-1.5 text-[13px] shadow-lg">
+      <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#9a9a95]">Почему закрыть без ответа?</div>
+      {CLOSE_REASONS.map(r => (
+        <button key={r} onClick={() => onPick(r)} className="block w-full rounded px-2 py-1.5 text-left hover:bg-[#f5f5f3]">{r}</button>
+      ))}
+      <input
+        autoFocus={false}
+        value={other}
+        onChange={e => setOther(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter' && other.trim()) onPick(other.trim()) }}
+        placeholder="Своя причина и Enter"
+        className="mt-1 w-full rounded border border-[#e4e4e0] px-2 py-1 outline-none focus:border-[#9a9a95]"
+      />
     </div>
   )
 }
@@ -357,7 +468,7 @@ function Attachments({ list }: { list: Item['attachments'] }) {
           return <a key={i} href={a.uri} target="_blank" rel="noreferrer"><img src={a.uri} alt="" className="max-h-60 rounded-md" /></a>
         }
         if (kind === 'audio') return <audio key={i} controls preload="none" src={a.uri} className="h-9 w-60" />
-        return <a key={i} href={a.uri} target="_blank" rel="noreferrer" className="block text-[13px] underline">📎 {kind === 'video' ? 'Видео' : 'Файл'}</a>
+        return <a key={i} href={a.uri} target="_blank" rel="noreferrer" className="block text-[13px] underline">{kind === 'video' ? 'Видео' : 'Файл'} ↗</a>
       })}
     </div>
   )
@@ -378,7 +489,7 @@ function FeedItem({ it }: { it: Item }) {
     return (
       <div className="my-2 flex justify-center">
         <span className={`rounded-full px-3 py-1 text-[12px] ${missed ? 'bg-red-50 text-red-700' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>
-          📞 {callText(it.direction, it.meta)} · {fmtTime(it.occurred_at)}
+          {callText(it.direction, it.meta)} · {fmtTime(it.occurred_at)}
         </span>
       </div>
     )
@@ -545,7 +656,7 @@ function HealthStrip({ h }: { h: Health }) {
     <div className="mt-2 space-y-1.5 text-[12px]">
       {h.silent.map(c => (
         <div key={c.channel} className="rounded-md bg-red-50 px-2 py-1.5 text-red-800">
-          ⚠ {CH_NAME[c.channel] ?? c.channel} молчит {c.silentWorkDays} раб. дн
+          {CH_NAME[c.channel] ?? c.channel} молчит {c.silentWorkDays} раб. дн
           {c.lastInAt ? ` (последнее — ${new Date(c.lastInAt).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'long' })})` : ''}
           , обычно ~{c.perDay} в день. Похоже, сообщения не доходят — проверьте подключение канала.
         </div>
