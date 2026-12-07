@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  orderLinkPatch,
   normalizeInquiryInput, hasWho, statusPatch, isInquiryStatus, inquiryTitle,
   minutesBetween, durationLabel, isOverdue,
 } from '@/lib/b2b/inquiries'
@@ -66,5 +67,20 @@ describe('время', () => {
   it('название заявки — компания, человек, телефон или номер', () => {
     expect(inquiryTitle({ id: 5, company: null, contact_name: null, phone: null })).toBe('Заявка №5')
     expect(inquiryTitle({ id: 5, company: 'ООО Мебель', contact_name: 'Иван', phone: null })).toBe('ООО Мебель')
+  })
+})
+
+describe('заявка → заказ', () => {
+  const now = '2026-12-07T10:00:00.000Z'
+  it('привязка ставит «Заказ», закрывает заявку и берёт клиента из заказа', () => {
+    const p = orderLinkPatch({ status: 'answered', answered_at: '2026-12-01T00:00:00Z', b2b_client_id: null }, { id: 5641, client_id: 12 }, now)
+    expect(p).toMatchObject({ status: 'won', b2b_order_id: 5641, b2b_client_id: 12, closed_at: now })
+  })
+  it('клиента заявки не подменяет клиентом заказа', () => {
+    const p = orderLinkPatch({ status: 'quoted', answered_at: now, b2b_client_id: 7 }, { id: 1, client_id: 12 }, now)
+    expect(p).not.toHaveProperty('b2b_client_id')
+  })
+  it('отвязка трогает только заказ, статус остаётся', () => {
+    expect(orderLinkPatch({ status: 'won', answered_at: now, b2b_client_id: 7 }, null, now)).toEqual({ b2b_order_id: null })
   })
 })

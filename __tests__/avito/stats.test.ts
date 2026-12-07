@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { conversion, deltaPct, fillDays, shiftDay, sumStats, todayMoscow } from '@/lib/avito/stats'
+import { conversion, deltaPct, fillDays, shiftDay, sumStats, todayMoscow, inquiryOutcomes } from '@/lib/avito/stats'
 
 const row = (date: string, v: number, c: number, f = 0) =>
   ({ date, uniq_views: v, uniq_contacts: c, uniq_favorites: f })
@@ -60,5 +60,27 @@ describe('ряд по дням', () => {
 
   it('период из одного дня', () => {
     expect(fillDays([], '2026-12-04', '2026-12-04')).toEqual([{ date: '2026-12-04', views: 0, contacts: 0 }])
+  })
+})
+
+describe('объявление → заявки → заказы', () => {
+  it('считает заявки, заказы и сумму по объявлению; заказ с двумя заявками — один раз', () => {
+    const m = inquiryOutcomes([
+      { avito_item_id: '8308282933', b2b_order_id: 10 },
+      { avito_item_id: 8308282933, b2b_order_id: 10 },
+      { avito_item_id: 8308282933, b2b_order_id: null },
+      { avito_item_id: 8567109091, b2b_order_id: 11 },
+      { avito_item_id: null, b2b_order_id: 12 },
+    ], [
+      { id: 10, total_after_discount: '25000.50' },
+      { id: 11, total_after_discount: 1500 },
+      { id: 12, total_after_discount: 9999 },
+    ])
+    expect(m.get(8308282933)).toEqual({ inquiries: 3, orders: 1, amount: 25000.5 })
+    expect(m.get(8567109091)).toEqual({ inquiries: 1, orders: 1, amount: 1500 })
+    expect(m.size).toBe(2)
+  })
+  it('заказ, которого нет в выборке (архив, нет доступа), не считается', () => {
+    expect(inquiryOutcomes([{ avito_item_id: 1, b2b_order_id: 99 }], []).get(1)).toEqual({ inquiries: 1, orders: 0, amount: 0 })
   })
 })
