@@ -4,6 +4,7 @@ import { canSeeDeal, requireDealActor } from '@/lib/b2c/dealScope'
 import { WON_STAGE } from '@/lib/crm/appDeals'
 import { appStages, salesStatuses } from '@/lib/crm/pipelineFetch'
 import { parseLossReason } from '@/lib/crm/lossReasons'
+import { missingForStage, missingMessage } from '@/lib/crm/stageRequirements'
 
 // CRM Р4а: смена этапа сделки приложения — перенос карточки в воронке.
 // { stage } — открытый этап или «Успешно реализовано»; { lost: true, reason } — проиграна.
@@ -17,7 +18,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const svc = createServiceClient()
   const { data: deal, error: dErr } = await svc.from('deals')
-    .select('id, stage, system_of_record, created_by, manager_id, lost_at, won_at').eq('id', id).maybeSingle()
+    .select('id, stage, system_of_record, created_by, manager_id, lost_at, won_at, product, address, price').eq('id', id).maybeSingle()
   if (dErr) return NextResponse.json({ error: dErr.message }, { status: 500 })
   if (!deal || !canSeeDeal(actor, deal)) return NextResponse.json({ error: 'Сделка не найдена' }, { status: 404 })
   if (deal.system_of_record !== 'app') return NextResponse.json({ error: 'Эта сделка ведётся в amo — этап меняется там' }, { status: 409 })
@@ -36,6 +37,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     catch (e) { return NextResponse.json({ error: `amo не ответил: ${(e as Error).message.slice(0, 160)}` }, { status: 502 }) }
     const stage = typeof b.stage === 'string' ? b.stage.trim() : ''
     if (!stages.includes(stage)) return NextResponse.json({ error: 'Неизвестный этап' }, { status: 400 })
+    const missing = missingForStage(stage, stages, deal)
+    if (missing.length) return NextResponse.json({ error: missingMessage(missing), missing }, { status: 422 })
     patch = { stage, lost_at: null, lost_reason: null, won_at: stage === WON_STAGE ? now : null }
     toStage = stage
   }

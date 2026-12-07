@@ -13,6 +13,7 @@ import { toast, sendOrToast, responseError, NETWORK_ERROR } from '@/lib/toast'
 import { confirmDialog } from '@/lib/dialog'
 import { PAYMENT_LABEL } from '@/lib/measure/money'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
+import { PRODUCTS } from '@/lib/crm/appDeals'
 
 // Карточка Сделки (B2C). Паттерн — как /b2b-deal, но модель своя (deals — тонкая
 // группировка по объекту). Этаж и деньги приходят с сервера тем же кодом, что
@@ -122,7 +123,7 @@ export default function DealPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [edit, setEdit] = useState(false)
-  const [form, setForm] = useState({ client_name: '', phone: '', address: '', amo_lead_id: '', source: '' })
+  const [form, setForm] = useState({ client_name: '', phone: '', address: '', amo_lead_id: '', source: '', product: '', price: '' })
   const [siblings, setSiblings] = useState<Sibling[]>([])
   const [siteLeads, setSiteLeads] = useState<SiteLead[]>([])
   const [stage, setStage] = useState<DealStage | null>(null)
@@ -165,7 +166,7 @@ export default function DealPage() {
       }
       setDeal(j.deal); setCalcs(j.calculations ?? []); setSiblings(j.siblings ?? []); setSiteLeads(j.siteLeads ?? [])
       setStage(j.stage ?? null); setMoney(j.money ?? null); setFunnelStages(j.funnelStages ?? null)
-      setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '' })
+      setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '', product: j.deal.product ?? '', price: j.deal.price != null ? String(j.deal.price) : '' })
       setError(null)
       loadDocs()      // документы и замер грузим сразу — блок замера виден без открытия вкладки
       loadPayments()  // оплаты — для вкладки «Деньги»
@@ -189,7 +190,7 @@ export default function DealPage() {
     setSaving(true)
     try {
       const r = await sendOrToast('Изменения сделки не сохранены', `/api/deals/${id}`,
-        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) },
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(deal?.system_of_record === 'app' ? form : { ...form, product: undefined, price: undefined }) },
         'Данные остались в форме — нажмите «Сохранить» ещё раз')
       if (r) { setEdit(false); await load() }
     } finally { setSaving(false) }
@@ -526,6 +527,15 @@ export default function DealPage() {
               <option value="">Источник не указан</option>
               {SOURCES.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
+            {deal.system_of_record === 'app' && <>
+              <select value={form.product} onChange={e => setForm(f => ({ ...f, product: e.target.value }))}
+                className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110] bg-white">
+                <option value="">Изделие не указано</option>
+                {PRODUCTS.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <input value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} placeholder="Бюджет, ₽" inputMode="numeric"
+                className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+            </>}
             <div className="sm:col-span-2">
               <button onClick={save} disabled={saving}
                 className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
