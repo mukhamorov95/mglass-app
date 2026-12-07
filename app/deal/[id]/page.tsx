@@ -20,6 +20,8 @@ type Deal = {
   source: string | null; archived_at: string | null
   lost_at: string | null; lost_reason: string | null; next_contact_at: string | null
   created_at: string; updated_at: string
+  system_of_record?: string | null; title?: string | null; stage?: string | null; stage_changed_at?: string | null
+  price?: number | string | null; product?: string | null; tags?: string[] | null; won_at?: string | null
 }
 type Note = { id: number; text: string; author_name: string | null; created_at: string }
 // Причины отказа — короткий закрытый список: свободный текст не сложится в отчёт.
@@ -122,6 +124,7 @@ export default function DealPage() {
   const [siblings, setSiblings] = useState<Sibling[]>([])
   const [siteLeads, setSiteLeads] = useState<SiteLead[]>([])
   const [stage, setStage] = useState<DealStage | null>(null)
+  const [funnelStages, setFunnelStages] = useState<string[] | null>(null)
   const [money, setMoney] = useState<{ value: number; paid: number; remaining: number } | null>(null)
   const [kpPick, setKpPick] = useState<KpCandidate[] | null>(null)
   const [kpBusy, setKpBusy] = useState(false)
@@ -159,7 +162,7 @@ export default function DealPage() {
         return
       }
       setDeal(j.deal); setCalcs(j.calculations ?? []); setSiblings(j.siblings ?? []); setSiteLeads(j.siteLeads ?? [])
-      setStage(j.stage ?? null); setMoney(j.money ?? null)
+      setStage(j.stage ?? null); setMoney(j.money ?? null); setFunnelStages(j.funnelStages ?? null)
       setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '' })
       setError(null)
       loadDocs()      // документы и замер грузим сразу — блок замера виден без открытия вкладки
@@ -494,6 +497,9 @@ export default function DealPage() {
               создана {date(deal.created_at)}{deal.created_by_name ? ` · ${deal.created_by_name}` : ''}
               {deal.amo_lead_id ? ` · Amo: ${deal.amo_lead_id}` : ''}
             </p>
+            {deal.system_of_record === 'app' && funnelStages && (
+              <FunnelStage deal={deal} stages={funnelStages} onChanged={load} />
+            )}
           </div>
           <div className="text-right">
             <p className="text-[18px] font-bold font-mono text-[#111110]">{fmt(total)}</p>
@@ -1059,6 +1065,35 @@ export default function DealPage() {
         </div>
         </>
       )}
+    </div>
+  )
+}
+
+// CRM Р4а: этап воронки у сделки, заведённой в приложении. На телефоне карточку
+// не перетащить — этап меняется здесь. Отказ — прежней кнопкой «Отказ».
+function FunnelStage({ deal, stages, onChanged }: { deal: Deal; stages: string[]; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const current = deal.won_at ? stages[stages.length - 1] : deal.stage ?? ''
+  const change = async (to: string) => {
+    setBusy(true); setErr(null)
+    const r = await fetch(`/api/crm/deals/${deal.id}/stage`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: to }) })
+    const j = await r.json().catch(() => ({}))
+    setBusy(false)
+    if (!r.ok) { setErr(j.error ?? `Этап не сменился (${r.status})`); return }
+    onChanged()
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px]">
+      <span className="text-[#9a9a95]">Этап воронки</span>
+      <select value={current} disabled={busy || !!deal.lost_at} onChange={e => change(e.target.value)}
+        className="h-7 rounded-md border border-[#e4e4e0] bg-white px-2 text-[12.5px] disabled:opacity-50">
+        {!stages.includes(current) && <option value={current}>{current || 'не задан'}</option>}
+        {stages.map(s => <option key={s} value={s}>{s}</option>)}
+      </select>
+      {(deal.tags ?? []).map(t => <span key={t} className="rounded bg-[#f0f0ec] px-1.5 text-[11px] leading-5 text-[#6b6b66]">{t}</span>)}
+      {deal.product && <span className="text-[#6b6b66]">· {deal.product}</span>}
+      {err && <span className="text-[#a3322a]">{err}</span>}
     </div>
   )
 }

@@ -2,12 +2,16 @@ import 'server-only'
 import { amoGet, amoGetAll, getDomain, getPipelines } from '@/lib/amocrm'
 import { getAmoUserNames } from '@/lib/amoPeople'
 import { findSalesPipeline } from '@/lib/salesZones'
+import { createServiceClient } from '@/lib/supabase-service'
+import { appDealCard, appStageId, WON_STAGE, type AppDealRow } from '@/lib/crm/appDeals'
 import {
   buildColumns, LOST, phoneDigits, toCard, WON,
-  type AmoBoardLead, type BoardColumn, type BoardContact,
+  type AmoBoardLead, type BoardCard, type BoardColumn, type BoardContact,
 } from '@/lib/crm/pipelineBoard'
 
-// Р1: воронка «Продажи» из amo. Только GET. Открытые сделки — все, закрытые — за CLOSED_DAYS.
+// Воронка «Продажи»: сделки amo (только GET) + сделки, заведённые в приложении.
+// Открытые — все, закрытые — за CLOSED_DAYS. Service-role читает только deals и имена
+// сотрудников; вызывает это лишь /api/crm/pipeline за requireOwner.
 
 export const CLOSED_DAYS = 30
 
@@ -15,10 +19,15 @@ type ContactRaw = { id: number; name: string; custom_fields_values?: { field_cod
 
 export type Board = {
   columns: BoardColumn[]
-  people: { id: number; name: string }[]
+  people: string[]
+  stages: string[]
+  staff: { id: string; name: string }[]
+  lossReasons: string[]
   fetchedAt: string
   closedDays: number
 }
+
+const APP_DEAL_COLS = 'id, title, client_name, phone, stage, price, product, tags, source, manager_id, created_at, updated_at, stage_changed_at, next_contact_at, lost_at, lost_reason, won_at'
 
 function statusFilter(pipelineId: number, ids: number[]): Record<string, string> {
   const p: Record<string, string> = {}
@@ -45,19 +54,50 @@ async function contactsById(ids: number[]): Promise<Map<number, BoardContact>> {
   return out
 }
 
-export async function fetchSalesBoard(now = Date.now()): Promise<Board> {
-  const pipelines = await getPipelines()
-  const sales = findSalesPipeline(pipelines)
+/** Этапы, которые можно поставить сделке приложения: открытые этапы «Продаж» в порядке amo + «Успешно реализовано». */
+export function appStages(statuses: { id: number; name: string; sort: number }[]): string[] {
+  return [...statuses]
+    .sort((a, b) => a.sort - b.sort)
+    .filter(s => s.id !== WON && s.id !== LOST && !/неразобран/i.test(s.name))
+    .map(s => s.name)
+    .concat(WON_STAGE)
+}
+
+export async function salesStatuses() {
+  const sales = findSalesPipeline(await getPipelines())
   if (!sales) throw new Error('В amo не найдена воронка «Продажи»')
+  return sales
+}
+
+async function appDeals(now: number): Promise<{ rows: AppDealRow[]; staff: { id: string; name: string }[] }> {
+  const svc = createServiceClient()
+  const since = new Date(now - CLOSED_DAYS * 86_400_000).toISOString()
+  const [deals, users] = await Promise.all([
+    svc.from('deals').select(APP_DEAL_COLS)
+      .eq('system_of_record', 'app').is('archived_at', null)
+      .or(`and(lost_at.is.null,won_at.is.null),lost_at.gte.${since},won_at.gte.${since}`)
+      .order('created_at', { ascending: false }).limit(1000),
+    svc.from('users').select('id, name, role').in('role', ['admin', 'ceo', 'manager', 'commercial']),
+  ])
+  if (deals.error) throw new Error(`сделки приложения: ${deals.error.message}`)
+  const staff = ((users.data ?? []) as { id: string; name: string | null }[])
+    .filter(u => u.name).map(u => ({ id: u.id, name: u.name! }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+  return { rows: (deals.data ?? []) as AppDealRow[], staff }
+}
+
+export async function fetchSalesBoard(now = Date.now()): Promise<Board> {
+  const sales = await salesStatuses()
   const statuses = sales._embedded.statuses
   const openIds = statuses.filter(s => s.id !== WON && s.id !== LOST).map(s => s.id)
   const closedFrom = String(Math.floor((now - CLOSED_DAYS * 86_400_000) / 1000))
 
-  const [open, closed, people, reasons] = await Promise.all([
+  const [open, closed, people, reasons, app] = await Promise.all([
     amoGetAll<AmoBoardLead>('/leads', { with: 'contacts', ...statusFilter(sales.id, openIds) }, 'leads'),
     amoGetAll<AmoBoardLead>('/leads', { with: 'contacts,loss_reason', ...statusFilter(sales.id, [WON, LOST]), 'filter[closed_at][from]': closedFrom }, 'leads'),
     getAmoUserNames(),
     amoGet<{ _embedded?: { loss_reasons?: { id: number; name: string }[] } }>('/leads/loss_reasons', {}, 3600),
+    appDeals(now),
   ])
 
   // amo без фильтра по закрытию отдал бы всё; страхуемся и на своей стороне.
@@ -67,12 +107,22 @@ export async function fetchSalesBoard(now = Date.now()): Promise<Board> {
   const contacts = await contactsById(contactIds)
   const names = new Map(people.map(p => [p.id, p.name]))
   const lossReasons = new Map((reasons?._embedded?.loss_reasons ?? []).map(r => [r.id, r.name]))
-  const cards = leads.map(l => toCard(l, contacts, names, lossReasons, getDomain(), now))
+  const cards: BoardCard[] = leads.map(l => toCard(l, contacts, names, lossReasons, getDomain(), now))
 
-  const responsibleIds = new Set(cards.map(c => c.responsibleId))
+  // Сделка приложения с этапом, которого больше нет в amo, встаёт в первую колонку, а не пропадает.
+  const staffNames = new Map(app.staff.map(s => [s.id, s.name]))
+  const firstOpen = [...statuses].sort((a, b) => a.sort - b.sort).find(s => s.id !== WON && s.id !== LOST && !/неразобран/i.test(s.name))
+  for (const row of app.rows) {
+    const stageId = appStageId(row, statuses) ?? firstOpen?.id
+    if (stageId != null) cards.push(appDealCard(row, stageId, staffNames, now))
+  }
+
   return {
     columns: buildColumns(statuses, cards),
-    people: people.filter(p => responsibleIds.has(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    people: [...new Set(cards.map(c => c.responsible).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'ru')),
+    stages: appStages(statuses),
+    staff: app.staff,
+    lossReasons: [...lossReasons.values()],
     fetchedAt: new Date(now).toISOString(),
     closedDays: CLOSED_DAYS,
   }
