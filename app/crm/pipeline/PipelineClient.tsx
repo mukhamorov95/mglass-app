@@ -1,9 +1,15 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { columnTotal, matchCard, type BoardCard, type BoardColumn, type BoardFilter } from '@/lib/crm/pipelineBoard'
+import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
+import { defaultNextStep, NextStepPicker } from './NextStepPicker'
 
-type Board = { columns: BoardColumn[]; people: { id: number; name: string }[]; fetchedAt: string; closedDays: number }
+type Board = {
+  columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
+  lossReasons: string[]; fetchedAt: string; closedDays: number
+}
 
 const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 const dt = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' })
@@ -39,6 +45,11 @@ export default function PipelineClient() {
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const boxRef = useRef<HTMLDivElement>(null)
+  const [creating, setCreating] = useState(false)
+  const [drag, setDrag] = useState<BoardCard | null>(null)
+  const [over, setOver] = useState<number | null>(null)
+  const [losing, setLosing] = useState<BoardCard | null>(null)
+  const [moveErr, setMoveErr] = useState<string | null>(null)
 
   // Состояние меняется только в колбэке ответа, не в теле эффекта.
   const load = useCallback((fresh = false) =>
@@ -48,6 +59,31 @@ export default function PipelineClient() {
       .finally(() => setLoading(false)), [])
   useEffect(() => { load() }, [load])
   const refresh = () => { setLoading(true); load(true) }
+
+  // Перенос сделки приложения в другую колонку: сразу на экране, при ошибке — обратно.
+  const place = (card: BoardCard, toId: number, patch: Partial<BoardCard> = {}) =>
+    setBoard(b => b && ({
+      ...b,
+      columns: b.columns.map(c => ({
+        ...c,
+        cards: c.id === toId
+          ? [{ ...card, ...patch, stageId: toId }, ...c.cards.filter(x => !(x.origin === card.origin && x.id === card.id))]
+          : c.cards.filter(x => !(x.origin === card.origin && x.id === card.id)),
+      })),
+    }))
+  const move = async (card: BoardCard, col: BoardColumn, reason?: string) => {
+    if (card.origin !== 'app' || card.stageId === col.id) return
+    if (col.kind === 'lost' && !reason) { setLosing({ ...card, stageId: col.id }); return }
+    const fromId = card.stageId
+    const nowIso = new Date().toISOString()
+    place(card, col.id, col.kind === 'open' ? { closedAt: null, lossReason: null } : { closedAt: nowIso, lossReason: reason ?? null })
+    setMoveErr(null)
+    const body = col.kind === 'lost' ? { lost: true, reason } : { stage: col.kind === 'won' ? WON_STAGE : col.name }
+    const r = await fetch(`/api/crm/deals/${card.id}/stage`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) { place(card, fromId); setMoveErr(j.error ?? `Этап не сменился (${r.status})`) }
+    else if (j.warning) setMoveErr(j.warning)
+  }
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => { if (open && boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false) }
@@ -77,7 +113,7 @@ export default function PipelineClient() {
   const totalOpen = (board?.columns ?? []).filter(c => c.kind === 'open').reduce((s, c) => s + c.cards.length, 0)
   const chips = [
     preset !== 'all' ? PRESETS.find(p => p.key === preset)?.label : null,
-    extra.responsibleIds?.length ? `Ответственный: ${extra.responsibleIds.length}` : null,
+    extra.responsibles?.length ? `Ответственный: ${extra.responsibles.join(', ')}` : null,
     extra.stageIds?.length ? `Этап: ${extra.stageIds.length}` : null,
     extra.tags?.length ? `Теги: ${extra.tags.join(', ')}` : null,
     extra.sources?.length ? `Источник: ${extra.sources.join(', ')}` : null,
@@ -94,8 +130,9 @@ export default function PipelineClient() {
         <div className="min-w-0">
           <div className="text-[15px] font-semibold">Воронка «Продажи»</div>
           <div className="text-[11.5px] text-[#9a9a95]">
-            из amoCRM, только чтение · открытых {shownOpen === totalOpen ? totalOpen : `${shownOpen} из ${totalOpen}`}
-            {board ? ` · обновлено ${tm(board.fetchedAt)}` : ''}
+            {board
+              ? <>amo — только чтение, свои сделки — в приложении · открытых {shownOpen === totalOpen ? totalOpen : `${shownOpen} из ${totalOpen}`} · amo на {tm(board.fetchedAt)}</>
+              : 'собираю сделки из amo, первый раз до 20 секунд'}
           </div>
         </div>
         <div ref={boxRef} className="relative min-w-[260px] max-w-[560px] flex-1">
@@ -117,11 +154,8 @@ export default function PipelineClient() {
               </div>
               <div className="grid grid-cols-[100px_1fr] items-start gap-x-2.5 gap-y-2 p-3 text-[12.5px]">
                 <span className="pt-1 text-[#9a9a95]">Ответственный</span>
-                <select multiple value={(extra.responsibleIds ?? []).map(String)} size={Math.min(5, board.people.length)}
-                  onChange={e => setExtra(x => ({ ...x, responsibleIds: [...e.target.selectedOptions].map(o => Number(o.value)) }))}
-                  className="rounded border border-[#e4e4e0] px-1 py-0.5">
-                  {board.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                <Chips values={board.people} on={extra.responsibles ?? []}
+                  onToggle={v => setExtra(x => { const cur = x.responsibles ?? []; return { ...x, responsibles: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
                 <span className="pt-1 text-[#9a9a95]">Этап</span>
                 <select multiple value={(extra.stageIds ?? []).map(String)} size={5}
                   onChange={e => setExtra(x => ({ ...x, stageIds: [...e.target.selectedOptions].map(o => Number(o.value)) }))}
@@ -147,20 +181,27 @@ export default function PipelineClient() {
             </div>
           )}
         </div>
-        <button onClick={refresh} disabled={loading} className="ml-auto rounded-md border border-[#e4e4e0] bg-white px-3 py-1.5 text-[12.5px] hover:bg-[#f5f5f3] disabled:opacity-50">
+        <button onClick={() => setCreating(true)} disabled={!board}
+          className="ml-auto rounded-md bg-[#111110] px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#2a2a28] disabled:opacity-40">+ Новая сделка</button>
+        <button onClick={refresh} disabled={loading} className="rounded-md border border-[#e4e4e0] bg-white px-3 py-1.5 text-[12.5px] hover:bg-[#f5f5f3] disabled:opacity-50">
           {loading ? 'Загрузка…' : 'Обновить'}
         </button>
       </div>
 
+      {moveErr && <div className="mx-4 mt-3 rounded-md border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{moveErr}</div>}
       {err && <div className="m-4 rounded-md border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{err}</div>}
-      {!board && !err && <div className="p-6 text-[13px] text-[#9a9a95]">Загружаю сделки из amo…</div>}
+      {!board && !err && <div className="p-6 text-[13px] text-[#9a9a95]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу…</div>}
 
       {board && (
         <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto p-3">
           {columns.map(col => {
             const zoneKey = col.kind !== 'open' ? col.kind : col.zone ? String(col.zone) : 'none'
             return (
-              <section key={col.id} className="flex w-[264px] shrink-0 flex-col rounded-md bg-[#ecece8]/60">
+              <section key={col.id}
+                onDragOver={e => { if (drag && drag.stageId !== col.id) { e.preventDefault(); setOver(col.id) } }}
+                onDragLeave={() => setOver(o => (o === col.id ? null : o))}
+                onDrop={e => { e.preventDefault(); setOver(null); if (drag) move(drag, col); setDrag(null) }}
+                className={`flex w-[264px] shrink-0 flex-col rounded-md ${over === col.id ? 'bg-[#dfe7f3] ring-2 ring-[#1f5fbf]/40' : 'bg-[#ecece8]/60'}`}>
                 <header className="px-2.5 pb-2 pt-2">
                   <div className={`mb-1.5 h-[3px] rounded ${ZONE_BAR[zoneKey]}`} title={col.zone ? `Зона ${col.zone}` : col.kind === 'open' ? 'Этап вне таблицы зон' : ''} />
                   <div className="truncate text-[12px] font-semibold uppercase tracking-wide" title={col.name}>{col.name}</div>
@@ -169,13 +210,27 @@ export default function PipelineClient() {
                   </div>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-                  {col.cards.map(c => <DealCard key={c.id} c={c} kind={col.kind} />)}
+                  {col.cards.map(c => <DealCard key={`${c.origin}-${c.id}`} c={c} kind={col.kind}
+                    onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null) }} />)}
                   {col.cards.length === 0 && <div className="px-1 py-3 text-center text-[12px] text-[#9a9a95]">пусто</div>}
                 </div>
               </section>
             )
           })}
         </div>
+      )}
+
+      {creating && board && (
+        <NewDealModal board={board} all={all} onClose={() => setCreating(false)} />
+      )}
+      {losing && board && (
+        <LossModal reasons={board.lossReasons} onClose={() => setLosing(null)}
+          onPick={reason => {
+            const col = board.columns.find(c => c.kind === 'lost')
+            const card = all.find(x => x.origin === 'app' && x.id === losing.id)
+            setLosing(null)
+            if (col && card) move(card, col, reason)
+          }} />
       )}
     </div>
   )
@@ -193,7 +248,8 @@ function Chips({ values, on, onToggle }: { values: string[]; on: string[]; onTog
   )
 }
 
-function DealCard({ c, kind }: { c: BoardCard; kind: BoardColumn['kind'] }) {
+function DealCard({ c, kind, onDragStart, onDragEnd }: { c: BoardCard; kind: BoardColumn['kind']; onDragStart: () => void; onDragEnd: () => void }) {
+  const app = c.origin === 'app'
   const task =
     kind !== 'open' ? null
       : c.taskState === 'none' ? <span className="text-[#d38a12]">нет задач</span>
@@ -201,8 +257,10 @@ function DealCard({ c, kind }: { c: BoardCard; kind: BoardColumn['kind'] }) {
           : c.taskState === 'today' ? <span className="text-[#2f8a4c]">сегодня {c.taskAt ? tm(c.taskAt) : ''}</span>
             : <span className="text-[#2f8a4c]">{c.taskAt ? dt(c.taskAt) : ''}</span>
   return (
-    <a href={c.url} target="_blank" rel="noreferrer"
-      className="mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-md border border-[#e4e4e0] bg-white px-2.5 py-2 hover:border-[#c9c9c4]">
+    <a href={c.url} target={app ? undefined : '_blank'} rel="noreferrer"
+      draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
+      title={app ? 'Сделка в приложении — перетащите на другой этап' : 'Сделка в amo — откроется в amo'}
+      className={`mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-md border bg-white px-2.5 py-2 hover:border-[#c9c9c4] ${app ? 'cursor-grab border-l-[3px] border-[#e4e4e0] border-l-[#111110]' : 'border-[#e4e4e0]'}`}>
       <span className="grid h-[30px] w-[30px] place-items-center rounded-full text-[11.5px] font-semibold text-white" style={{ background: AVA[hash(c.responsible ?? String(c.responsibleId)) % AVA.length] }} title={c.responsible ?? ''}>
         {initials(c.responsible)}
       </span>
@@ -212,7 +270,8 @@ function DealCard({ c, kind }: { c: BoardCard; kind: BoardColumn['kind'] }) {
           <span className="whitespace-nowrap text-[11.5px] text-[#9a9a95]">{dt(kind === 'open' ? c.createdAt : c.closedAt ?? c.updatedAt)}</span>
         </span>
         <span className="mt-px block truncate text-[13px] text-[#1f5fbf]" title={c.name}>{c.name}</span>
-        <span className="mt-px block truncate text-[12px] text-[#55554f]">{c.responsible ?? 'ответственный не найден'}{c.orderNo ? ` · № ${c.orderNo}` : ''}</span>
+        <span className="mt-px block truncate text-[12px] text-[#55554f]">{app && <span className="mr-1 rounded bg-[#111110] px-1 text-[10.5px] text-white">приложение</span>}{c.responsible ?? 'ответственный не найден'}{c.orderNo ? ` · № ${c.orderNo}` : ''}</span>
+        {app && c.nextTitle && kind === 'open' && <span className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[#c0392b]' : 'text-[#55554f]'}`}>→ {c.nextTitle}</span>}
         {c.lossReason && <span className="mt-0.5 block truncate text-[12px] text-[#a3322a]">{c.lossReason}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-1 text-[12px]">
           {c.tags.map(t => <span key={t} className={`rounded px-1.5 text-[11px] leading-[18px] ${TAG_TONES[hash(t) % TAG_TONES.length]}`}>{t}</span>)}
@@ -221,5 +280,120 @@ function DealCard({ c, kind }: { c: BoardCard; kind: BoardColumn['kind'] }) {
         </span>
       </span>
     </a>
+  )
+}
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', k)
+    return () => document.removeEventListener('keydown', k)
+  }, [onClose])
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="max-h-[92vh] w-[520px] max-w-full overflow-y-auto rounded-lg bg-white shadow-[0_16px_48px_rgba(0,0,0,.2)]">
+        <div className="flex items-center justify-between border-b border-[#e4e4e0] px-4 py-3">
+          <div className="text-[15px] font-semibold">{title}</div>
+          <button onClick={onClose} className="text-[18px] leading-none text-[#9a9a95] hover:text-[#111110]">×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function NewDealModal({ board, all, onClose }: { board: Board; all: BoardCard[]; onClose: () => void }) {
+  const router = useRouter()
+  const openStages = board.stages.filter(s => s !== WON_STAGE)
+  const [f, setF] = useState({ client_name: '', phone: '', product: '', price: '', stage: openStages[0] ?? '', manager_id: '', comment: '' })
+  const [tags, setTags] = useState<string[]>([])
+  const [next, setNext] = useState(defaultNextStep)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF(x => ({ ...x, [k]: e.target.value }))
+  const digits = f.phone.replace(/\D/g, '').slice(-10)
+  // Тот же номер уже есть в воронке — показать, чтобы не завести дубль.
+  const dupes = digits.length === 10 ? all.filter(c => c.phones.includes(digits)).slice(0, 3) : []
+  const submit = async () => {
+    setBusy(true); setError(null)
+    const r = await fetch('/api/crm/deals', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...f, tags, price: f.price.replace(/\D/g, ''), next }),
+    })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) { setBusy(false); setError(j.error ?? `Не сохранилось (${r.status})`); return }
+    router.push(`/deal/${j.id}`)
+  }
+  const input = 'h-8 w-full rounded-md border border-[#e4e4e0] px-2.5 text-[13px] outline-none focus:border-[#9a9a95]'
+  return (
+    <Modal title="Новая сделка" onClose={onClose}>
+      <div className="grid grid-cols-[120px_1fr] items-center gap-x-3 gap-y-2.5 px-4 py-3 text-[13px]">
+        <span className="text-[#9a9a95]">Клиент</span>
+        <input autoFocus value={f.client_name} onChange={set('client_name')} placeholder="Имя" className={input} />
+        <span className="text-[#9a9a95]">Телефон</span>
+        <input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="+7" className={input} />
+        {dupes.length > 0 && <>
+          <span />
+          <div className="rounded-md bg-[#fbf1e8] px-2.5 py-1.5 text-[12px] text-[#9a5a2d]">
+            Этот номер уже в воронке: {dupes.map(d => <a key={`${d.origin}-${d.id}`} href={d.url} target={d.origin === 'amo' ? '_blank' : undefined} rel="noreferrer" className="underline">{d.name}</a>).reduce<React.ReactNode[]>((a, x, i) => (i ? [...a, ', ', x] : [x]), [])}
+          </div>
+        </>}
+        <span className="self-start pt-1 text-[#9a9a95]">Откуда <span className="text-[#c0392b]">*</span></span>
+        <div className="flex flex-wrap gap-1">
+          {SOURCE_TAGS.map(t => (
+            <button key={t} type="button" onClick={() => setTags(x => (x.includes(t) ? x.filter(y => y !== t) : [...x, t]))}
+              className={`rounded px-2 text-[12px] leading-6 ${TAG_TONES[hash(t) % TAG_TONES.length]} ${tags.includes(t) ? 'ring-[1.5px] ring-current' : 'opacity-55 hover:opacity-100'}`}>{t}</button>
+          ))}
+        </div>
+        <span className="self-start pt-1 text-[#9a9a95]">Изделие</span>
+        <div className="flex flex-wrap gap-1">
+          {PRODUCTS.map(p => (
+            <button key={p} type="button" onClick={() => setF(x => ({ ...x, product: x.product === p ? '' : p }))}
+              className={`rounded border px-2 text-[12px] leading-6 ${f.product === p ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] hover:border-[#9a9a95]'}`}>{p}</button>
+          ))}
+        </div>
+        <span className="text-[#9a9a95]">Бюджет, ₽</span>
+        <input value={f.price} onChange={set('price')} inputMode="numeric" placeholder="если клиент назвал" className={input} />
+        <span className="text-[#9a9a95]">Этап</span>
+        <select value={f.stage} onChange={set('stage')} className={input}>
+          {openStages.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <span className="text-[#9a9a95]">Ответственный</span>
+        <select value={f.manager_id} onChange={set('manager_id')} className={input}>
+          <option value="">я</option>
+          {board.staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <span className="self-start pt-1 text-[#9a9a95]">Следующий шаг <span className="text-[#c0392b]">*</span></span>
+        <NextStepPicker value={next} onChange={setNext} />
+        <span className="self-start pt-1 text-[#9a9a95]">Комментарий</span>
+        <textarea value={f.comment} onChange={set('comment')} rows={3} placeholder="Что хочет клиент, размеры, адрес" className="w-full rounded-md border border-[#e4e4e0] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#9a9a95]" />
+      </div>
+      {error && <div className="mx-4 mb-2 rounded-md bg-[#fdf0ee] px-3 py-2 text-[12.5px] text-[#a3322a]">{error}</div>}
+      <div className="flex items-center justify-between gap-2 border-t border-[#e4e4e0] px-4 py-3">
+        <span className="text-[11.5px] text-[#9a9a95]">Сделка заводится только в приложении, в amo не попадёт</span>
+        <div className="flex gap-2">
+          <button onClick={onClose} className="rounded-md px-3 py-1.5 text-[13px] text-[#55554f] hover:bg-[#f5f5f3]">Отмена</button>
+          <button onClick={submit} disabled={busy || tags.length === 0 || (!f.client_name.trim() && !f.phone.trim())}
+            className="rounded-md bg-[#111110] px-3.5 py-1.5 text-[13px] font-medium text-white disabled:opacity-40">{busy ? 'Сохраняю…' : 'Создать'}</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function LossModal({ reasons, onPick, onClose }: { reasons: string[]; onPick: (r: string) => void; onClose: () => void }) {
+  const [own, setOwn] = useState('')
+  return (
+    <Modal title="Почему не реализована?" onClose={onClose}>
+      <div className="flex flex-col p-2">
+        {reasons.map(r => (
+          <button key={r} onClick={() => onPick(r)} className="rounded px-3 py-2 text-left text-[13px] hover:bg-[#f5f5f3]">{r}</button>
+        ))}
+        <div className="mt-1 flex gap-2 border-t border-[#e4e4e0] px-1 pt-2">
+          <input value={own} onChange={e => setOwn(e.target.value)} placeholder="Своя причина" className="h-8 flex-1 rounded-md border border-[#e4e4e0] px-2.5 text-[13px] outline-none" />
+          <button disabled={!own.trim()} onClick={() => onPick(own.trim())} className="rounded-md bg-[#111110] px-3 text-[13px] text-white disabled:opacity-40">Готово</button>
+        </div>
+      </div>
+    </Modal>
   )
 }

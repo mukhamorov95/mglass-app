@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
 import { parseLeadConfig, leadConfigLine } from '@/lib/configurator/leadPayload'
 import { dealStage, dealValue, emptyArtifacts } from '@/lib/b2c/dealProgress'
+import { appStages, salesStatuses } from '@/lib/crm/pipelineFetch'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +19,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   const svc = createServiceClient()
   const { data: deal, error } = await svc.from('deals')
-    .select('id, client_name, phone, phone_key, address, manager_id, amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at')
+    .select('id, client_name, phone, phone_key, address, manager_id, amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at, system_of_record, title, stage, stage_changed_at, price, product, tags, won_at')
     .eq('id', dealId).maybeSingle()
   if (error || !deal) return NextResponse.json({ error: 'Сделка не найдена' }, { status: 404 })
   if (!canSeeDeal(actor, deal as { created_by: string | null; manager_id: string | null })) {
@@ -69,8 +70,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const money = dealValue(art)
   const stage = dealStage(art)
 
+  // Сделка приложения (CRM Р4а) ведёт этап воронки руками — отдаём список этапов для выбора.
+  let funnelStages: string[] | null = null
+  if ((deal as { system_of_record?: string }).system_of_record === 'app') {
+    funnelStages = await salesStatuses().then(s => appStages(s._embedded.statuses), () => null)
+  }
+
   return NextResponse.json(
-    { deal, calculations: calcs ?? [], siblings, stage, money, siteLeads },
+    { deal, calculations: calcs ?? [], siblings, stage, money, siteLeads, funnelStages },
     { headers: { 'Cache-Control': 'no-store' } })
 }
 

@@ -26,6 +26,8 @@ export type TaskState = 'none' | 'late' | 'today' | 'future'
 
 export type BoardCard = {
   id: number
+  // 'amo' — сделка amo (только чтение, ссылка в amo); 'app' — заведена в приложении.
+  origin: 'amo' | 'app'
   stageId: number
   name: string
   contact: string | null
@@ -36,12 +38,15 @@ export type BoardCard = {
   product: string | null
   orderNo: string | null
   responsibleId: number
+  responsibleUuid?: string | null
   responsible: string | null
   createdAt: string
   updatedAt: string
   closedAt: string | null
   taskState: TaskState
   taskAt: string | null
+  // Текст следующего шага (сделки приложения; у amo — только время задачи).
+  nextTitle?: string | null
   lossReason: string | null
   url: string
 }
@@ -92,6 +97,7 @@ export function toCard(
   const c = main ? contacts.get(main.id) : undefined
   return {
     id: l.id,
+    origin: 'amo',
     stageId: l.status_id,
     name: l.name || `Сделка #${l.id}`,
     contact: c?.name ?? null,
@@ -138,7 +144,8 @@ export function buildColumns(
 export type BoardFilter = {
   q?: string
   stageIds?: number[]
-  responsibleIds?: number[]
+  // По имени: одно имя у человека и в amo (через users.amo_user_id), и в приложении.
+  responsibles?: string[]
   tags?: string[]
   sources?: string[]
   products?: string[]
@@ -153,7 +160,7 @@ const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
 
 export function matchCard(c: BoardCard, f: BoardFilter, now: number): boolean {
   if (f.stageIds?.length && !f.stageIds.includes(c.stageId)) return false
-  if (f.responsibleIds?.length && !f.responsibleIds.includes(c.responsibleId)) return false
+  if (f.responsibles?.length && !(c.responsible && f.responsibles.includes(c.responsible))) return false
   if (f.tags?.length && !c.tags.some(t => f.tags!.some(x => norm(x) === norm(t)))) return false
   if (f.sources?.length && !(c.source && f.sources.includes(c.source))) return false
   if (f.products?.length && !(c.product && f.products.some(p => c.product!.split(', ').includes(p)))) return false

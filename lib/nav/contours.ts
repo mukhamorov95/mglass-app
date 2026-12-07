@@ -171,6 +171,8 @@ const CEO: NavEntry[] = [
   { href: '/cfo',                label: 'Дашборд CFO',       icon: '📊' },
   { href: '/cfo/wednesday',      label: 'Среда · ФП',        icon: '🗓' },
   { href: '/accounting',         label: 'Бухгалтерия',       icon: '🧾' },
+  { href: '/accounting/shipments', label: 'Отгрузки',        icon: '🚚' },
+  { href: '/accounting/upd',     label: 'УПД',               icon: '📄' },
   { href: '/cfo/receivables',    label: 'Дебиторка',         icon: '💸' },
   { href: '/cfo/invoices',       label: 'Реестр счетов',     icon: '📄' },
   { href: '/cfo/cashflow',       label: 'ДДС · календарь',   icon: '📅' },
