@@ -1,0 +1,35 @@
+'use client'
+
+import { useState } from 'react'
+
+// «Позвонить» через АТС: она звонит на внутренний номер нажавшего, он берёт трубку —
+// АТС набирает клиента. Звонок и запись остаются в АТС и приходят в ленту клиента.
+// Рядом — обычный набор с телефона, если АТС недоступна или менеджер на выезде.
+export default function CallButton({ dealId, phone, compact }: { dealId: number; phone: string; compact?: boolean }) {
+  const [state, setState] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'err'; text?: string }>({ kind: 'idle' })
+  if (!phone) return null
+
+  const call = async () => {
+    setState({ kind: 'busy' })
+    try {
+      const r = await fetch('/api/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deal_id: dealId }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j.error ?? `ошибка ${r.status}`)
+      if (!j.ok) throw new Error(String(j.result?.comment ?? 'АТС не приняла звонок'))
+      setState({ kind: 'ok', text: j.ownExt ? `АТС звонит вам на ${j.ext} — возьмите трубку` : `АТС звонит на общий номер ${j.ext}: свой внутренний номер задайте в «Пользователях»` })
+    } catch (e) {
+      setState({ kind: 'err', text: `Не позвонили: ${(e as Error).message}` })
+    }
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <button onClick={call} disabled={state.kind === 'busy'}
+        className={`rounded-lg border border-[#e4e4e0] px-2.5 py-1 text-[13px] hover:border-[#9a9a95] disabled:opacity-50 ${compact ? 'text-[#6b6b66]' : 'font-medium text-[#111110]'}`}>
+        {state.kind === 'busy' ? 'Соединяю…' : 'Позвонить'}
+      </button>
+      <a href={`tel:${phone}`} title="Набрать с этого телефона, без АТС" className="text-[12px] text-[#9a9a95] hover:text-[#111110]">с телефона</a>
+      {state.text && <span className={`text-[12px] ${state.kind === 'err' ? 'text-[#a3322a]' : 'text-[#2f8a4c]'}`}>{state.text}</span>}
+    </span>
+  )
+}

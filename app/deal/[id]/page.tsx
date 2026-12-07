@@ -1,6 +1,7 @@
 'use client'
 
 import DealTasks from './DealTasks'
+import CallButton from '@/app/crm/CallButton'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
@@ -478,6 +479,7 @@ export default function DealPage() {
               {deal.phone && telHref(deal.phone) ? (
                 <>
                   <a href={telHref(deal.phone)!} className="text-[#111110] font-medium hover:underline">{formatPhone(deal.phone)}</a>
+                  <CallButton dealId={deal.id} phone={deal.phone} />
                   <a href={waHref(deal.phone)!} target="_blank" rel="noopener noreferrer"
                     className="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[#e4e4e0] text-[#4b4b47] hover:border-[#2f8f5b] hover:text-[#2f8f5b] transition-colors">WhatsApp</a>
                 </>
