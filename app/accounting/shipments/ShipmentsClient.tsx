@@ -10,7 +10,7 @@ import type { ViewOrder, ViewShipment } from '@/lib/accounting/shipmentsView'
 // Экран только читает. Неизвестная сумма пишется «неизвестно», а не 0 ₽.
 
 type Totals = {
-  shipments: number; orders: number; pieces: number
+  shipments: number; orders: number; pieces: number; piecesKnown: boolean
   amount: number | null; ordersWithoutAmount: number
 }
 type Data = { from: string; to: string; shipments: ViewShipment[]; totals: Totals }
@@ -145,7 +145,7 @@ export default function ShipmentsClient() {
             {t && (
               <div className="ml-auto text-right">
                 <div className="text-[13px] text-[#6b6b66]">
-                  {t.shipments} отгр. · {t.orders} зак. · {t.pieces} шт.
+                  {t.shipments} отгр. · {t.orders} зак.{t.piecesKnown ? ` · ${t.pieces} шт.` : ''}
                 </div>
                 <div className="text-[18px] font-bold text-[#111110]">
                   {t.amount != null ? fmtRub(t.amount) : 'сумма неизвестна'}
@@ -188,7 +188,7 @@ export default function ShipmentsClient() {
               </span>
             </div>
             <div className="text-[12px] text-[#9a9a95] mt-0.5">
-              {s.ordersCount} зак. · {s.pieces} шт.{s.weightKg != null ? ` · ${fmtKg(s.weightKg)}` : ''}
+              {s.ordersCount} зак.{s.piecesKnown ? ` · ${s.pieces} шт.` : ''}{s.weightKg != null ? ` · ${fmtKg(s.weightKg)}` : ''}
               {s.ordersWithoutAmount > 0 ? ` · без суммы: ${s.ordersWithoutAmount} зак.` : ''}
             </div>
             <div className="mt-2">

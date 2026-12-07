@@ -86,6 +86,8 @@ export type ViewShipment = {
   amount: number | null
   /** Сколько заказов ушло без суммы — экран подписывает итог «неполный». */
   ordersWithoutAmount: number
+  /** false — ни у одного заказа отгрузки позиций нет, штуки неизвестны (а не ноль). */
+  piecesKnown: boolean
 }
 
 // Number(null) и Number('') дают 0 — неизвестное превратилось бы в «0 ₽» на экране
@@ -202,6 +204,7 @@ export function buildShipmentsView(input: {
       orders: viewOrders,
       ordersCount: viewOrders.length,
       pieces: viewOrders.reduce((s, o) => s + o.pieces, 0),
+      piecesKnown: viewOrders.some(o => o.linesKnown),
       weightKg: weights.length ? Math.round(weights.reduce((s, v) => s + v, 0) * 10) / 10 : null,
       amount: withAmount.length ? Math.round(withAmount.reduce((s, o) => s + (o.amount as number), 0) * 100) / 100 : null,
       ordersWithoutAmount: viewOrders.length - withAmount.length,
@@ -219,6 +222,7 @@ export function periodTotals(shipments: ViewShipment[]) {
     shipments: shipments.length,
     orders: shipments.reduce((s, x) => s + x.ordersCount, 0),
     pieces: shipments.reduce((s, x) => s + x.pieces, 0),
+    piecesKnown: shipments.some(s => s.piecesKnown),
     amount: amounts.length ? Math.round(amounts.reduce((s, v) => s + v, 0) * 100) / 100 : null,
     ordersWithoutAmount: shipments.reduce((s, x) => s + x.ordersWithoutAmount, 0),
   }
