@@ -219,7 +219,7 @@ export default function TodayClient({ userName }: { userName: string }) {
         </div>
 
         <aside className="flex flex-col gap-3">
-          <SpeedPanel h={health} />
+          {data?.seeAll && <SpeedPanel h={health} />}
           <ChannelsPanel h={health} now={now} />
         </aside>
       </div>
@@ -247,28 +247,64 @@ function BigTile({ n, l, d, tone, on, onClick }: { n: number; l: string; d: stri
   )
 }
 
+type ManagerRow = { name: string; episodes: number; replied: number; within: number; medianMin: number | null; noReply: number; missedCalls: number; missedNoCallback: number; byReplier: number }
+
+// Скорость ответа по менеджерам для РОПа: за сегодня или 7 дней. Менеджер — ответственный за клиента,
+// у незакреплённого клиента — тот, кто ответил (правило statsByManager в lib/crm/responseStats.ts).
 function SpeedPanel({ h }: { h: Health | null }) {
-  const s = h?.stats
+  const [days, setDays] = useState<1 | 7>(7)
+  const [rows, setRows] = useState<{ days: number; list: ManagerRow[]; truncated: boolean } | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    fetch(`/api/crm/inbox/health${days === 1 ? '?days=1' : ''}`, { cache: 'no-store' })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? `ошибка ${r.status}`); return j })
+      .then(j => { setRows({ days, list: j.byOwner ?? [], truncated: !!j.truncated }); setErr(null) }, e => setErr((e as Error).message))
+  }, [days])
+  const list = rows?.days === days ? rows.list : null
+  const tot = list?.reduce((a, r) => ({ eps: a.eps + r.episodes, within: a.within + r.within, noCb: a.noCb + r.missedNoCallback }), { eps: 0, within: 0, noCb: 0 })
+  if (h === null && !list && !err) return <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3 text-[12px] text-[#9a9a95]">Загружаю…</div>
   return (
     <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
       <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
-        Скорость ответа <Help tip="Первый ответ на обращение в рабочих минутах, норматив 15 минут. Знаменатель — все обращения за 7 дней." />
+        Скорость ответа
+        <Help tip="Первый ответ на обращение в рабочих минутах (9–18 МСК, будни), норматив 15 минут. Менеджер — ответственный за клиента; если клиент не закреплён — тот, кто ответил. «Без ответа» — обращения, на которые ещё никто не ответил, «не перезвонили» — пропущенные звонки без перезвона." />
+        <span className="ml-auto inline-flex rounded-md bg-[#efefec] p-0.5 normal-case tracking-normal">
+          {([[1, 'Сегодня'], [7, '7 дней']] as const).map(([v, l]) => (
+            <button key={v} onClick={() => setDays(v)} className={`rounded px-2 py-px text-[11px] ${days === v ? 'bg-white font-semibold text-[#111110] shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[#5f5f5a]'}`}>{l}</button>
+          ))}
+        </span>
       </div>
-      {!s ? <div className="mt-2 text-[12px] text-[#9a9a95]">{h === null ? 'Загружаю…' : 'Нет данных'}</div> : (
+      {err && <div className="mt-2 text-[12px] text-[#b42318]">Не загрузилось: {err}</div>}
+      {!list && !err && <div className="mt-2 text-[12px] text-[#9a9a95]">Загружаю…</div>}
+      {list && tot && (
         <>
           <div className="mb-0.5 mt-1.5 flex items-baseline gap-1.5">
-            <b className="text-[22px] font-semibold tabular-nums">{s.within}</b>
-            <span className="tabular-nums text-[#9a9a95]">из {s.episodes}</span>
-            <span className="text-[#5f5f5a]">ответили за 15 мин · 7 дней</span>
+            <b className="text-[22px] font-semibold tabular-nums">{tot.within}</b>
+            <span className="tabular-nums text-[#9a9a95]">из {tot.eps}</span>
+            <span className="text-[#5f5f5a]">за 15 мин</span>
+            {tot.noCb > 0 && <span className="ml-auto rounded bg-[#fdecea] px-1.5 py-px text-[11px] font-semibold text-[#b42318]">не перезвонили {tot.noCb}</span>}
           </div>
-          <div className="mb-2 mt-1.5 h-1.5 overflow-hidden rounded-[3px] bg-[#f5f5f3]"><i className="block h-full bg-[#111110]" style={{ width: `${s.episodes ? Math.round(s.within / s.episodes * 100) : 0}%` }} /></div>
-          {s.byManager.map(m => (
-            <div key={m.name} className="grid grid-cols-[20px_1fr_auto] items-center gap-2 py-1 text-[12px]">
-              <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{m.name[0]}</span>
-              <span className="truncate">{m.name}</span>
-              <span className="tabular-nums text-[#5f5f5a]">{m.within} из {m.replied}</span>
-            </div>
-          ))}
+          <div className="mb-2 mt-1.5 h-1.5 overflow-hidden rounded-[3px] bg-[#f5f5f3]"><i className="block h-full bg-[#111110]" style={{ width: `${tot.eps ? Math.round(tot.within / tot.eps * 100) : 0}%` }} /></div>
+          {list.length === 0 && <div className="text-[12px] text-[#9a9a95]">{days === 1 ? 'Сегодня обращений ещё не было.' : 'Обращений не было.'}</div>}
+          {list.map(m => {
+            const share = m.episodes ? m.within / m.episodes : 0
+            return (
+              <div key={m.name} className="border-t border-[#f0f0ec] py-1.5 text-[12px] first-of-type:border-t-0">
+                <div className="flex items-center gap-2">
+                  <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{m.name[0]?.toUpperCase()}</span>
+                  <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                  <span className={`tabular-nums ${m.episodes >= 5 && share < 0.5 ? 'font-semibold text-[#b42318]' : 'text-[#111110]'}`}>{m.within} из {m.episodes}</span>
+                </div>
+                <div className="ml-[26px] text-[11px] text-[#9a9a95]">
+                  {m.medianMin != null ? `медиана ${m.medianMin} мин` : 'ответов нет'}
+                  {m.noReply > 0 && <> · <span className="text-[#a15c07]">без ответа {m.noReply}</span></>}
+                  {m.missedNoCallback > 0 && <> · <span className="text-[#b42318]">не перезвонили {m.missedNoCallback} из {m.missedCalls}</span></>}
+                  {m.byReplier > 0 && <span title="Клиент не закреплён — засчитано тому, кто ответил"> · {m.byReplier} по ответу</span>}
+                </div>
+              </div>
+            )
+          })}
+          {rows?.truncated && <div className="mt-1 text-[11px] text-[#a15c07]">Данные неполные: обращений больше 1000.</div>}
         </>
       )}
     </div>

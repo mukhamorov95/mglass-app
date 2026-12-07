@@ -139,7 +139,8 @@ describe('/api/calc/mirror — тот же экран, те же ворота', 
 
 // Перепись: любой API-маршрут, который зовёт движок себестоимости, обязан стоять
 // за гейтом роли. Список в чек-листе забывают; новый маршрут без гейта уронит тест.
-const COST_PRODUCERS = ['priceBuild', 'calcMirrorQuote']
+// mirrorCost — с #1276: маршрут зеркал считает себестоимость через lib/mirror/mirrorCost.
+const COST_PRODUCERS = ['priceBuild', 'calcMirrorQuote', 'mirrorCost']
 const ROLE_GATE = /\b(requirePageAccess|requireRole|requireOwner|requireAdmin|canSeeKitCost|canAccessRoute)\(/
 
 function routeFiles(dir: string): string[] {
