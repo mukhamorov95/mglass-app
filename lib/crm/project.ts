@@ -129,17 +129,25 @@ export async function projectSource(sb: SupabaseClient, src: Source, limit = 500
   if (cursor) q = q.gte(src.tsColumn, cursor)
   const { data, error } = await q.order(src.tsColumn, { ascending: true }).limit(limit)
   if (error) throw new Error(`${src.table}: ${error.message}`)
-  const rows = (data ?? []) as unknown as Record<string, unknown>[]
+  let rows = (data ?? []) as unknown as Record<string, unknown>[]
   if (!rows.length) return { source: src.name, read: 0, written: 0, skipped: 0, cursor }
+
+  let next = String(rows[rows.length - 1][src.tsColumn])
+  // Полная пачка из одной миллисекунды (импорт АТС 13.10 записал 639 звонков с одним
+  // fetched_at): дочитываем эту миллисекунду целиком и только потом шагаем курсором
+  // дальше. Раньше курсор перепрыгивал её после первых 500 строк, и 139 звонков не
+  // попали в ленту.
+  if (rows.length === limit && Date.parse(String(rows[0][src.tsColumn])) === Date.parse(next)) {
+    let all = sb.from(src.table).select(src.select).eq(src.tsColumn, next)
+    if (src.only) all = all.eq(src.only.column, src.only.value)
+    const { data: cluster, error: cErr } = await all
+    if (cErr) throw new Error(`${src.table}: ${cErr.message}`)
+    rows = (cluster ?? []) as unknown as Record<string, unknown>[]
+    next = new Date(Date.parse(next) + 1).toISOString()
+  }
 
   const items = rows.map(src.map).filter((i): i is ProjectedItem => i !== null)
   const written = await writeBatch(sb, items)
-
-  let next = String(rows[rows.length - 1][src.tsColumn])
-  // Пачка целиком из одной миллисекунды — без сдвига курсор встал бы навсегда.
-  if (rows.length === limit && cursor && Date.parse(next) === Date.parse(cursor)) {
-    next = new Date(Date.parse(next) + 1).toISOString()
-  }
   const { error: saveErr } = await sb.from('crm_projector_state')
     .upsert({ source: src.name, cursor_at: next, updated_at: new Date().toISOString() }, { onConflict: 'source' })
   if (saveErr) throw new Error(`cursor ${src.name}: ${saveErr.message}`)

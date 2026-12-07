@@ -27,6 +27,13 @@ describe('каналы Wazzup', () => {
     expect(item.activity).toMatchObject({ direction: 'in', author_kind: 'client', source: 'wazzup', external_id: 'w1', occurred_at: '2026-12-01T10:00:00.000Z', attachments: null })
   })
 
+  it('WhatsApp без телефона в пакете и исходящее WhatsApp всё равно несут телефон: звонок найдёт того же клиента', () => {
+    const noPhone = fromWazzupIncoming(inRow({ raw_payload_json: { contact: { name: 'Анна' } } }))!
+    expect(noPhone.channels).toEqual([{ kind: 'whatsapp', value: '9151291277' }, { kind: 'phone', value: '9151291277' }])
+    const out = fromWazzupOutgoing({ wazzup_message_id: 'o2', chat_id: '79151291277', chat_type: 'whatsapp', author_name: 'Яна', sent_from_app: false, message_type: 'text', text: 'Да', content_uri: null, sent_at: '2026-12-01T10:05:00Z', received_at: '2026-12-01T10:05:01Z' })!
+    expect(out.channels).toEqual([{ kind: 'whatsapp', value: '9151291277' }, { kind: 'phone', value: '9151291277' }])
+  })
+
   it('входящее без id Wazzup не теряется: ключ — id строки', () => {
     expect(fromWazzupIncoming(inRow({ wazzup_message_id: null }))!.activity.external_id).toBe('raw:u1')
   })

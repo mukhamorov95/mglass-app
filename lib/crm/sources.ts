@@ -57,7 +57,10 @@ export function wazzupChannel(chatType: unknown, chatId: unknown): Channel | nul
 }
 
 function withPhone(primary: Channel, phone: unknown): Channel[] {
-  const k = phoneKey(phone)
+  // Чат WhatsApp и есть номер телефона: без этого звонок с того же номера (в пакете
+  // Wazzup телефона нет у 649 из 5161 входящих, у исходящих — никогда) заводил бы
+  // второго клиента.
+  const k = phoneKey(phone) ?? (primary.kind === 'whatsapp' ? primary.value : null)
   return k ? [primary, { kind: 'phone', value: k }] : [primary]
 }
 
@@ -117,7 +120,7 @@ export function fromWazzupOutgoing(r: WazzupOutRow): ProjectedItem | null {
   const ch = wazzupChannel(r.chat_type, r.chat_id)
   if (!ch) return null
   return {
-    channels: [ch],
+    channels: withPhone(ch, null),
     name: null,
     activity: {
       kind: 'message',
