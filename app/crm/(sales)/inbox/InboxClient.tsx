@@ -378,9 +378,10 @@ export default function InboxClient() {
       : openApp ? null : 'Сделки ещё нет'
   const orderLine = openDeal ? `${openDeal.name}${openDeal.price ? ` · ${RUB(openDeal.price)}` : ''}` : openApp ? openApp.title ?? openApp.client_name ?? `Сделка #${openApp.id}` : null
   const task = tasks && tasks.dealId === openApp?.id ? nextTask(tasks.list) : null
-  // Первое событие в ленте — откуда пришёл; при обрезанной ленте (300 событий) берём только дату карточки.
-  const firstItem = loaded && !feed.hasMore ? feed.items[0] : undefined
-  const firstSeen = loaded ? [feed.contact.created_at ? fmtDay(feed.contact.created_at) : null, firstItem?.channel ? CH[firstItem.channel]?.label : null].filter(Boolean).join(' · ') : ''
+  // Откуда пришёл — первое событие ленты (карточка могла появиться позже: импорт переписки). Лента обрезана — «не раньше».
+  const firstItem = loaded ? feed.items[0] : undefined
+  const firstAt = [firstItem?.occurred_at, loaded ? feed.contact.created_at : undefined].filter((x): x is string => !!x).sort()[0]
+  const firstSeen = firstAt ? [`${loaded && feed.hasMore ? 'не позже ' : ''}${fmtDay(firstAt)}`, firstItem?.channel ? CH[firstItem.channel]?.label : null].filter(Boolean).join(' · ') : ''
   const amoWon = amo?.id === selected ? amo.deals.filter(d => d.won).length : 0
   const appWon = loaded ? (feed.deals ?? []).filter(d => d.won_at).length : 0
   const pastOrders = amo?.id !== selected && !appWon ? '…' : amoWon + appWon > 0 ? `${amoWon + appWon} оплаченн${amoWon + appWon === 1 ? 'ый' : 'ых'}` : 'нет'
