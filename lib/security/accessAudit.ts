@@ -71,6 +71,7 @@ export const SENSITIVE_TABLES = new Set([
   'pbx_calls',        // все звонки АТС: телефоны клиентов, кто и сколько говорил
   'inbound_events',   // сырые вебхуки Wazzup/АТС: тексты клиентов, телефоны, имена
   'contacts',         // клиенты розничной CRM: имена, закреплённый менеджер
+  'contact_assignments', // журнал автораспределения клиентов по менеджерам
   'contact_channels', // телефоны, WhatsApp, Telegram клиентов
   'activities',       // лента клиента: переписка и звонки
   'crm_projector_state', // служебный курсор разбора — только сервер

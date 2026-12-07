@@ -9,6 +9,6 @@ import CrmShell from './CrmShell'
 // Воронка · Сегодня · Входящие, без левого меню приложения, на телефоне — нижняя панель.
 export default async function CrmSalesLayout({ children }: { children: React.ReactNode }) {
   const role = await getRole()
-  if (!isOwnerRole(role) && !CRM_ROLES.includes(role ?? '')) redirect('/crm')
+  if (!isOwnerRole(role) && !CRM_ROLES.includes(role ?? '')) redirect('/crm/leads')
   return <CrmShell userName={await crmUserName()}>{children}</CrmShell>
 }

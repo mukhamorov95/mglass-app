@@ -103,7 +103,7 @@ export default function ManagerStatsPage() {
       <div className="max-w-[1200px] mx-auto px-4 py-5">
         <div className="flex items-center gap-3 flex-wrap mb-3">
           <h1 className="text-[18px] font-semibold text-[#111110]">🏆 Показатели менеджеров</h1>
-          <Link href="/crm" className="text-[12px] text-[#0071e3] hover:underline">→ Воронка</Link>
+          <Link href="/crm/pipeline" className="text-[12px] text-[#0071e3] hover:underline">→ Воронка</Link>
           <Link href="/sales" className="text-[12px] text-[#0071e3] hover:underline">→ Продажи M-Glass</Link>
         </div>
 
