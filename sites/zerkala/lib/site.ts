@@ -143,9 +143,9 @@ export const SITE = {
   // виджета для этого домена и маршрут его сделок в amo выбирает владелец.
   envyboxCode: process.env.NEXT_PUBLIC_ENVYBOX_CODE || "",
   yandexVerification: process.env.NEXT_PUBLIC_YANDEX_VERIFICATION || "",
-  // Цены «от» (content/prices.generated.ts, считает движок приложения) выходят на сайт
-  // только после «да» владельца на цифры. Включил — поменяй и contentUpdated.
-  pricesOn: false,
+  // Цены «от» (content/prices.generated.ts, считает движок приложения). Включены 08.12 по
+  // «да» владельца на цифры; новые цифры после пересчёта — снова через его «да».
+  pricesOn: true,
   // Дата последней правки текстов — идёт в lastmod карты сайта. Меняется руками
   // вместе с текстами: «сегодня» на каждой сборке Яндекс быстро перестаёт читать.
   contentUpdated: "2026-12-08",
