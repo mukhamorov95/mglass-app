@@ -21,6 +21,7 @@ export async function GET() {
 
   return NextResponse.json({
     silent: silentChannels((health.data ?? []) as ChannelStat[], new Date()),
+    channels: ((health.data ?? []) as ChannelStat[]).map(c => ({ channel: c.channel, lastInAt: c.last_in_at })),
     stats: responseStats((eps.data ?? []) as Episode[]),
     // PostgREST отдаёт не больше 1000 строк: столько ровно — значит, обрезано, цифра неполная.
     truncated: (eps.data ?? []).length >= 1000,

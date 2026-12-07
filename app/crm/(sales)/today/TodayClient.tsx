@@ -5,20 +5,60 @@ import { useCallback, useEffect, useState } from 'react'
 import DealTasks from '@/app/deal/[id]/DealTasks'
 import CallButton from '@/app/crm/CallButton'
 import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
-import { waHref } from '@/lib/b2c/phoneKey'
+import { formatWait, timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 
-type Waiting = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null }
-type Data = TodayLists & { waiting: Waiting[] | null; seeAll: boolean; mine: boolean; openDeals: number; at: string }
+type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean }
+type Data = TodayLists & { waiting: Person[] | null; ball: Person[] | null; seeAll: boolean; mine: boolean; openDeals: number; at: string }
+type Health = {
+  silent: { channel: string; lastInAt: string | null; perDay: number; silentWorkDays: number }[]
+  channels?: { channel: string; lastInAt: string | null }[]
+  stats: { episodes: number; replied: number; within: number; byManager: { name: string; replied: number; within: number }[] }
+}
+type Big = 'call' | 'wait' | 'deals' | 'ball'
 
 const RUB = new Intl.NumberFormat('ru-RU')
+const MSK = 'Europe/Moscow'
 
-// Один список вместо обхода воронки: кому ответить, что просрочено, что на сегодня,
-// какие сделки остались без следующего шага. Каждое дело закрывается прямо здесь.
-export default function TodayClient() {
+const CH: Record<string, [string, string, string]> = {
+  telegram: ['TG', 'Telegram', 'bg-[#e3f0f8] text-[#1d6a96]'],
+  whatsapp: ['WA', 'WhatsApp', 'bg-[#e4f3e8] text-[#227a43]'],
+  max: ['MX', 'Max', 'bg-[#ece9f7] text-[#5a46a8]'],
+  avito: ['AV', 'Авито', 'bg-[#f1efe9] text-[#6b6656]'],
+  site: ['СТ', 'Сайт', 'bg-[#f1f1ee] text-[#5f5f5a]'],
+  email: ['@', 'Почта', 'bg-[#f1f1ee] text-[#5f5f5a]'],
+}
+const PHONE_PATH = 'M3 2h3l1.5 3.5-2 1.3a8 8 0 004 4l1.2-2L14 10.3V13a1 1 0 01-1 1A11 11 0 012 3a1 1 0 011-1z'
+
+function ChBadge({ ch, missed }: { ch: string | null; missed?: boolean }) {
+  if (missed || ch === 'phone' || !ch || !CH[ch]) {
+    return (
+      <span title="Звонок" className={`grid h-4 w-5 flex-none place-items-center rounded ${missed ? 'bg-[#fdecea] text-[#b42318]' : 'bg-[#f1f1ee] text-[#5f5f5a]'}`}>
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d={PHONE_PATH} />{missed && <path d="M10 2l4 4M14 2l-4 4" />}</svg>
+      </span>
+    )
+  }
+  const [code, label, cls] = CH[ch]
+  return <span title={label} className={`grid h-4 w-5 flex-none place-items-center rounded text-[9px] font-bold tracking-[.2px] ${cls}`}>{code}</span>
+}
+
+const fmtPhone = (v: string) => `+7 ${v.slice(0, 3)} ${v.slice(3, 6)}-${v.slice(6, 8)}-${v.slice(8)}`
+const T_CLS = { ok: 'text-[#9a9a95]', warn: 'bg-[#fdf3e1] text-[#a15c07]', late: 'bg-[#fdecea] text-[#b42318]' } as const
+const BTN = 'inline-flex h-6 items-center whitespace-nowrap rounded-md border border-[#e4e4e0] bg-white px-2 text-[12px] hover:bg-[#fafaf8]'
+
+function greeting(d: Date) {
+  const h = Number(d.toLocaleString('ru-RU', { hour: 'numeric', hour12: false, timeZone: MSK }))
+  return h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
+}
+
+// «Сегодня» по утверждённому макету: три большие плитки-фильтра, один список по разделам,
+// справа — скорость ответа и здоровье каналов. Каждое дело закрывается прямо из строки.
+export default function TodayClient({ userName }: { userName: string }) {
   const [data, setData] = useState<Data | null>(null)
+  const [health, setHealth] = useState<Health | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [mine, setMine] = useState(false)
+  const [big, setBig] = useState<Big | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
@@ -27,6 +67,9 @@ export default function TodayClient() {
       .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Data })
       .then(d => { setData(d); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message)), [mine])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    fetch('/api/crm/inbox/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(setHealth, () => setHealth(null))
+  }, [])
 
   const move = async (taskId: number, at: string) => {
     const r = await fetch(`/api/crm/tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ due_at: at }) })
@@ -34,82 +77,166 @@ export default function TodayClient() {
     await load()
   }
 
-  const day = new Date(now).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })
-  const total = data ? data.late.length + data.today.length + data.noStep.length + (data.waiting?.length ?? 0) : 0
+  const d = new Date(now)
+  const day = d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: MSK })
+  const missed = data?.waiting?.filter(w => w.state === 'missed') ?? []
+  const waiting = data?.waiting?.filter(w => w.state !== 'missed') ?? []
+  const ball = data?.ball ?? []
+  const dealsN = data ? data.late.length + data.today.length + data.noStep.length : 0
+  const show = (k: Big) => !big || big === k
+  const first = (userName.split(/\s+/)[0] || '').trim()
+
+  const personRow = (p: Person, kind: 'missed' | 'wait' | 'ball') => {
+    const mins = p.waiting_since ? workMinutesBetween(new Date(p.waiting_since), d) : 0
+    const level = timerLevel(mins, kind === 'missed' ? 'missed' : p.fresh ? 'new' : 'repeat')
+    const ballDays = Math.floor((now - Date.parse(p.last_at)) / 86_400_000)
+    const why = kind === 'missed' ? 'Пропущенный звонок · перезвонить' : kind === 'ball' ? 'Мяч у клиента · последнее слово ваше' : p.fresh ? 'Новый клиент · ждёт первого ответа' : 'Ждёт ответа'
+    const href = `/crm/inbox?c=${p.contact_id}`
+    return (
+      <div key={`${kind}-${p.contact_id}`} className="grid grid-cols-[20px_1fr_auto] items-center gap-x-2.5 gap-y-1 border-b border-[#efefeb] px-3 py-2.5 last:border-b-0 hover:bg-[#fafaf8] md:grid-cols-[20px_170px_1fr_auto_auto] md:gap-3 md:px-3.5 md:py-[9px]">
+        <ChBadge ch={p.channel} missed={kind === 'missed'} />
+        <Link href={href} className="col-start-2 min-w-0">
+          <b className="block truncate font-semibold">{p.name || (p.phone ? fmtPhone(p.phone) : 'Без имени')}</b>
+          <span className="text-[11px] text-[#9a9a95]">{p.name && p.phone ? fmtPhone(p.phone) : p.fresh ? 'новый номер' : ''}</span>
+        </Link>
+        <Link href={href} className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-col md:col-span-1 md:col-start-3 md:row-start-1">
+          <span className="truncate text-[12px] text-[#5f5f5a]">{why}</span>
+          <span className="truncate text-[#5f5f5a]">{p.last_text?.replace(/\s+/g, ' ') || (kind === 'missed' ? 'Пропущенный входящий' : 'Вложение')}</span>
+        </Link>
+        <span className="col-start-3 row-start-1 md:col-start-4">
+          {kind === 'ball'
+            ? <span className="whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold text-[#a15c07] bg-[#fdf3e1]">{ballDays} дн. молчит</span>
+            : <span title="рабочие минуты: 9–18 МСК, выходные не считаются" className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold tabular-nums ${T_CLS[level]}`}>{formatWait(mins)}</span>}
+        </span>
+        <span className="hidden md:block">
+          {kind === 'missed' && p.phone
+            ? <CallButton phone={`+7${p.phone}`} primary noMobile />
+            : <Link href={href} className={BTN}>{kind === 'ball' ? 'Напомнить' : 'Ответить'}</Link>}
+        </span>
+      </div>
+    )
+  }
+
+  const sec = (title: string, n: number, tip?: string) => (
+    <div className="flex items-center gap-2 border-y border-[#e4e4e0] bg-[#fafaf8] px-3.5 py-2 first:border-t-0">
+      <span className="text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">{title}</span>
+      <span className="tabular-nums text-[#9a9a95]">{n}</span>
+      {tip && <Help tip={tip} />}
+    </div>
+  )
+
+  const dealSections = data ? [
+    { key: 'late', title: 'Просрочено по сделкам', items: data.late },
+    { key: 'today', title: 'На сегодня по сделкам', items: data.today },
+    { key: 'noStep', title: 'Сделки без следующего шага', items: data.noStep },
+  ].filter(s => s.items.length > 0) : []
+  const anything = data && ((show('call') && missed.length) || (show('wait') && waiting.length) || (show('ball') && ball.length) || (show('deals') && dealsN))
 
   return (
-    <div className="mx-auto max-w-[920px] px-4 py-6 text-[#111110]">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold">Сегодня</h1>
-          <p className="text-[13px] text-[#9a9a95]">{day} · сделки приложения{data ? ` · открытых ${data.openDeals}` : ''}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {data?.seeAll && (
-            <div className="flex rounded-lg border border-[#e4e4e0] p-0.5 text-[13px]">
-              {[{ v: false, l: 'Все' }, { v: true, l: 'Мои' }].map(o => (
-                <button key={o.l} onClick={() => setMine(o.v)}
-                  className={`rounded-md px-3 py-1 ${mine === o.v ? 'bg-[#111110] text-white' : 'text-[#6b6b66]'}`}>{o.l}</button>
-              ))}
-            </div>
-          )}
-          <button onClick={() => load()} className="rounded-lg border border-[#e4e4e0] px-3 py-1.5 text-[13px] text-[#6b6b66]">Обновить</button>
-        </div>
-      </div>
-
-      {err && <p className="mb-3 rounded-lg border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{err}</p>}
-      {!data && !err && <p className="text-[13px] text-[#9a9a95]">Загружаю…</p>}
-
-      {data && (
-        <>
-          <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Count label="Ждут ответа" n={data.waiting?.length ?? null} red />
-            <Count label="Просрочено" n={data.late.length} red />
-            <Count label="На сегодня" n={data.today.length} />
-            <Count label="Без следующего шага" n={data.noStep.length} red />
+    <div className="h-full overflow-auto px-3 pb-6 pt-3.5 md:px-6 md:pb-10 md:pt-5">
+      <div className="mx-auto grid max-w-[1180px] gap-5 lg:grid-cols-[1fr_300px]">
+        <div className="min-w-0">
+          <div className="mb-3.5 flex flex-wrap items-baseline gap-x-2.5">
+            <h1 className="m-0 text-[17px] font-semibold md:text-[20px]">{greeting(d)}{first ? `, ${first}` : ''}</h1>
+            <span className="text-[#9a9a95]">{day}{data ? ` · открытых сделок в приложении ${data.openDeals}` : ''}</span>
+            {data?.seeAll && (
+              <span className="ml-auto inline-flex rounded-md bg-[#efefec] p-0.5 text-[12px]">
+                {[{ v: false, l: 'Все' }, { v: true, l: 'Мои' }].map(o => (
+                  <button key={o.l} onClick={() => setMine(o.v)} className={`rounded px-2.5 py-0.5 ${mine === o.v ? 'bg-white font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[#5f5f5a]'}`}>{o.l}</button>
+                ))}
+              </span>
+            )}
           </div>
 
-          {total === 0 && (
-            <p className="rounded-lg border border-[#e4e4e0] bg-[#fafaf8] px-4 py-6 text-center text-[14px] text-[#6b6b66]">
-              На сегодня всё сделано: ответить некому, просроченных дел нет, у каждой сделки есть следующий шаг.
-            </p>
-          )}
+          {err && <p className="mb-3 rounded-lg border border-[#f4c9c4] bg-[#fdecea] px-3 py-2 text-[#b42318]">{err}</p>}
+          {!data && !err && <p className="text-[#9a9a95]">Загружаю…</p>}
 
-          {data.waiting && data.waiting.length > 0 && (
-            <Section title="Ждут ответа" hint="клиенты из «Входящих»: пропущенный звонок или сообщение без ответа">
-              {data.waiting.slice(0, 15).map(w => (
-                <Link key={w.contact_id} href={`/crm/inbox?c=${w.contact_id}`}
-                  className="flex items-center gap-3 border-t border-[#f0f0ec] px-3 py-2 first:border-t-0 hover:bg-[#fafaf8]">
-                  <span className={`shrink-0 rounded px-1.5 text-[11px] leading-5 ${w.state === 'missed' ? 'bg-[#fdf0ee] text-[#a3322a]' : 'bg-[#fdf6e7] text-[#8a5a00]'}`}>
-                    {w.state === 'missed' ? 'пропущенный' : 'ждёт'}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[14px]">
-                    <span className="font-medium">{w.name || 'Без имени'}</span>
-                    {w.last_text && <span className="text-[#9a9a95]"> · {w.last_text}</span>}
-                  </span>
-                  {w.waiting_since && <span className="shrink-0 text-[12px] text-[#9a9a95]">с {fmtDue(w.waiting_since, now)}</span>}
-                </Link>
-              ))}
-              {data.waiting.length > 15 && (
-                <Link href="/crm/inbox" className="block border-t border-[#f0f0ec] px-3 py-2 text-[13px] text-[#6b6b66]">Ещё {data.waiting.length - 15} во «Входящих» →</Link>
-              )}
-            </Section>
-          )}
+          {data && (
+            <>
+              <div className="mb-4 grid grid-cols-2 gap-1.5 md:mb-[18px] md:grid-cols-4 md:gap-3">
+                <BigTile on={big === 'call'} onClick={() => setBig(big === 'call' ? null : 'call')} n={missed.length} tone="red" l="Перезвонить" d="пропущенные звонки без ответа" />
+                <BigTile on={big === 'wait'} onClick={() => setBig(big === 'wait' ? null : 'wait')} n={waiting.length} l="Ждут ответа"
+                  d={`из них новых клиентов ${waiting.filter(w => w.fresh).length}`} />
+                <BigTile on={big === 'ball'} onClick={() => setBig(big === 'ball' ? null : 'ball')} n={ball.length} tone="amber" l="Мяч у клиента — пора напомнить" d="последнее слово ваше, молчат 3+ дня" />
+                <BigTile on={big === 'deals'} onClick={() => setBig(big === 'deals' ? null : 'deals')} n={dealsN} tone={data.late.length ? 'red' : undefined} l="Дела по сделкам"
+                  d={`просрочено ${data.late.length}, на сегодня ${data.today.length}, без шага ${data.noStep.length}`} />
+              </div>
 
-          {[
-            { key: 'late', title: 'Просрочено', hint: 'срок прошёл — сделать или перенести', items: data.late },
-            { key: 'today', title: 'На сегодня', hint: 'по времени', items: data.today },
-            { key: 'noStep', title: 'Без следующего шага', hint: 'сделка «заснёт» — запланируйте, что дальше', items: data.noStep },
-          ].filter(s => s.items.length > 0).map(s => (
-            <Section key={s.key} title={s.title} hint={s.hint}>
-              {s.items.map(it => {
-                const id = `${s.key}:${it.task?.id ?? it.deal.id}`
-                return (
-                  <Row key={id} it={it} now={now} late={s.key === 'late'} expanded={open === id}
-                    onToggle={() => setOpen(open === id ? null : id)} onMove={move} onChanged={() => { setOpen(null); load() }} />
-                )
-              })}
-            </Section>
+              <div className="overflow-hidden rounded-lg border border-[#e4e4e0] bg-white">
+                {show('call') && missed.length > 0 && <>{sec('Перезвонить', missed.length, 'Пропущенные входящие, на которые ещё не перезвонили. «Позвонить» — через АТС: она звонит вам, вы берёте трубку, АТС набирает клиента.')}{missed.map(p => personRow(p, 'missed'))}</>}
+                {show('wait') && waiting.length > 0 && <>{sec('Ждут ответа', waiting.length, 'Таймер считает рабочие минуты: 9:00–18:00 МСК, выходные не считаются. Красный — новый клиент ждёт больше 15 мин.')}{waiting.map(p => personRow(p, 'wait'))}</>}
+                {show('ball') && ball.length > 0 && <>{sec('Мяч у клиента · пора напомнить', ball.length, 'Последнее слово ваше (цена, КП, вопрос), клиент молчит 3 дня и больше. Смотрим обращения за 14 дней.')}{ball.map(p => personRow(p, 'ball'))}</>}
+                {show('deals') && dealSections.map(s => (
+                  <div key={s.key}>
+                    {sec(s.title, s.items.length)}
+                    {s.items.map(it => {
+                      const id = `${s.key}:${it.task?.id ?? it.deal.id}`
+                      return <DealRow key={id} it={it} now={now} late={s.key === 'late'} expanded={open === id}
+                        onToggle={() => setOpen(open === id ? null : id)} onMove={move} onChanged={() => { setOpen(null); load() }} />
+                    })}
+                  </div>
+                ))}
+                {!anything && (
+                  <div className="px-6 py-6 text-center text-[#9a9a95]">
+                    {big ? 'В этом разделе пусто.' : 'Здесь всё сделано: пропущенных и ждущих ответа нет, у каждой сделки есть следующий шаг.'}
+                  </div>
+                )}
+              </div>
+              {data.waiting == null && <p className="mt-3 text-[12px] text-[#9a9a95]">«Перезвонить», «Ждут ответа» и «Мяч у клиента» видит только владелец — клиенты ещё не закреплены за менеджерами.</p>}
+            </>
+          )}
+        </div>
+
+        <aside className="flex flex-col gap-3">
+          <SpeedPanel h={health} />
+          <ChannelsPanel h={health} now={now} />
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+function Help({ tip }: { tip: string }) {
+  return (
+    <span className="group relative inline-grid h-4 w-4 cursor-help place-items-center rounded-full border border-[#e4e4e0] text-[10px] text-[#9a9a95]">
+      ?
+      <span className="pointer-events-none absolute left-[-8px] top-5 z-20 hidden w-[240px] rounded-md bg-[#111110] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[#eee] group-hover:block">{tip}</span>
+    </span>
+  )
+}
+
+function BigTile({ n, l, d, tone, on, onClick }: { n: number; l: string; d: string; tone?: 'red' | 'amber'; on: boolean; onClick: () => void }) {
+  return (
+    <button onClick={onClick}
+      className={`flex flex-col gap-0.5 rounded-lg border bg-white p-2.5 text-left transition-colors md:px-4 md:py-3.5 ${on ? 'border-[#111110] shadow-[inset_0_0_0_1px_#111110]' : 'border-[#e4e4e0] hover:border-[#c9c9c4]'}`}>
+      <span className={`text-[26px] font-semibold leading-[1.1] tracking-[-.5px] tabular-nums md:text-[34px] ${n && tone === 'red' ? 'text-[#b42318]' : n && tone === 'amber' ? 'text-[#a15c07]' : ''}`}>{n}</span>
+      <span className="text-[12px] font-semibold leading-tight md:text-[13px]">{l}</span>
+      <span className="hidden text-[12px] text-[#9a9a95] md:block">{d}</span>
+    </button>
+  )
+}
+
+function SpeedPanel({ h }: { h: Health | null }) {
+  const s = h?.stats
+  return (
+    <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
+        Скорость ответа <Help tip="Первый ответ на обращение в рабочих минутах, норматив 15 минут. Знаменатель — все обращения за 7 дней." />
+      </div>
+      {!s ? <div className="mt-2 text-[12px] text-[#9a9a95]">{h === null ? 'Загружаю…' : 'Нет данных'}</div> : (
+        <>
+          <div className="mb-0.5 mt-1.5 flex items-baseline gap-1.5">
+            <b className="text-[22px] font-semibold tabular-nums">{s.within}</b>
+            <span className="tabular-nums text-[#9a9a95]">из {s.episodes}</span>
+            <span className="text-[#5f5f5a]">ответили за 15 мин · 7 дней</span>
+          </div>
+          <div className="mb-2 mt-1.5 h-1.5 overflow-hidden rounded-[3px] bg-[#f5f5f3]"><i className="block h-full bg-[#111110]" style={{ width: `${s.episodes ? Math.round(s.within / s.episodes * 100) : 0}%` }} /></div>
+          {s.byManager.map(m => (
+            <div key={m.name} className="grid grid-cols-[20px_1fr_auto] items-center gap-2 py-1 text-[12px]">
+              <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{m.name[0]}</span>
+              <span className="truncate">{m.name}</span>
+              <span className="tabular-nums text-[#5f5f5a]">{m.within} из {m.replied}</span>
+            </div>
           ))}
         </>
       )}
@@ -117,64 +244,81 @@ export default function TodayClient() {
   )
 }
 
-function Count({ label, n, red }: { label: string; n: number | null; red?: boolean }) {
+const CH_NAME: Record<string, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', avito: 'Авито', phone: 'Звонки', site: 'Сайт', email: 'Почта' }
+
+function ChannelsPanel({ h, now }: { h: Health | null; now: number }) {
+  const when = (iso: string | null) => {
+    if (!iso) return 'нет'
+    const t = Date.parse(iso)
+    return now - t < 86_400_000 && new Date(iso).toLocaleDateString('ru-RU', { timeZone: MSK }) === new Date(now).toLocaleDateString('ru-RU', { timeZone: MSK })
+      ? new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: MSK })
+      : new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: MSK })
+  }
+  const silent = new Set(h?.silent.map(s => s.channel) ?? [])
   return (
-    <div className="rounded-lg bg-[#f5f5f3] px-3 py-2">
-      <p className="text-[12px] text-[#6b6b66]">{label}</p>
-      <p className={`text-[22px] font-semibold ${red && n ? 'text-[#a3322a]' : ''}`}>{n == null ? '—' : n}</p>
+    <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
+      <div className="text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Каналы</div>
+      {!h ? <div className="mt-2 text-[12px] text-[#9a9a95]">Загружаю…</div> : (
+        <>
+          <div className="mt-1.5">
+            {(h.channels ?? []).map(c => (
+              <div key={c.channel} className="flex items-center gap-2 py-1 text-[12px]">
+                <span className={`h-[7px] w-[7px] flex-none rounded-full ${silent.has(c.channel) ? 'bg-[#d38a12]' : 'bg-[#1f7a3f]'}`} />
+                {CH_NAME[c.channel] ?? c.channel}
+                <span className="ml-auto text-[#9a9a95]">последнее {when(c.lastInAt)}</span>
+              </div>
+            ))}
+          </div>
+          {h.silent.map(s => (
+            <div key={s.channel} className="mt-2 rounded-lg bg-[#fdf3e1] px-3 py-2.5 text-[12px] leading-[1.45] text-[#6b4005]">
+              <b>{CH_NAME[s.channel] ?? s.channel} молчит {s.silentWorkDays} раб. дн.</b> Последнее обращение {when(s.lastInAt)} — обычно приходит {s.perDay} в день. Похоже на обрыв приёма, а не на отсутствие клиентов.
+            </div>
+          ))}
+        </>
+      )}
     </div>
   )
 }
 
-function Section({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
-  return (
-    <section className="mb-5">
-      <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wider text-[#9a9a95]">{title} <span className="font-normal normal-case tracking-normal">· {hint}</span></p>
-      <div className="rounded-lg border border-[#e4e4e0] bg-white">{children}</div>
-    </section>
-  )
-}
-
-function Row({ it, now, late, expanded, onToggle, onMove, onChanged }: {
+function DealRow({ it, now, late, expanded, onToggle, onMove, onChanged }: {
   it: TodayItem; now: number; late: boolean; expanded: boolean
   onToggle: () => void; onMove: (taskId: number, at: string) => void; onChanged: () => void
 }) {
   const { deal, task } = it
   return (
-    <div className="border-t border-[#f0f0ec] first:border-t-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px]">
-            {task && <span className="font-medium">{task.title} · </span>}
-            <Link href={`/deal/${deal.id}`} className="hover:underline">{deal.client_name}</Link>
-            {deal.title && deal.title !== deal.client_name && <span className="text-[#9a9a95]"> · {deal.title}</span>}
-          </p>
-          <p className="text-[12px] text-[#6b6b66]">
-            {task ? <span className={late ? 'text-[#a3322a]' : ''}>{late ? 'просрочено · ' : ''}{fmtDue(task.due_at, now)}</span>
-              : <span>не трогали с {fmtDue(deal.updated_at, now)}</span>}
-            {deal.stage && <> · {deal.stage}</>}
-            {deal.price ? <> · {RUB.format(deal.price)} ₽</> : null}
-            {deal.manager && <> · {deal.manager}</>}
-          </p>
-        </div>
-        <CallButton dealId={deal.id} phone={deal.phone} compact />
-        {deal.phone && waHref(deal.phone) && (
-          <a href={waHref(deal.phone)!} target="_blank" rel="noopener noreferrer"
-            className="rounded-lg border border-[#e4e4e0] px-2.5 py-1 text-[13px] text-[#6b6b66] hover:border-[#2f8f5b] hover:text-[#2f8f5b]">WhatsApp</a>
-        )}
-        {task && (
-          <select value="" onChange={e => { if (e.target.value) onMove(task.id, e.target.value) }}
-            className="h-8 rounded-lg border border-[#e4e4e0] bg-white px-2 text-[13px]">
-            <option value="">Перенести…</option>
-            {quickDue(now).map(q => <option key={q.label} value={q.at}>{q.label}</option>)}
-          </select>
-        )}
-        <button onClick={onToggle} className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold ${expanded ? 'border border-[#e4e4e0] text-[#6b6b66]' : 'bg-[#111110] text-white'}`}>
-          {expanded ? 'Свернуть' : task ? 'Выполнено' : 'Запланировать'}
-        </button>
+    <div className="border-b border-[#efefeb] last:border-b-0">
+      <div className="grid grid-cols-[20px_1fr_auto] items-center gap-x-2.5 gap-y-1 px-3 py-2.5 hover:bg-[#fafaf8] md:grid-cols-[20px_170px_1fr_auto_auto] md:gap-3 md:px-3.5 md:py-[9px]">
+        <span className="grid h-4 w-5 place-items-center rounded bg-[#f1f1ee] text-[#5f5f5a]">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="1.5" y="2.5" width="3.5" height="11" rx="1" /><rect x="6.25" y="2.5" width="3.5" height="7" rx="1" /><rect x="11" y="2.5" width="3.5" height="9" rx="1" /></svg>
+        </span>
+        <Link href={`/deal/${deal.id}`} className="min-w-0">
+          <b className="block truncate font-semibold">{deal.client_name}</b>
+          <span className="text-[11px] text-[#9a9a95]">{deal.stage ?? ''}{deal.price ? ` · ${RUB.format(deal.price)} ₽` : ''}</span>
+        </Link>
+        <span className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-col md:col-span-1 md:col-start-3 md:row-start-1">
+          <span className="truncate text-[12px] text-[#5f5f5a]">{task ? task.title : 'Следующий шаг не назначен'}{deal.manager ? ` · ${deal.manager}` : ''}</span>
+          <span className="truncate text-[#5f5f5a]">{deal.title && deal.title !== deal.client_name ? deal.title : ''}</span>
+        </span>
+        <span className="col-start-3 row-start-1 md:col-start-4">
+          <span className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold ${late ? T_CLS.late : task ? T_CLS.ok : T_CLS.warn}`}>
+            {task ? fmtDue(task.due_at, now) : `с ${fmtDue(deal.updated_at, now)}`}
+          </span>
+        </span>
+        <span className="col-span-3 flex flex-wrap items-center justify-end gap-1.5 md:col-span-1">
+          {deal.phone && <CallButton dealId={deal.id} phone={deal.phone} compact noMobile />}
+          {task && (
+            <select value="" onChange={e => { if (e.target.value) onMove(task.id, e.target.value) }} className="h-6 rounded-md border border-[#e4e4e0] bg-white px-1.5 text-[12px]">
+              <option value="">Перенести…</option>
+              {quickDue(now).map(q => <option key={q.label} value={q.at}>{q.label}</option>)}
+            </select>
+          )}
+          <button onClick={onToggle} className={expanded ? BTN : 'inline-flex h-6 items-center rounded-md border border-[#111110] bg-[#111110] px-2 text-[12px] text-white hover:bg-[#2b2b29]'}>
+            {expanded ? 'Свернуть' : task ? 'Выполнено' : 'Запланировать'}
+          </button>
+        </span>
       </div>
       {expanded && (
-        <div className="border-t border-[#f0f0ec] bg-[#fafaf8] px-3 py-3">
+        <div className="border-t border-[#efefeb] bg-[#fafaf8] px-3.5 py-3">
           <DealTasks dealId={deal.id} closed={false} onChanged={onChanged} startMode={task ? 'done' : 'plan'} />
         </div>
       )}
