@@ -70,6 +70,10 @@ export const SENSITIVE_TABLES = new Set([
   'shop_board_cards', 'shop_board_events', // поручения цеха: кто взял, кто сорвал срок, переписка
   'pbx_calls',        // все звонки АТС: телефоны клиентов, кто и сколько говорил
   'inbound_events',   // сырые вебхуки Wazzup/АТС: тексты клиентов, телефоны, имена
+  'contacts',         // клиенты розничной CRM: имена, закреплённый менеджер
+  'contact_channels', // телефоны, WhatsApp, Telegram клиентов
+  'activities',       // лента клиента: переписка и звонки
+  'crm_projector_state', // служебный курсор разбора — только сервер
   'client_advances',  // авансы клиентов: суммы, кто и когда заплатил вперёд
   'cashflow_subfund_plans', // план подфонда ДДС в месяц — оклады людей по именам
   'cashflow_period_snapshots', // план и факт поступлений компании по средам

@@ -1,4 +1,26 @@
 ## Текущая задача
+Розничная CRM, Э1 (пилот на владельце): единая модель клиента и лента событий — в PR.
+
+## Что сделано (07.12)
+- Концепция CRM B2C/B2B с решениями владельца 07.12 — документ https://claude.ai/artifact/JftDAfE3VNUzqCKqzGpt2Z
+- Миграция `20261207_crm_core_contacts_activities.sql`: contacts, contact_channels, activities,
+  crm_projector_state; deals += contact_id, segment, system_of_record ('amo' по умолчанию)
+- Разбор источников → `lib/crm/sources.ts` (Wazzup вход/выход, АТС, Авито M GLASS, site_leads),
+  запись пачкой → `lib/crm/project.ts`, крон `/api/cron/crm-project` каждую минуту
+- Приём Envybox → `/api/intake/envybox?secret=` (INTAKE_WEBHOOK_SECRET, без него 503)
+- Тесты → `__tests__/crm/` (16)
+
+## Следующий шаг
+После слияния и применения миграции: прогнать крон ?limit=2000 несколько раз, сверить число
+клиентов и событий с источниками. Дальше — «Входящие» (экран) и `can_see_deal()`.
+
+## Открытые вопросы
+- Формат вебхука Envybox не задокументирован: проверить по первой реальной заявке в inbound_events.
+- Почта: какие ящики подключать (вопрос владельцу в концепции).
+
+---
+
+## Текущая задача
 Авито GLASMEN: статистика объявлений собирается сама, план объявлений готов.
 
 ## Что сделано (06.12)

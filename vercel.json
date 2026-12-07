@@ -106,6 +106,7 @@
       "schedule": "*/5 * * * *"
     },
     { "path": "/api/cron/pbx-calls-sync", "schedule": "*/10 * * * *" },
+    { "path": "/api/cron/crm-project", "schedule": "* * * * *" },
     {
       "path": "/api/cron/morning-briefing",
       "schedule": "0 4 * * *"
