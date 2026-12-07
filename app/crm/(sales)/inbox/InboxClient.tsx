@@ -258,7 +258,7 @@ export default function InboxClient() {
   // ---------- Список клиентов: отдельный экран, как список сделок ----------
   if (!selected) {
     return (
-      <div className="flex h-[calc(100dvh-3rem)] justify-center bg-[#f5f5f3] text-[#111110] lg:h-dvh">
+      <div className="flex h-full justify-center bg-[#f5f5f3] text-[#111110]">
         <div className="flex w-full max-w-[880px] flex-col border-x border-[#e4e4e0] bg-white">
           <div className="border-b border-[#e4e4e0] px-4 pb-2 pt-4">
             <div className="flex items-baseline justify-between">
@@ -317,7 +317,7 @@ export default function InboxClient() {
 
   // ---------- Карточка клиента: данные слева, переписка справа ----------
   return (
-    <div className="flex h-[calc(100dvh-3rem)] bg-[#f5f5f3] text-[#111110] lg:h-dvh">
+    <div className="flex h-full bg-[#f5f5f3] text-[#111110]">
       <aside className={`${pane === 'card' ? 'flex' : 'hidden'} w-full flex-col overflow-y-auto border-r border-[#e4e4e0] bg-white md:flex md:w-[380px] md:shrink-0`}>
         <div className="bg-[#111110] px-4 pb-3 pt-3 text-[#f3f3f0]">
           <button onClick={() => open(null)} className="flex w-full items-center gap-1.5 text-[12px] text-[#bdbdb8] hover:text-white">

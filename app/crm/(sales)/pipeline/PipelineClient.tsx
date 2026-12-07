@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
 import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
-import { defaultNextStep, NextStepPicker } from './NextStepPicker'
+import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 
 type Board = {
@@ -172,7 +172,7 @@ export default function PipelineClient() {
     setExtra(e => { const cur: string[] = e[k] ?? []; return { ...e, [k]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] } })
 
   return (
-    <div className="flex h-[calc(100vh-56px)] flex-col bg-[#f5f5f3] text-[#111110]">
+    <div className="flex h-full flex-col bg-[#f5f5f3] text-[#111110]">
       <div className="flex flex-wrap items-center gap-3 border-b border-[#e4e4e0] bg-white px-4 py-2.5">
         <div className="min-w-0">
           <div className="text-[15px] font-semibold">Воронка «Продажи»</div>

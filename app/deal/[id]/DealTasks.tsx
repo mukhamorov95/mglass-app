@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { fmtDue, kindLabel, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
-import { defaultNextStep, NextStepPicker, type NextStepValue } from '@/app/crm/pipeline/NextStepPicker'
+import { defaultNextStep, NextStepPicker, type NextStepValue } from '@/app/crm/NextStepPicker'
 
 // CRM 10.1: «Следующий шаг» сделки. У открытой сделки всегда есть дело с датой;
 // выполнил — записал результат и сразу назначил, что дальше.
