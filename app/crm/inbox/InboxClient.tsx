@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { workMinutesBetween, timerLevel, formatWait, SOFT_LIMIT_MIN, HARD_LIMIT_MIN, WORK_HOURS } from '@/lib/crm/responseTimer'
+import { workMinutesBetween, timerLevel, formatWait, SOFT_LIMIT_MIN, HARD_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -11,6 +11,7 @@ type Row = {
   last_activity_at: string
   last_reply_at: string | null
   waiting_since: string | null
+  state: InboxState
   last_kind: string | null
   last_channel: string | null
   last_direction: 'in' | 'out' | null
@@ -99,7 +100,7 @@ export default function InboxClient() {
 
   const [rows, setRows] = useState<Row[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [filter, setFilter] = useState<'waiting' | 'all'>('waiting')
+  const [filter, setFilter] = useState<'missed' | 'waiting' | 'all'>('waiting')
   const [now, setNow] = useState(() => Date.now())
   const [feed, setFeed] = useState<Feed | null>(null)
   const [feedErr, setFeedErr] = useState<{ id: number; text: string } | null>(null)
@@ -135,8 +136,10 @@ export default function InboxClient() {
   const lastItemId = feed?.items[feed.items.length - 1]?.id
   useEffect(() => { bottomRef.current?.scrollIntoView({ block: 'end' }) }, [lastItemId, selected])
 
+  const missedCount = useMemo(() => (rows ?? []).filter(r => r.state === 'missed').length, [rows])
   const waitingCount = useMemo(() => (rows ?? []).filter(r => r.waiting_since).length, [rows])
-  const shown = useMemo(() => (rows ?? []).filter(r => filter === 'all' || r.waiting_since), [rows, filter])
+  const shown = useMemo(() => (rows ?? []).filter(r =>
+    filter === 'all' || (filter === 'missed' ? r.state === 'missed' : !!r.waiting_since)), [rows, filter])
 
   const open = (id: number | null) => router.replace(id ? `/crm/inbox?c=${id}` : '/crm/inbox', { scroll: false })
   const current = rows?.find(r => r.contact_id === selected) ?? null
@@ -150,12 +153,15 @@ export default function InboxClient() {
             <h1 className="text-lg font-semibold">Входящие</h1>
             <span className="text-[11px] text-[#9a9a95]">пилот · только чтение</span>
           </div>
-          <div className="mt-3 flex gap-1 text-sm">
+          <div className="mt-3 flex flex-wrap gap-1 text-sm">
+            <button onClick={() => setFilter('missed')} className={`rounded-md px-2.5 py-1 ${filter === 'missed' ? 'bg-red-600 text-white' : missedCount ? 'text-red-700 hover:bg-red-50' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
+              Пропущенные{rows ? ` · ${missedCount}` : ''}
+            </button>
             <button onClick={() => setFilter('waiting')} className={`rounded-md px-2.5 py-1 ${filter === 'waiting' ? 'bg-[#111110] text-white' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
               Ждут ответа{rows ? ` · ${waitingCount}` : ''}
             </button>
             <button onClick={() => setFilter('all')} className={`rounded-md px-2.5 py-1 ${filter === 'all' ? 'bg-[#111110] text-white' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
-              Все за 14 дней{rows ? ` · ${rows.length}` : ''}
+              Все{rows ? ` · ${rows.length}` : ''}
             </button>
           </div>
         </div>
@@ -164,7 +170,7 @@ export default function InboxClient() {
           {err && <p className="m-4 rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {err}</p>}
           {!rows && !err && <p className="p-4 text-sm text-[#9a9a95]">Загружаю…</p>}
           {rows && shown.length === 0 && (
-            <p className="p-4 text-sm text-[#9a9a95]">{filter === 'waiting' ? 'Никто не ждёт ответа.' : 'За 14 дней обращений нет.'}</p>
+            <p className="p-4 text-sm text-[#9a9a95]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : 'За 14 дней обращений нет.'}</p>
           )}
           {shown.map(r => {
             const ch = CH[r.last_channel ?? ''] ?? null
@@ -172,7 +178,7 @@ export default function InboxClient() {
               <button
                 key={r.contact_id}
                 onClick={() => open(r.contact_id)}
-                className={`block w-full border-b border-[#f0f0ed] px-4 py-3 text-left hover:bg-[#fafaf8] ${r.contact_id === selected ? 'bg-[#f5f5f3]' : ''}`}
+                className={`block w-full border-b border-[#f0f0ed] px-4 py-3 text-left hover:bg-[#fafaf8] ${r.state === 'missed' ? 'border-l-2 border-l-red-500' : ''} ${r.contact_id === selected ? 'bg-[#f5f5f3]' : ''}`}
               >
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{displayName(r.name, r.channels)}</span>
@@ -190,8 +196,9 @@ export default function InboxClient() {
         </div>
 
         <p className="border-t border-[#e4e4e0] px-4 py-2 text-[11px] leading-snug text-[#9a9a95]">
-          Таймер — рабочие минуты ({WORK_HOURS.start}:00–{WORK_HOURS.end}:00 МСК) с первого сообщения после последнего ответа человека.
+          Таймер — рабочие минуты ({WORK_HOURS.start}:00–{WORK_HOURS.end}:00 МСК, без выходных) с первого обращения после последнего ответа человека.
           Серый до {SOFT_LIMIT_MIN} мин, янтарный до {HARD_LIMIT_MIN}, дальше красный. Ответ бота Авито не считается.
+          Пропущенные звонки — сверху; без перезвона дольше {STALE_MISSED_DAYS} дней от последнего звонка уходят из списка.
         </p>
       </aside>
 

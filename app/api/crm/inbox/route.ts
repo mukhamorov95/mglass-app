@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireOwner } from '@/lib/apiAuth'
 import { createServiceClient } from '@/lib/supabase-service'
+import { inboxState, type InboxState } from '@/lib/crm/responseTimer'
 
 // «Входящие» Э1: клиенты с последним событием за период, кто ждёт ответа — сверху.
 // Пилот на владельце (концепция 07.12): клиенты ещё не закреплены за менеджерами,
@@ -13,6 +14,9 @@ export type InboxRow = {
   last_activity_at: string
   last_reply_at: string | null
   waiting_since: string | null
+  last_in_at: string | null
+  missed_only: boolean | null
+  state: InboxState
   last_kind: string | null
   last_channel: string | null
   last_direction: 'in' | 'out' | null
@@ -33,13 +37,16 @@ export async function GET(req: Request) {
   const { data, error } = await sb.rpc('crm_inbox', { p_since: since, p_limit: 400 })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  const rows = (data ?? []) as InboxRow[]
-  // Ждущие — сверху, кто дольше ждёт, тот выше; остальные — по свежести.
-  rows.sort((a, b) => {
-    if (a.waiting_since && b.waiting_since) return Date.parse(a.waiting_since) - Date.parse(b.waiting_since)
-    if (a.waiting_since) return -1
-    if (b.waiting_since) return 1
-    return Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at)
-  })
+  const now = new Date()
+  // Пропущенный звонок без перезвона дольше 15 дней из «Входящих» уходит (решение владельца 07.12).
+  const rows = ((data ?? []) as Omit<InboxRow, 'state'>[])
+    .map(r => ({ ...r, state: inboxState(r, now) }))
+    .filter(r => r.state !== 'stale')
+  // Сверху пропущенные звонки, за ними остальные ждущие (кто дольше ждёт — выше), потом все по свежести.
+  const rank: Record<InboxState, number> = { missed: 0, waiting: 1, none: 2, stale: 3 }
+  rows.sort((a, b) =>
+    rank[a.state] - rank[b.state]
+    || (a.waiting_since && b.waiting_since ? Date.parse(a.waiting_since) - Date.parse(b.waiting_since) : 0)
+    || Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at))
   return NextResponse.json({ rows, since, days })
 }
