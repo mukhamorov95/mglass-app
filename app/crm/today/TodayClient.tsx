@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import DealTasks from '@/app/deal/[id]/DealTasks'
 import CallButton from '@/app/crm/CallButton'
 import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
+import { waHref } from '@/lib/b2c/phoneKey'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 
 type Waiting = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null }
@@ -157,6 +158,10 @@ function Row({ it, now, late, expanded, onToggle, onMove, onChanged }: {
           </p>
         </div>
         <CallButton dealId={deal.id} phone={deal.phone} compact />
+        {deal.phone && waHref(deal.phone) && (
+          <a href={waHref(deal.phone)!} target="_blank" rel="noopener noreferrer"
+            className="rounded-lg border border-[#e4e4e0] px-2.5 py-1 text-[13px] text-[#6b6b66] hover:border-[#2f8f5b] hover:text-[#2f8f5b]">WhatsApp</a>
+        )}
         {task && (
           <select value="" onChange={e => { if (e.target.value) onMove(task.id, e.target.value) }}
             className="h-8 rounded-lg border border-[#e4e4e0] bg-white px-2 text-[13px]">
