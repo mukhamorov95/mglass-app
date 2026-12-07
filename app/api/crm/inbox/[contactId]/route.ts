@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireOwner } from '@/lib/apiAuth'
 import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
+import { replyEnabled } from '@/lib/crm/reply'
 
 // Вся переписка и звонки одного клиента — правая часть «Входящих». Ответить клиенту отсюда
 // пока нельзя, менеджеры отвечают из amoCRM (решение 07.12). Действия (POST) меняют только
@@ -42,6 +43,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ contactI
     // Новые снизу, как в мессенджере.
     items: (items ?? []).reverse(),
     hasMore: (items ?? []).length === PAGE,
+    replyEnabled: replyEnabled(),
   })
 }
 
