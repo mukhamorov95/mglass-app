@@ -205,10 +205,17 @@ export default function InboxClient() {
   // Сделки клиента в amoCRM — один запрос при открытии клиента (только чтение amo).
   useEffect(() => {
     if (!selected) return
-    getJson<{ noPhone: boolean; deals: AmoDeal[] }>(`/api/crm/inbox/${selected}/amo`).then(
-      j => setAmo({ id: selected, noPhone: j.noPhone, deals: j.deals }),
-      e => setAmo({ id: selected, deals: [], error: errText(e) }),
-    )
+    // Предел 20 с: amo иногда долго отвечает на первый запрос — пишем причину, а не «Ищу…» навсегда.
+    const ctl = new AbortController()
+    const t = setTimeout(() => ctl.abort(), 20_000)
+    fetch(`/api/crm/inbox/${selected}/amo`, { cache: 'no-store', signal: ctl.signal })
+      .then(async res => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error ?? res.statusText); return j as { noPhone: boolean; deals: AmoDeal[] } })
+      .then(
+        j => setAmo({ id: selected, noPhone: j.noPhone, deals: j.deals }),
+        e => setAmo({ id: selected, deals: [], error: ctl.signal.aborted ? 'amoCRM не ответил за 20 секунд — откройте клиента ещё раз' : errText(e) }),
+      )
+      .finally(() => clearTimeout(t))
+    return () => { clearTimeout(t); ctl.abort() }
   }, [selected])
 
   // «Взять», «Закрепить», «Закрыть без ответа» — пишут только в нашу базу, в amoCRM ничего не уходит.
