@@ -6,10 +6,12 @@ import { defaultNextStep, NextStepPicker, type NextStepValue } from '@/app/crm/p
 
 // CRM 10.1: «Следующий шаг» сделки. У открытой сделки всегда есть дело с датой;
 // выполнил — записал результат и сразу назначил, что дальше.
-export default function DealTasks({ dealId, closed, onChanged }: { dealId: number; closed: boolean; onChanged: () => void }) {
+export default function DealTasks({ dealId, closed, onChanged, startMode = 'view' }: {
+  dealId: number; closed: boolean; onChanged: () => void; startMode?: 'view' | 'done' | 'plan'
+}) {
   const [tasks, setTasks] = useState<DealTask[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [mode, setMode] = useState<'view' | 'done' | 'plan'>('view')
+  const [mode, setMode] = useState<'view' | 'done' | 'plan'>(startMode)
   const [result, setResult] = useState('')
   const [next, setNext] = useState<NextStepValue>(defaultNextStep)
   const [busy, setBusy] = useState(false)
