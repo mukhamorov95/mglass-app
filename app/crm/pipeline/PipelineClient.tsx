@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
 import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from './NextStepPicker'
@@ -28,6 +28,11 @@ const initials = (s: string | null) => (s ?? '?').split(/\s+/).filter(Boolean).s
 const ZONE_BAR: Record<string, string> = { '1': 'bg-[#9a9a95]', '2': 'bg-[#d38a12]', '3': 'bg-[#2f8a4c]', won: 'bg-[#2f8a4c]', lost: 'bg-[#c0392b]', none: 'bg-[#e4e4e0]' }
 
 type Preset = { key: string; label: string; f: BoardFilter }
+type Prefill = { contactId: number; client_name: string; phone: string; tags: string[] }
+
+// Канал первого обращения → тег источника сделки.
+const CHANNEL_SOURCE: Record<string, string> = { phone: 'Входящий звонок', avito: 'Авито', site: 'Сайт' }
+
 // Порядок и названия — как в фильтре amo, к которому привыкли менеджеры.
 const PRESETS: Preset[] = [
   { key: 'all', label: 'Все сделки', f: {} },
@@ -54,12 +59,29 @@ export default function PipelineClient() {
   const [now, setNow] = useState(() => Date.now())
   const boxRef = useRef<HTMLDivElement>(null)
   const [creating, setCreating] = useState(false)
+  const [prefill, setPrefill] = useState<Prefill | null>(null)
+  const [moveErr, setMoveErr] = useState<string | null>(null)
+  const params = useSearchParams()
+  const router = useRouter()
+  const fromInbox = Number(params.get('new')) || null
+  // 10.3 «В сделку» из «Входящих»: клиент, телефон и канал уже известны — подставляем.
+  useEffect(() => {
+    if (!fromInbox) return
+    fetch(`/api/crm/inbox/${fromInbox}`, { cache: 'no-store' })
+      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j })
+      .then((j: { contact: { name: string | null }; channels: { kind: string; value: string }[]; items: { channel: string | null }[] }) => {
+        const ph = j.channels.find(c => c.kind === 'phone') ?? j.channels.find(c => c.kind === 'whatsapp')
+        const first = j.items.find(i => i.channel)?.channel ?? null
+        const src = first ? CHANNEL_SOURCE[first] : undefined
+        setPrefill({ contactId: fromInbox, client_name: j.contact.name ?? '', phone: ph ? `+7${ph.value}` : '', tags: src ? [src] : [] })
+        setCreating(true)
+      }, e => setMoveErr(`Клиент из «Входящих» не загрузился: ${(e as Error).message}`))
+  }, [fromInbox])
   const [drag, setDrag] = useState<BoardCard | null>(null)
   const [over, setOver] = useState<number | null>(null)
   // Телефон: один этап на экране, этапы — лентой сверху (10.6). null — первый непустой.
   const [mStage, setMStage] = useState<number | null>(null)
   const [losing, setLosing] = useState<BoardCard | null>(null)
-  const [moveErr, setMoveErr] = useState<string | null>(null)
 
   // Состояние меняется только в колбэке ответа, не в теле эффекта.
   const load = useCallback((fresh = false) =>
@@ -284,7 +306,8 @@ export default function PipelineClient() {
       )}
 
       {creating && board && (
-        <NewDealModal board={board} all={all} onClose={() => setCreating(false)} />
+        <NewDealModal board={board} all={all} prefill={prefill}
+          onClose={() => { setCreating(false); if (prefill) { setPrefill(null); router.replace('/crm/pipeline') } }} />
       )}
       {losing && board && (
         <LossModal reasons={[...LOSS_REASONS]} onClose={() => setLosing(null)}
@@ -365,11 +388,11 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   )
 }
 
-function NewDealModal({ board, all, onClose }: { board: Board; all: BoardCard[]; onClose: () => void }) {
+function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: BoardCard[]; prefill: Prefill | null; onClose: () => void }) {
   const router = useRouter()
   const openStages = board.stages.filter(s => s !== WON_STAGE)
-  const [f, setF] = useState({ client_name: '', phone: '', product: '', price: '', stage: openStages[0] ?? '', manager_id: '', comment: '' })
-  const [tags, setTags] = useState<string[]>([])
+  const [f, setF] = useState({ client_name: prefill?.client_name ?? '', phone: prefill?.phone ?? '', product: '', price: '', stage: openStages[0] ?? '', manager_id: '', comment: '' })
+  const [tags, setTags] = useState<string[]>(prefill?.tags ?? [])
   const [next, setNext] = useState(defaultNextStep)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -381,7 +404,7 @@ function NewDealModal({ board, all, onClose }: { board: Board; all: BoardCard[];
     setBusy(true); setError(null)
     const r = await fetch('/api/crm/deals', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...f, tags, price: f.price.replace(/\D/g, ''), next }),
+      body: JSON.stringify({ ...f, tags, price: f.price.replace(/\D/g, ''), next, contact_id: prefill?.contactId ?? null }),
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) { setBusy(false); setError(j.error ?? `Не сохранилось (${r.status})`); return }

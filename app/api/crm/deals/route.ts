@@ -30,8 +30,14 @@ export async function POST(req: Request) {
   const svc = createServiceClient()
   const pk = phoneKey(d.phone)
   let contactId: number | null = null
-  if (pk) {
-    const { data: ch } = await svc.from('contact_channels').select('contact_id').eq('kind', 'phone').eq('value', pk).limit(1).maybeSingle()
+  // Из «Входящих» (10.3) клиент приходит явно; «Входящие» видит только владелец.
+  const fromInbox = Number(body.contact_id) || null
+  if (fromInbox && actor.seeAll) {
+    const { data: c } = await svc.from('contacts').select('id').eq('id', fromInbox).maybeSingle()
+    contactId = (c as { id: number } | null)?.id ?? null
+  }
+  if (!contactId && pk) {
+    const { data: ch } = await svc.from('contact_channels').select('contact_id').in('kind', ['phone', 'whatsapp']).eq('value', pk).limit(1).maybeSingle()
     contactId = (ch as { contact_id: number } | null)?.contact_id ?? null
   }
 
