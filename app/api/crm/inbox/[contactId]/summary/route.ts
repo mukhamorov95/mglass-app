@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
-import { requireOwner } from '@/lib/apiAuth'
+import { requireCrmActor, guardContact } from '@/lib/crm/crmActor'
 import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
 import { buildTranscript, MAX_EVENTS, type FeedEvent } from '@/lib/crm/clientSummary'
@@ -33,19 +33,23 @@ async function state(id: number) {
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ contactId: string }> }) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
   const id = await contactId(params)
   if (!id) return NextResponse.json({ error: 'Неверный клиент' }, { status: 400 })
+  const hidden = await guardContact(actor, id)
+  if (hidden) return hidden
   return NextResponse.json(await state(id))
 }
 
 export async function POST(_req: Request, { params }: { params: Promise<{ contactId: string }> }) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
   const user = await getSessionUser()
   const id = await contactId(params)
   if (!id) return NextResponse.json({ error: 'Неверный клиент' }, { status: 400 })
+  const hidden = await guardContact(actor, id)
+  if (hidden) return hidden
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: 'Нет ключа модели' }, { status: 503 })
 
   const sb = createServiceClient()

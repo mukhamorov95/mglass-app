@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server'
-import { requireOwner } from '@/lib/apiAuth'
+import { requireCrmActor, requireSeeAll } from '@/lib/crm/crmActor'
 import { createServiceClient } from '@/lib/supabase-service'
 
 // Кому можно закрепить клиента во «Входящих»: активные менеджеры по продажам и коммерческий.
 export async function GET() {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
+  const denied = requireSeeAll(actor)
+  if (denied) return denied
   const sb = createServiceClient()
   const { data, error } = await sb.from('users').select('id, name')
     .in('role', ['manager', 'commercial']).or('active.is.null,active.eq.true').order('name')

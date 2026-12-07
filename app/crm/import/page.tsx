@@ -69,7 +69,7 @@ export default function AvitoImportPage() {
       <div className="max-w-[900px] mx-auto px-4 py-6">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <div>
-            <Link href="/crm" className="text-[12px] text-[#0071e3] hover:underline">← Воронка</Link>
+            <Link href="/crm/leads" className="text-[12px] text-[#0071e3] hover:underline">← Воронка</Link>
             <h1 className="text-[18px] font-semibold text-[#111110] mt-1">Импорт заявок с Авито</h1>
             <p className="text-[12px] text-[#9a9a95]">Отказники и «неинтересно» не отмечаются. Уже добавленные — пропускаются.</p>
           </div>
@@ -139,7 +139,7 @@ export default function AvitoImportPage() {
               </button>
               {result && <span className="text-[12px] text-emerald-700">{result}</span>}
               {result && result.startsWith('Импортировано') && (
-                <Link href="/crm" className="text-[12px] text-[#0071e3] font-semibold hover:underline">Открыть воронку →</Link>
+                <Link href="/crm/leads" className="text-[12px] text-[#0071e3] font-semibold hover:underline">Открыть воронку →</Link>
               )}
             </div>
           </>

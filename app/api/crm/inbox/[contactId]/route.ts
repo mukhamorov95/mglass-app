@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireOwner } from '@/lib/apiAuth'
+import { requireCrmActor, guardContact } from '@/lib/crm/crmActor'
 import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
 import { replyEnabled } from '@/lib/crm/reply'
@@ -11,11 +11,13 @@ import { replyEnabled } from '@/lib/crm/reply'
 const PAGE = 300
 
 export async function GET(req: Request, { params }: { params: Promise<{ contactId: string }> }) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
 
   const id = Number((await params).contactId)
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Неверный клиент' }, { status: 400 })
+  const hidden = await guardContact(actor, id)
+  if (hidden) return hidden
   const before = new URL(req.url).searchParams.get('before')
 
   const sb = createServiceClient()
@@ -54,8 +56,8 @@ type Action = { action: 'take' } | { action: 'assign'; userId: string | null } |
 // «Закрыто без ответа» пишется как исходящее от человека (direction='out', author_kind='manager'),
 // поэтому сбрасывает ожидание тем же правилом crm_inbox, что и настоящий ответ.
 export async function POST(req: Request, { params }: { params: Promise<{ contactId: string }> }) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
   const user = await getSessionUser()
   if (!user) return NextResponse.json({ error: 'Нужно войти' }, { status: 401 })
 
@@ -65,6 +67,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ contact
   if (!body || !['take', 'assign', 'close'].includes(body.action)) {
     return NextResponse.json({ error: 'Неизвестное действие' }, { status: 400 })
   }
+  const hidden = await guardContact(actor, id)
+  if (hidden) return hidden
+  // Закреплять и передавать клиентов — руководитель; менеджер свой клиент может только закрыть без ответа.
+  if (body.action !== 'close' && !actor.seeAll) return NextResponse.json({ error: 'Передать клиента может руководитель' }, { status: 403 })
 
   const sb = createServiceClient()
   const { data: me } = await sb.from('users').select('name').eq('id', user.id).maybeSingle()

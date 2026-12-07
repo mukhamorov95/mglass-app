@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireOwner } from '@/lib/apiAuth'
+import { requireCrmActor } from '@/lib/crm/crmActor'
 import { createServiceClient } from '@/lib/supabase-service'
 import { inboxState, type InboxState } from '@/lib/crm/responseTimer'
 
@@ -29,8 +29,8 @@ export type InboxRow = {
 }
 
 export async function GET(req: Request) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
 
   const days = Math.min(Math.max(Number(new URL(req.url).searchParams.get('days')) || 14, 1), 90)
   const since = new Date(Date.now() - days * 86_400_000).toISOString()
@@ -44,11 +44,12 @@ export async function GET(req: Request) {
   const rows = ((data ?? []) as Omit<InboxRow, 'state'>[])
     .map(r => ({ ...r, state: inboxState(r, now) }))
     .filter(r => r.state !== 'stale')
+    .filter(r => actor.seeAll || r.owner_user_id === actor.userId)
   // Сверху пропущенные звонки, за ними остальные ждущие (кто дольше ждёт — выше), потом все по свежести.
   const rank: Record<InboxState, number> = { missed: 0, waiting: 1, none: 2, stale: 3 }
   rows.sort((a, b) =>
     rank[a.state] - rank[b.state]
     || (a.waiting_since && b.waiting_since ? Date.parse(a.waiting_since) - Date.parse(b.waiting_since) : 0)
     || Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at))
-  return NextResponse.json({ rows, since, days })
+  return NextResponse.json({ rows, since, days, seeAll: actor.seeAll })
 }
