@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { canAccessRoute } from '@/lib/getRole'
 import {
-  normalizeInquiryInput, hasWho, statusPatch, isInquiryStatus, inquiryTitle, OPEN_STATUSES,
+  normalizeInquiryInput, hasWho, statusPatch, orderLinkPatch, isInquiryStatus, inquiryTitle, OPEN_STATUSES,
   type Inquiry,
 } from '@/lib/b2b/inquiries'
 import { STARTER_THRESHOLDS } from '@/lib/b2b/inquiryTriage'
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic'
 // 20261002_b2b_inquiries.sql): владелец видит весь поток, сотрудник — свои и назначенные.
 // Гейт роли здесь тот же, что у страницы: /api не наследует гейт экрана.
 
-const COLS = 'id, created_at, updated_at, source, contact_name, company, phone, request, chat_url, listing, status, answered_at, closed_at, lost_reason, b2b_client_id, created_by, assigned_to, avito_chat_id, last_message_at, triage_segment, triage_tier, triage_units, triage_repeat, triage_gaps, triaged_at'
+const COLS = 'id, created_at, updated_at, source, contact_name, company, phone, request, chat_url, listing, status, answered_at, closed_at, lost_reason, b2b_client_id, b2b_order_id, created_by, assigned_to, avito_chat_id, last_message_at, triage_segment, triage_tier, triage_units, triage_repeat, triage_gaps, triaged_at'
 
 async function gate() {
   const sb = await createClient()
@@ -74,7 +74,8 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ inquiry: data })
 }
 
-// action: 'status' — смена статуса; 'edit' — поля; 'convert' — карточка клиента с источником заявки.
+// action: 'status' — смена статуса; 'edit' — поля; 'convert' — карточка клиента с источником заявки;
+// 'order' — привязать заказ B2B (order_id) или отвязать (order_id: null).
 export async function PATCH(req: NextRequest) {
   const g = await gate()
   if ('err' in g) return g.err
@@ -98,6 +99,18 @@ export async function PATCH(req: NextRequest) {
     if (!n.ok) return NextResponse.json({ error: n.error }, { status: 400 })
     if (!hasWho({ ...inq, ...n.value })) return NextResponse.json({ error: 'У заявки должен остаться кто-то, кому ответить' }, { status: 400 })
     patch = n.value
+  } else if (body.action === 'order') {
+    // Заказ ищем клиентом вошедшего: чужой по RLS заказ выглядит как отсутствующий.
+    if (body.order_id === null) {
+      patch = orderLinkPatch(inq, null, new Date().toISOString())
+    } else {
+      const orderId = Number(body.order_id)
+      if (!Number.isInteger(orderId) || orderId <= 0) return NextResponse.json({ error: 'Нет номера заказа' }, { status: 400 })
+      const { data: order, error: oErr } = await g.sb.from('b2b_orders').select('id, client_id').eq('id', orderId).maybeSingle()
+      if (oErr) return NextResponse.json({ error: `Заказ не прочитан: ${oErr.message}` }, { status: 500 })
+      if (!order) return NextResponse.json({ error: 'Заказ не найден' }, { status: 404 })
+      patch = orderLinkPatch(inq, order as { id: number; client_id: number | null }, new Date().toISOString())
+    }
   } else if (body.action === 'convert') {
     if (inq.b2b_client_id) return NextResponse.json({ inquiry: inq, clientId: inq.b2b_client_id, linked: true })
     const name = inquiryTitle(inq)

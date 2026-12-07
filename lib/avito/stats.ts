@@ -47,6 +47,30 @@ export function conversion(t: Totals): number | null {
 }
 
 /** Изменение в процентах к прошлому периоду. База ноль — сравнивать не с чем. */
+// Объявление → заявки → заказы → рубли. Заказ считается один раз, даже если к нему привязаны
+// две заявки; сумма — то, что клиент платит (total_after_discount).
+export type Outcome = { inquiries: number; orders: number; amount: number }
+export function inquiryOutcomes(
+  inquiries: { avito_item_id: number | string | null; b2b_order_id: number | null }[],
+  orders: { id: number; total_after_discount: number | string | null }[],
+): Map<number, Outcome> {
+  const sumOf = new Map(orders.map(o => [o.id, Number(o.total_after_discount) || 0]))
+  const out = new Map<number, Outcome & { seen: Set<number> }>()
+  for (const i of inquiries) {
+    if (i.avito_item_id == null) continue
+    const item = Number(i.avito_item_id)
+    const a = out.get(item) ?? { inquiries: 0, orders: 0, amount: 0, seen: new Set<number>() }
+    a.inquiries++
+    if (i.b2b_order_id != null && sumOf.has(i.b2b_order_id) && !a.seen.has(i.b2b_order_id)) {
+      a.seen.add(i.b2b_order_id)
+      a.orders++
+      a.amount += sumOf.get(i.b2b_order_id)!
+    }
+    out.set(item, a)
+  }
+  return new Map([...out].map(([k, a]) => [k, { inquiries: a.inquiries, orders: a.orders, amount: a.amount }]))
+}
+
 export function deltaPct(cur: number, prev: number): number | null {
   return prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null
 }

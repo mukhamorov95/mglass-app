@@ -10,6 +10,7 @@ import {
 import { storedTriage, triageLine, tierRank, TIER_LABEL } from '@/lib/b2b/inquiryTriage'
 import { EDGE_LABEL, withDefaults, type QuoteResult, type QuoteSpec } from '@/lib/b2b/quoteSpec'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
+import type { FoundOrder } from '@/lib/b2b/findOrders'
 
 // Учёт входящих заявок. Переписка — в чате Авито; здесь кто, что хочет, статус и как быстро
 // ответили. Новая заявка без ответа дольше 30 минут подсвечена: от этого зависит уровень
@@ -39,6 +40,11 @@ export default function InquiriesClient() {
   const [busy, setBusy] = useState<number | null>(null)
   const [lostFor, setLostFor] = useState<number | null>(null)
   const [lostReason, setLostReason] = useState('')
+  // «Заказ»: заявку привязываем к заказу B2B, иначе по объявлению не видно, сколько оно принесло.
+  const [orderFor, setOrderFor] = useState<number | null>(null)
+  const [orderQ, setOrderQ] = useState('')
+  const [found, setFound] = useState<FoundOrder[] | null>(null)
+  const [finding, setFinding] = useState(false)
   const [now, setNow] = useState('')
   const [thresholds, setThresholds] = useState<Thresholds | null>(null)
   const [canEditThresholds, setCanEditThresholds] = useState(false)
@@ -110,6 +116,21 @@ export default function InquiriesClient() {
 
   const setStatus = (i: Inquiry, s: InquiryStatus, reason?: string) =>
     patch(i.id, { action: 'status', status: s, lost_reason: reason ?? null }, `${inquiryTitle(i)}: ${statusMeta(s).label.toLowerCase()}`)
+
+  async function findOrder() {
+    setFinding(true)
+    const r = await loadJson<{ found: FoundOrder[] }>(`/api/b2b-orders/find?q=${encodeURIComponent(orderQ.trim())}`)
+    setFinding(false)
+    if (r.error) { toast.error(r.error); return }
+    setFound(r.data?.found ?? [])
+  }
+
+  async function linkOrder(i: Inquiry, o: FoundOrder) {
+    const j = await patch(i.id, { action: 'order', order_id: o.id }, `${inquiryTitle(i)}: заказ №${o.no}`)
+    if (j) { setOrderFor(null); setFound(null) }
+  }
+
+  const openOrder = (id: number) => { setOrderFor(id); setOrderQ(''); setFound(null); setLostFor(null) }
 
   async function convert(i: Inquiry) {
     const j = await patch(i.id, { action: 'convert' }, 'Карточка клиента готова')
@@ -274,10 +295,14 @@ export default function InquiriesClient() {
                     {i.request && <Act onClick={() => runQuote(i.id)} disabled={quoting === i.id}>
                       {quoting === i.id ? 'Считаю…' : quotes[i.id] ? 'Пересчитать' : 'Просчитать'}
                     </Act>}
-                    {i.status !== 'won' && i.status !== 'lost' && <Act onClick={() => setStatus(i, 'won')} disabled={busy === i.id}>Заказ</Act>}
+                    {i.status !== 'won' && i.status !== 'lost' && orderFor !== i.id && <Act onClick={() => openOrder(i.id)} disabled={busy === i.id}>Заказ</Act>}
+                    {i.status === 'won' && !i.b2b_order_id && orderFor !== i.id && <Act onClick={() => openOrder(i.id)} disabled={busy === i.id}>Привязать заказ</Act>}
                     {i.status !== 'won' && i.status !== 'lost' && lostFor !== i.id && <Act onClick={() => { setLostFor(i.id); setLostReason('') }} disabled={busy === i.id}>Отказ</Act>}
                     {(i.status === 'won' || i.status === 'lost') && <Act onClick={() => setStatus(i, 'answered')} disabled={busy === i.id}>Вернуть в работу</Act>}
                     <span className="flex-1" />
+                    {i.b2b_order_id && (
+                      <Link href={`/b2b-orders/${i.b2b_order_id}`} className="text-[11px] font-semibold text-emerald-700 hover:underline">Заказ №{i.b2b_order_id} →</Link>
+                    )}
                     {i.b2b_client_id ? (
                       <>
                         <Link href={`/calculator/b2b?clientId=${i.b2b_client_id}`} className="text-[11px] font-semibold text-blue-600 hover:underline">Расчёт →</Link>
@@ -291,6 +316,36 @@ export default function InquiriesClient() {
                   {quotes[i.id] && <QuotePanel v={quotes[i.id]} onClose={() => setQuotes(prev => {
                     const next = { ...prev }; delete next[i.id]; return next
                   })} />}
+
+                  {orderFor === i.id && (
+                    <div className="mt-2 rounded-lg border border-[#e4e4e0] p-2">
+                      <div className="flex gap-1.5">
+                        <input autoFocus className={input} placeholder="Номер заказа или клиент" value={orderQ}
+                          onChange={e => setOrderQ(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter' && orderQ.trim()) findOrder() }} />
+                        <Act onClick={findOrder} disabled={finding || !orderQ.trim()} dark>{finding ? 'Ищу…' : 'Найти'}</Act>
+                        <Act onClick={() => { setOrderFor(null); setFound(null) }}>Отмена</Act>
+                      </div>
+                      {found && found.length === 0 && (
+                        <p className="text-[12px] text-[#6b6b66] mt-2">Не нашёл. Заказ ещё не заведён — заведите его в B2B и привяжите здесь.</p>
+                      )}
+                      {found && found.length > 0 && (
+                        <div className="grid gap-1 mt-2">
+                          {found.map(o => (
+                            <button key={o.id} type="button" disabled={busy === i.id} onClick={() => linkOrder(i, o)}
+                              className="text-left text-[12px] px-2 py-1.5 rounded-md hover:bg-[#f8f8f7] disabled:opacity-50">
+                              <span className="font-semibold text-[#111110]">№{o.no}</span>
+                              <span className="text-[#6b6b66]"> · {o.client ?? 'без клиента'} · {o.created_day} · {o.status}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {i.status !== 'won' && (
+                        <button type="button" onClick={async () => { await setStatus(i, 'won'); setOrderFor(null) }} disabled={busy === i.id}
+                          className="text-[11px] text-[#9a9a95] hover:text-[#111110] mt-2">Заказ есть, но номера пока нет — отметить без него</button>
+                      )}
+                    </div>
+                  )}
 
                   {lostFor === i.id && (
                     <div className="flex gap-1.5 mt-2">
