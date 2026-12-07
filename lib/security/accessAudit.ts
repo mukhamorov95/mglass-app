@@ -72,6 +72,7 @@ export const SENSITIVE_TABLES = new Set([
   'inbound_events',   // сырые вебхуки Wazzup/АТС: тексты клиентов, телефоны, имена
   'contacts',         // клиенты розничной CRM: имена, закреплённый менеджер
   'contact_assignments', // журнал автораспределения клиентов по менеджерам
+  'contact_reminders', // напоминания менеджера по клиенту без сделки в приложении
   'contact_channels', // телефоны, WhatsApp, Telegram клиентов
   'activities',       // лента клиента: переписка и звонки
   'crm_projector_state', // служебный курсор разбора — только сервер

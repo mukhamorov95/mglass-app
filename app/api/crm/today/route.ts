@@ -67,5 +67,20 @@ export async function GET(req: Request) {
     ball = people.filter(r => r.ball).sort((a, b) => a.last_at.localeCompare(b.last_at))
   }
 
-  return NextResponse.json({ ...lists, waiting, ball, seeAll: actor.seeAll, mine, openDeals: rows.length, at: new Date(now).toISOString() })
+  // Напоминания по клиентам без сделки в приложении: просроченные и на сегодня (до конца дня МСК).
+  const dayEnd = new Date(Date.parse(`${new Date(now + 3 * 3600_000).toISOString().slice(0, 10)}T23:59:59+03:00`)).toISOString()
+  let rq = svc.from('contact_reminders')
+    .select('id, contact_id, title, due_at, assignee, assignee_name, contact:contacts(name, contact_channels(kind, value))')
+    .is('done_at', null).lte('due_at', dayEnd).order('due_at', { ascending: true }).limit(300)
+  if (mine) rq = rq.eq('assignee', actor.userId)
+  const rem = await rq
+  if (rem.error) return NextResponse.json({ error: rem.error.message }, { status: 500 })
+  type RemRow = { id: number; contact_id: number; title: string; due_at: string; assignee_name: string | null
+    contact: { name: string | null; contact_channels: { kind: string; value: string }[] } | null }
+  const reminders = ((rem.data ?? []) as unknown as RemRow[]).map(r => ({
+    id: r.id, contact_id: r.contact_id, title: r.title, due_at: r.due_at, assignee_name: r.assignee_name,
+    name: r.contact?.name ?? null, phone: r.contact?.contact_channels.find(c => c.kind === 'phone')?.value ?? null,
+  }))
+
+  return NextResponse.json({ ...lists, waiting, ball, reminders, seeAll: actor.seeAll, mine, openDeals: rows.length, at: new Date(now).toISOString() })
 }

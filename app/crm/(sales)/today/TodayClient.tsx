@@ -5,11 +5,13 @@ import { useCallback, useEffect, useState } from 'react'
 import DealTasks from '@/app/deal/[id]/DealTasks'
 import CallButton from '@/app/crm/CallButton'
 import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
+import { cleanName } from '@/lib/crm/clientCard'
 import { formatWait, timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 
 type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean }
-type Data = TodayLists & { waiting: Person[] | null; ball: Person[] | null; seeAll: boolean; mine: boolean; openDeals: number; at: string }
+type Reminder = { id: number; contact_id: number; title: string; due_at: string; assignee_name: string | null; name: string | null; phone: string | null }
+type Data = TodayLists & { waiting: Person[] | null; ball: Person[] | null; reminders?: Reminder[]; seeAll: boolean; mine: boolean; openDeals: number; at: string }
 type Health = {
   silent: { channel: string; lastInAt: string | null; perDay: number; silentWorkDays: number }[]
   channels?: { channel: string; lastInAt: string | null }[]
@@ -71,6 +73,12 @@ export default function TodayClient({ userName }: { userName: string }) {
     fetch('/api/crm/inbox/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(setHealth, () => setHealth(null))
   }, [])
 
+  const remAct = async (r: Reminder, body: Record<string, unknown>) => {
+    const res = await fetch(`/api/crm/inbox/${r.contact_id}/reminders`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, ...body }) })
+    if (!res.ok) { const j = await res.json().catch(() => ({})); setErr(j.error ?? `Не сохранилось: ошибка ${res.status}`); return }
+    await load()
+  }
+
   const move = async (taskId: number, at: string) => {
     const r = await fetch(`/api/crm/tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ due_at: at }) })
     if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(j.error ?? `Не перенеслось: ошибка ${r.status}`); return }
@@ -82,7 +90,9 @@ export default function TodayClient({ userName }: { userName: string }) {
   const missed = data?.waiting?.filter(w => w.state === 'missed') ?? []
   const waiting = data?.waiting?.filter(w => w.state !== 'missed') ?? []
   const ball = data?.ball ?? []
-  const dealsN = data ? data.late.length + data.today.length + data.noStep.length : 0
+  const reminders = data?.reminders ?? []
+  const remLate = reminders.filter(r => Date.parse(r.due_at) < now).length
+  const dealsN = data ? data.late.length + data.today.length + data.noStep.length + reminders.length : 0
   const show = (k: Big) => !big || big === k
   const first = (userName.split(/\s+/)[0] || '').trim()
 
@@ -158,14 +168,35 @@ export default function TodayClient({ userName }: { userName: string }) {
                 <BigTile on={big === 'wait'} onClick={() => setBig(big === 'wait' ? null : 'wait')} n={waiting.length} l="Ждут ответа"
                   d={`из них новых клиентов ${waiting.filter(w => w.fresh).length}`} />
                 <BigTile on={big === 'ball'} onClick={() => setBig(big === 'ball' ? null : 'ball')} n={ball.length} tone="amber" l="Мяч у клиента — пора напомнить" d="последнее слово ваше, молчат 3+ дня" />
-                <BigTile on={big === 'deals'} onClick={() => setBig(big === 'deals' ? null : 'deals')} n={dealsN} tone={data.late.length ? 'red' : undefined} l="Дела по сделкам"
-                  d={`просрочено ${data.late.length}, на сегодня ${data.today.length}, без шага ${data.noStep.length}`} />
+                <BigTile on={big === 'deals'} onClick={() => setBig(big === 'deals' ? null : 'deals')} n={dealsN} tone={data.late.length || remLate ? 'red' : undefined} l="Дела и напоминания"
+                  d={`просрочено ${data.late.length + remLate}, на сегодня ${data.today.length + reminders.length - remLate}, без шага ${data.noStep.length}`} />
               </div>
 
               <div className="overflow-hidden rounded-lg border border-[#e4e4e0] bg-white">
                 {show('call') && missed.length > 0 && <>{sec('Перезвонить', missed.length, 'Пропущенные входящие, на которые ещё не перезвонили. «Позвонить» — через АТС: она звонит вам, вы берёте трубку, АТС набирает клиента.')}{missed.map(p => personRow(p, 'missed'))}</>}
                 {show('wait') && waiting.length > 0 && <>{sec('Ждут ответа', waiting.length, 'Таймер считает рабочие минуты: 9:00–18:00 МСК, выходные не считаются. Красный — новый клиент ждёт больше 15 мин.')}{waiting.map(p => personRow(p, 'wait'))}</>}
                 {show('ball') && ball.length > 0 && <>{sec('Мяч у клиента · пора напомнить', ball.length, 'Последнее слово ваше (цена, КП, вопрос), клиент молчит 3 дня и больше. Смотрим обращения за 14 дней.')}{ball.map(p => personRow(p, 'ball'))}</>}
+                {show('deals') && reminders.length > 0 && <>
+                  {sec('Напомнить клиентам', reminders.length, 'Напоминания по клиентам без сделки в приложении: просроченные и на сегодня. Ставятся в карточке клиента во «Входящих» — «Напомнить…».')}
+                  {reminders.map(r => {
+                    const late = Date.parse(r.due_at) < now
+                    const href = `/crm/inbox?c=${r.contact_id}`
+                    return (
+                      <div key={`rem-${r.id}`} className="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1 border-b border-[#efefeb] px-3 py-2.5 last:border-b-0 hover:bg-[#fafaf8] md:grid-cols-[190px_1fr_auto_auto] md:gap-3 md:px-3.5 md:py-[9px]">
+                        <Link href={href} className="min-w-0">
+                          <b className="block truncate font-semibold">{cleanName(r.name) ?? (r.phone ? fmtPhone(r.phone) : 'Без имени')}</b>
+                          {data.seeAll && !mine && r.assignee_name && <span className="text-[11px] text-[#9a9a95]">{r.assignee_name}</span>}
+                        </Link>
+                        <Link href={href} className="col-span-2 row-start-2 truncate text-[#5f5f5a] md:col-span-1 md:col-start-2 md:row-start-1">{r.title}</Link>
+                        <span className={`col-start-2 row-start-1 whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold md:col-start-3 ${late ? 'bg-[#fdecea] text-[#b42318]' : 'text-[#5f5f5a]'}`}>{fmtDue(r.due_at, now)}</span>
+                        <span className="col-span-2 flex gap-1.5 md:col-span-1">
+                          <button onClick={() => remAct(r, { done: true })} className={BTN}>Сделано</button>
+                          <button onClick={() => remAct(r, { due_at: quickDue(now).find(q => q.label === 'Завтра 10:00')?.at })} className={BTN}>На завтра</button>
+                        </span>
+                      </div>
+                    )
+                  })}
+                </>}
                 {show('deals') && dealSections.map(s => (
                   <div key={s.key}>
                     {sec(s.title, s.items.length)}
