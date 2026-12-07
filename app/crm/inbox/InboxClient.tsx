@@ -40,6 +40,12 @@ type Feed = {
 }
 type Staff = { id: string; name: string }
 type AmoDeal = { id: number; name: string; price: number | null; stage: string; pipeline: string; closed: boolean; won: boolean; responsible: string | null; updatedAt: string; url: string }
+type Health = {
+  silent: { channel: string; lastInAt: string | null; perDay: number; silentWorkDays: number }[]
+  stats: { episodes: number; replied: number; within: number; medianMin: number | null; missedCalls: number; missedNoCallback: number
+    byManager: { name: string; replied: number; within: number; medianMin: number }[] }
+  truncated: boolean
+}
 type AmoInfo = { id: number; noPhone?: boolean; deals: AmoDeal[]; error?: string }
 
 const CH: Record<string, { icon: string; label: string }> = {
@@ -118,6 +124,15 @@ export default function InboxClient() {
   const [busy, setBusy] = useState(false)
   const [actErr, setActErr] = useState<string | null>(null)
   const [amo, setAmo] = useState<AmoInfo | null>(null)
+  const [health, setHealth] = useState<Health | null>(null)
+
+  // Сторож каналов и скорость первого ответа — раз в 5 минут, этого достаточно для сводки.
+  useEffect(() => {
+    const load = () => getJson<Health>('/api/crm/inbox/health').then(setHealth, () => setHealth(null))
+    load()
+    const t = setInterval(load, 300_000)
+    return () => clearInterval(t)
+  }, [])
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -191,6 +206,7 @@ export default function InboxClient() {
             <h1 className="text-lg font-semibold">Входящие</h1>
             <span className="text-[11px] text-[#9a9a95]">пилот</span>
           </div>
+          {health && <HealthStrip h={health} />}
           <div className="mt-3 flex flex-wrap gap-1 text-sm">
             <button onClick={() => setFilter('missed')} className={`rounded-md px-2.5 py-1 ${filter === 'missed' ? 'bg-red-600 text-white' : missedCount ? 'text-red-700 hover:bg-red-50' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
               Пропущенные{rows ? ` · ${missedCount}` : ''}
@@ -404,6 +420,48 @@ function AmoDeals({ info }: { info: AmoInfo | null }) {
         </a>
       ))}
       {info.deals.length > 3 && <div className="text-[11px] text-[#9a9a95]">и ещё {info.deals.length - 3} в amoCRM</div>}
+    </div>
+  )
+}
+
+const CH_NAME: Record<string, string> = { whatsapp: 'WhatsApp', telegram: 'Telegram', max: 'MAX', avito: 'Авито', phone: 'Звонки', site: 'Сайт', email: 'Почта' }
+
+// Над списком: замолчавший живой канал (поломка приёма, а не отсутствие клиентов) и скорость
+// первого ответа за 7 дней. Цифры — с знаменателем: «за 15 мин — 250 из 406».
+function HealthStrip({ h }: { h: Health }) {
+  const [open, setOpen] = useState(false)
+  const s = h.stats
+  return (
+    <div className="mt-2 space-y-1.5 text-[12px]">
+      {h.silent.map(c => (
+        <div key={c.channel} className="rounded-md bg-red-50 px-2 py-1.5 text-red-800">
+          ⚠ {CH_NAME[c.channel] ?? c.channel} молчит {c.silentWorkDays} раб. дн
+          {c.lastInAt ? ` (последнее — ${new Date(c.lastInAt).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'long' })})` : ''}
+          , обычно ~{c.perDay} в день. Похоже, сообщения не доходят — проверьте подключение канала.
+        </div>
+      ))}
+      <button onClick={() => setOpen(o => !o)} className="block w-full rounded-md bg-[#f5f5f3] px-2 py-1.5 text-left text-[#5f5f5a] hover:bg-[#efefec]">
+        Первый ответ за 7 дней: медиана <b className="text-[#111110]">{s.medianMin == null ? '—' : formatWait(s.medianMin)}</b>
+        {' · '}за {SOFT_LIMIT_MIN} мин — {s.within} из {s.replied}
+        {' · '}без ответа — {s.episodes - s.replied}
+        {s.missedCalls ? <> · пропущенных без перезвона — <span className={s.missedNoCallback ? 'text-red-700' : ''}>{s.missedNoCallback} из {s.missedCalls}</span></> : null}
+        {h.truncated ? ' · данные неполные' : ''}
+        <span className="float-right">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <table className="w-full text-[12px]">
+          <thead className="text-[#9a9a95]"><tr><th className="text-left font-normal">Кто ответил</th><th className="text-right font-normal">ответов</th><th className="text-right font-normal">за {SOFT_LIMIT_MIN} мин</th><th className="text-right font-normal">медиана</th></tr></thead>
+          <tbody>
+            {s.byManager.map(m => (
+              <tr key={m.name} className="border-t border-[#f0f0ed]">
+                <td>{m.name}</td><td className="text-right tabular-nums">{m.replied}</td>
+                <td className="text-right tabular-nums">{m.within} из {m.replied}</td>
+                <td className="text-right tabular-nums">{formatWait(m.medianMin)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }
