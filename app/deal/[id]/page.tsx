@@ -463,7 +463,7 @@ export default function DealPage() {
   const total = money?.value ?? 0
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-4">
+    <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
       <div className="text-[13px]"><Link href="/deals" className="text-[#9a9a95] hover:text-[#6b6b66]">← Сделки</Link></div>
 
       <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4">

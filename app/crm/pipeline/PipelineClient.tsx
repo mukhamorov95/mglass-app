@@ -55,6 +55,8 @@ export default function PipelineClient() {
   const [creating, setCreating] = useState(false)
   const [drag, setDrag] = useState<BoardCard | null>(null)
   const [over, setOver] = useState<number | null>(null)
+  // Телефон: один этап на экране, этапы — лентой сверху (10.6). null — первый непустой.
+  const [mStage, setMStage] = useState<number | null>(null)
   const [losing, setLosing] = useState<BoardCard | null>(null)
   const [moveErr, setMoveErr] = useState<string | null>(null)
 
@@ -128,6 +130,7 @@ export default function PipelineClient() {
     .filter(c => !filter.status || c.kind === filter.status)
     .map(c => ({ ...c, cards: c.cards.filter(x => matchCard(x, filter, now)) })), [board, filter, now])
   const openCols = columns.filter(c => c.kind === 'open')
+  const mCol = columns.find(c => c.id === mStage) ?? columns.find(c => c.cards.length > 0) ?? columns[0] ?? null
   const shownOpen = openCols.reduce((s, c) => s + c.cards.length, 0)
   const totalOpen = (board?.columns ?? []).filter(c => c.kind === 'open').reduce((s, c) => s + c.cards.length, 0)
   const chips = [
@@ -156,7 +159,7 @@ export default function PipelineClient() {
               : 'собираю сделки из amo, первый раз до 20 секунд'}
           </div>
         </div>
-        <div ref={boxRef} className="relative min-w-[260px] max-w-[560px] flex-1">
+        <div ref={boxRef} className="relative min-w-0 w-full max-w-[560px] flex-1 sm:min-w-[260px]">
           <div className="flex h-8 cursor-text items-center gap-2 rounded-md border border-[#e4e4e0] bg-white px-2.5" onClick={() => setOpen(true)}>
             <span className="text-[#9a9a95]">⌕</span>
             {chips.map(c => <span key={c} className="whitespace-nowrap rounded bg-[#ecece8] px-1.5 text-[12px]">{c}</span>)}
@@ -225,8 +228,34 @@ export default function PipelineClient() {
       {err && <div className="m-4 rounded-md border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{err}</div>}
       {!board && !err && <div className="p-6 text-[13px] text-[#9a9a95]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу…</div>}
 
+      {board && mCol && (
+        <div className="flex min-h-0 flex-1 flex-col md:hidden">
+          <div className="flex gap-1.5 overflow-x-auto border-b border-[#e4e4e0] bg-white px-3 py-2">
+            {columns.map(col => {
+              const zoneKey = col.kind !== 'open' ? col.kind : col.zone ? String(col.zone) : 'none'
+              const on = col.id === mCol.id
+              return (
+                <button key={col.id} onClick={() => setMStage(col.id)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] ${on ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] bg-white text-[#55554f]'}`}>
+                  <span className={`h-2 w-2 rounded-full ${ZONE_BAR[zoneKey]}`} />
+                  <span className="max-w-[160px] truncate">{col.name}</span>
+                  <span className={on ? 'text-white/70' : 'text-[#9a9a95]'}>{col.cards.length}</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="px-3 pb-1 pt-2 text-[12px] text-[#9a9a95]">
+            {mCol.cards.length} · {rub(columnTotal(mCol.cards))}{mCol.kind !== 'open' ? ` · за ${board.closedDays} дн.` : ''} · этап меняется в карточке сделки
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+            {mCol.cards.map(c => <DealCard key={`${c.origin}-${c.id}`} c={c} kind={mCol.kind} onDragStart={() => {}} onDragEnd={() => {}} />)}
+            {mCol.cards.length === 0 && <div className="py-6 text-center text-[13px] text-[#9a9a95]">пусто</div>}
+          </div>
+        </div>
+      )}
+
       {board && (
-        <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto p-3">
+        <div className="hidden min-h-0 flex-1 gap-2 overflow-x-auto p-3 md:flex">
           {columns.map(col => {
             const zoneKey = col.kind !== 'open' ? col.kind : col.zone ? String(col.zone) : 'none'
             return (
