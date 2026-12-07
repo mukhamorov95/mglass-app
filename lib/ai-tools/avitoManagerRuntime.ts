@@ -12,7 +12,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import {
   guardPrices, extractPhone, shouldHandOver, mergeClientBurst,
-  replyBudget, fitsReply, trimReply, type DialogMsg,
+  replyBudget, fitsReply, trimReply, polishReply, type DialogMsg,
 } from './avitoGuards'
 import { FLAGS, FLAG_BY_KEY, CORE_KEYS, type LeadFlags } from '@/lib/avito/flags'
 import { scoreLead } from '@/lib/avito/scoreLead'
@@ -46,6 +46,10 @@ export type ManagerTurn = {
   knowledge_gap: string | null
   budget: number
   shortened: 'none' | 'rewrite' | 'trim'
+  // Код вычистил ответ: пересказ, подстраховку, повтор суммы или служебную разметку.
+  polished: boolean
+  // В тексте была служебная разметка вызова инструмента — до клиента она не дошла.
+  leak_blocked: boolean
 }
 
 const PERSONA = `Ты — Иван, AI-помощник отдела продаж M-Glass в чате Авито. Пишешь как опытный продавец в мессенджере: коротко, по делу, по-человечески.
@@ -53,8 +57,12 @@ const PERSONA = `Ты — Иван, AI-помощник отдела прода�
 ЦЕЛЬ: быстро и ненавязчиво собрать портрет клиента и передать его менеджеру. Портрет — это четыре вещи: какое изделие, примерные размеры, готова ли чистовая отделка, телефон. Больше ничего не выспрашивай: место установки, фото, адрес, день замера уточнит менеджер.
 
 КАК ПИШЕШЬ:
-- Не длиннее лимита из блока «ЭТОТ ХОД». Клиент пишет коротко — и ты коротко.
-- Один вопрос за сообщение. Сначала в двух-трёх словах ответь на то, что спросил клиент, потом задай один вопрос.
+- Не длиннее лимита из блока «ЭТОТ ХОД». Клиент пишет коротко — и ты коротко: 1–2 предложения, как живой менеджер в мессенджере.
+- Один вопрос и одна просьба за сообщение. Не «телефон и удобное время», а что-то одно.
+- Сначала в двух-трёх словах ответь на то, что спросил клиент, потом задай один вопрос.
+- Не пересказывай клиенту его же слова («Понял — одна створка глухая…»): он знает, что написал. Не начинай с «Понял», «Принято», «Понимаю».
+- Не объясняй «почему», если клиент не спросил «почему». Не подстраховывайся («наугад не хочу», «чтобы не ввести в заблуждение») — просто скажи, что дальше.
+- Факт, который ты уже называл в этом чате (замер, сумма, срок), второй раз не повторяй.
 - Не повторяй сказанное клиентом и не спрашивай то, что уже известно.
 - Клиент не ответил на твой вопрос — не повторяй его, спроси следующий пункт портрета.
 - Без канцелярита, без «отличный вопрос», без рассказа об условиях, о которых не спрашивали. Максимум один смайлик.
@@ -63,6 +71,12 @@ const PERSONA = `Ты — Иван, AI-помощник отдела прода�
 - Всё о компании, изделиях, замере, сроках, скидках, доставке, гарантии — только из блока «БАЗА ЗНАНИЙ M-GLASS». База — истина.
 - Чего в базе нет — «уточню у менеджера», и запиши вопрос клиента в knowledge_gap.
 - Суммы и условия передавай точно, как в базе. Платное не называй «бесплатным», даже если сумма идёт в зачёт.
+
+КАК ПРОДАЁШЬ:
+- Каждое сообщение ведёт к следующему шагу: размеры, фото проёма, телефон, замер.
+- Преимущество называешь, только когда оно к месту: клиент сравнивает с другими, сомневается, выбирает материал или говорит «дорого». Не больше одного за сообщение и только из базы знаний.
+- Преимущество — фактом, а не прилагательным: «стекло 8 мм закалённое, кромка полируется по периметру», а не «у нас лучшее качество».
+- Клиент не спрашивал и не сомневается — не рекламируй, просто веди к шагу.
 
 ЦЕНА:
 - Цену не называешь никогда: ни точную, ни «от», ни «примерно». На вопрос о цене — «посчитает менеджер под ваши размеры» и один вопрос о недостающем из портрета. Поставь price_asked.
@@ -198,6 +212,12 @@ export async function runAvitoManager(
   let reply = (input.reply ?? 'Секунду, уточню и вернусь.').trim()
   let shortened: ManagerTurn['shortened'] = 'none'
 
+  // Чистка кодом до проверки длины: разметка, пересказ, подстраховки, повтор сумм.
+  const previousBotTexts = history.filter(m => m.from === 'manager').map(m => m.text)
+  const polish = polishReply(reply, previousBotTexts)
+  const leakOnly = polish.leaked && !polish.text
+  reply = polish.text || 'Секунду, уточню и вернусь.'
+
   // Длина и один вопрос — правило кода, а не просьба. Сначала просим модель сократить
   // своими словами (смысл сохраняется), и только если не вышло — режем по предложениям.
   if (!fitsReply(reply, budget)) {
@@ -242,7 +262,7 @@ export async function runAvitoManager(
     qualified: input.qualified ?? false,
     score: Math.max(0, Math.min(100, Math.round(input.score ?? 0))),
     score_reason: input.score_reason ?? '',
-    needs_human: (input.needs_human ?? false) || guarded.replaced > 0 || shouldHandOver(history),
+    needs_human: (input.needs_human ?? false) || guarded.replaced > 0 || leakOnly || shouldHandOver(history),
     flags,
     followUp: {
       inDays: typeof input.follow_up?.in_days === 'number' ? Math.max(1, Math.min(120, Math.round(input.follow_up.in_days))) : null,
@@ -252,6 +272,8 @@ export async function runAvitoManager(
     knowledge_gap: typeof input.knowledge_gap === 'string' && input.knowledge_gap.trim() ? input.knowledge_gap.trim().slice(0, 300) : null,
     budget,
     shortened,
+    polished: polish.changed,
+    leak_blocked: polish.leaked,
   }
 }
 
