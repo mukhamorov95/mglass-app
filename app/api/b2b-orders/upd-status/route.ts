@@ -4,6 +4,7 @@ import { getSessionUser, isOwnerRole } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
 import { mskDayKey } from '@/lib/time'
 import { loadUpdSeries, missingSchema } from '@/lib/b2b/updRegistry'
+import { CASH } from '@/lib/b2b/paidBy'
 import type { UpdIssuedShort, UpdStatus } from '@/lib/b2b/updStatus'
 
 export const dynamic = 'force-dynamic'
@@ -41,18 +42,24 @@ export async function GET(req: NextRequest) {
     if (!visibleIds.length) return NextResponse.json(empty)
 
     const clientIds = [...new Set(visible.map(o => o.client_id).filter((x): x is number => x != null))]
-    const [regParts, series, clients, entities] = await Promise.all([
+    const [regParts, series, clients, entities, cashParts] = await Promise.all([
       Promise.all(chunk(visibleIds, 500).map(part =>
         svc.from('upd_registry').select('b2b_order_id, number, year, doc_date').in('b2b_order_id', part))),
       loadUpdSeries(svc),
       clientIds.length ? svc.from('b2b_clients').select('id').in('id', clientIds).neq('inn', '') : Promise.resolve({ data: [], error: null }),
       clientIds.length ? svc.from('b2b_client_legal_entities').select('client_id').in('client_id', clientIds).eq('active', true).neq('inn', '') : Promise.resolve({ data: [], error: null }),
+      // Оплата наличными: УПД по ней не выписывается (решение владельца 07.12), поэтому
+      // заказ не попадает в eligible и «Выдать УПД» у него не появляется.
+      Promise.all(chunk(visibleIds, 500).map(part =>
+        svc.from('payments').select('b2b_order_id').in('b2b_order_id', part).eq('method', CASH).is('voided_at', null))),
     ])
     const regErr = regParts.find(r => r.error)?.error ?? null
     const pendingSql = series === null || (!!regErr && missingSchema(regErr))
     if (regErr && !pendingSql) throw new Error(regErr.message)
-    const cErr = clients.error ?? entities.error
+    const cErr = clients.error ?? entities.error ?? cashParts.find(r => r.error)?.error
     if (cErr) throw new Error(cErr.message)
+    const cashOrders = new Set(cashParts.flatMap(r => ((r.data ?? []) as { b2b_order_id: number | null }[])
+      .map(x => Number(x.b2b_order_id)).filter(Number.isFinite)))
 
     const issued: Record<number, UpdIssuedShort> = {}
     if (!pendingSql) {
@@ -68,7 +75,9 @@ export async function GET(req: NextRequest) {
     const cur = series?.find(s => s.year === year) ?? null
     const out: UpdStatus = {
       issued,
-      eligible: visible.filter(o => o.client_id != null && innClients.has(o.client_id)).map(o => o.id),
+      eligible: visible
+        .filter(o => o.client_id != null && innClients.has(o.client_id) && !cashOrders.has(o.id))
+        .map(o => o.id),
       series: { pendingSql, set: !!cur, switchDay: cur ? mskDayKey(cur.set_at) : null },
     }
     return NextResponse.json(out, { headers: { 'Cache-Control': 'no-store' } })

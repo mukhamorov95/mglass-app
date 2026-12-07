@@ -110,6 +110,18 @@ describe('отгрузки для бухгалтерии', () => {
     expect(partly.upd).toBeNull()
   })
 
+  it('оплата наличными помечает заказ: УПД по нему не нужен', () => {
+    const sg = build({ cashOrders: new Set([5858]) }).find(s => s.id === 23)!
+    expect(sg.orders.find(o => o.orderId === 5858)!.cash).toBe(true)
+    expect(sg.orders.find(o => o.orderId === 5970)!.cash).toBe(false)
+    // Сумма отгрузки от формы оплаты не зависит — уехало то же самое.
+    expect(sg.amount).toBe(7077 + 3514)
+  })
+
+  it('наличных нет — признак не придумывается', () => {
+    expect(build().find(s => s.id === 23)!.orders.every(o => o.cash === false)).toBe(true)
+  })
+
   it('заказа нет в базе — строка пропускается, отгрузка не падает', () => {
     const view = buildShipmentsView({
       heads: [heads[0]],

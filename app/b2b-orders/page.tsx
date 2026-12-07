@@ -648,6 +648,8 @@ export default function B2BOrdersPage() {
     ownCostRemakeOf(o.parsedNotes) ? 'own_cost' : payStatusFromPayments(getFinalPrice(o), paidByOrderId ? (paidByOrderId[o.id] ?? 0) : undefined)
   // Подтверждение отгрузки при неоплаченном остатке (не блок, второй клик).
   const [shipConfirmId, setShipConfirmId] = useState<number | null>(null)
+  // Чем оплатили: спрашиваем у менеджера, потому что от этого зависит УПД (наличные — не выписываем).
+  const [payAsk, setPayAsk] = useState<{ id: number; label: string } | null>(null)
   // Этап 9: УПД у заказов — номер выданного и «Выдать УПД» у отгруженного. Пусто, пока не загрузилось.
   const [updStatus, setUpdStatus] = useState<UpdStatus | null>(null)
 
@@ -1229,6 +1231,23 @@ export default function B2BOrdersPage() {
     return remainderStatus(getFinalPrice(order), paidByOrderId?.[order.id] ?? 0)
   }
 
+  // Единственное место, которое пишет оплату заказа с экрана (Д2-роут).
+  // method обязателен при 'paid': «Перевод» — деньги на расчётном счёте, «Наличные» — нет.
+  async function applyPayment(orderId: number, status: 'paid' | 'unpaid', method?: 'Перевод' | 'Наличные') {
+    const r = await fetch(`/api/b2b-orders/${orderId}/payment`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(status === 'paid' ? { status, method } : { status }),
+    })
+    const d = await r.json().catch(() => ({})) as { notes?: NotesData; error?: string; warnings?: string[] }
+    if (!r.ok) {
+      toast.error(status === 'paid' ? 'Оплата не отмечена' : 'Оплата не снята', { detail: d.error || await responseError(r) })
+      return
+    }
+    setOrders(prev => prev.map(o => o.id === orderId ? { ...o, parsedNotes: (d.notes ?? o.parsedNotes) as NotesData } : o))
+    if (d.warnings?.length) toast.error('Оплата отмечена с предупреждением', { detail: d.warnings.join('; ') })
+    void reloadPaid(orderId)
+  }
+
   async function toggleStage(orderId: number, stageKey: StageKey) {
     const order = orders.find(o => o.id === orderId)
     if (!order) return
@@ -1252,18 +1271,12 @@ export default function B2BOrdersPage() {
         toast.info(`Оплачен ${paidSourceLabel(order.parsedNotes.payment_source)}`, { detail: 'Отметку поставили деньги. Снимется сама, если платёж отменят в «Бухгалтерии» → «Банк».' })
         return
       }
-      const r = await fetch(`/api/b2b-orders/${orderId}/payment`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: willBePaid ? 'paid' : 'unpaid' }),
-      })
-      const d = await r.json().catch(() => ({})) as { notes?: NotesData; error?: string; warnings?: string[] }
-      if (!r.ok) {
-        toast.error(willBePaid ? 'Оплата не отмечена' : 'Оплата не снята', { detail: d.error || await responseError(r) })
+      // Чем заплатили — спрашиваем до записи: на наличные УПД не выписывается.
+      if (willBePaid) {
+        setPayAsk({ id: orderId, label: order.custom_number?.trim() || String(orderId).padStart(5, '0') })
         return
       }
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, parsedNotes: (d.notes ?? o.parsedNotes) as NotesData } : o))
-      if (d.warnings?.length) toast.error('Оплата отмечена с предупреждением', { detail: d.warnings.join('; ') })
-      void reloadPaid(orderId)
+      await applyPayment(orderId, 'unpaid')
       return
     }
     const next = stages[stageKey] ? null : new Date().toISOString().slice(0, 10)
@@ -3144,6 +3157,35 @@ export default function B2BOrdersPage() {
           </div>
         )
       })()}
+
+      {/* Чем оплатили: от ответа зависит, выписывать ли УПД (Б5) */}
+      {payAsk && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center px-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl">
+            <h2 className="text-[16px] font-semibold text-[#111110] mb-1">Чем оплатили заказ {payAsk.label}?</h2>
+            <p className="text-[13px] text-[#6b6b66] mb-5">
+              На расчётный счёт — бухгалтерия выпишет УПД. Наличными — УПД не выписывается.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => { const id = payAsk.id; setPayAsk(null); void applyPayment(id, 'paid', 'Перевод') }}
+                className="py-2.5 rounded-lg bg-[#111110] text-white text-[13px] font-medium hover:bg-[#2a2a28] transition-colors">
+                На расчётный счёт
+              </button>
+              <button
+                onClick={() => { const id = payAsk.id; setPayAsk(null); void applyPayment(id, 'paid', 'Наличные') }}
+                className="py-2.5 rounded-lg border border-[#e4e4e0] text-[13px] font-medium text-[#111110] hover:bg-[#f8f8f7] transition-colors">
+                Наличными
+              </button>
+              <button
+                onClick={() => setPayAsk(null)}
+                className="py-2 text-[12px] text-[#9a9a95] hover:text-[#111110] transition-colors">
+                Отмена
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Диалог архивирования */}
       {deletingId !== null && (
