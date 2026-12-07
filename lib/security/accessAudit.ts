@@ -73,7 +73,7 @@ export const SENSITIVE_TABLES = new Set([
   'contacts',         // клиенты розничной CRM: имена, закреплённый менеджер
   'contact_channels', // телефоны, WhatsApp, Telegram клиентов
   'activities',       // лента клиента: переписка и звонки
-  'crm_projector_state', // служебный курсор разбора — только сервер
+  'crm_projector_state', 'crm_inbox', // служебный курсор разбора — только сервер
   'client_advances',  // авансы клиентов: суммы, кто и когда заплатил вперёд
   'cashflow_subfund_plans', // план подфонда ДДС в месяц — оклады людей по именам
   'cashflow_period_snapshots', // план и факт поступлений компании по средам
