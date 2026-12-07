@@ -75,6 +75,7 @@ export const SENSITIVE_TABLES = new Set([
   'activities',       // лента клиента: переписка и звонки
   'crm_projector_state', // служебный курсор разбора — только сервер
   'crm_contact_summaries', // ИИ-сводка по клиенту: пересказ его переписки
+  'deal_stage_events', // история этапов сделки: кто и когда двигал, причины отказа
   'client_advances',  // авансы клиентов: суммы, кто и когда заплатил вперёд
   'cashflow_subfund_plans', // план подфонда ДДС в месяц — оклады людей по именам
   'cashflow_period_snapshots', // план и факт поступлений компании по средам
