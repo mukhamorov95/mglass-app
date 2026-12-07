@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { requireOwner } from '@/lib/apiAuth'
+import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
 
-// Вся переписка и звонки одного клиента — правая часть «Входящих». Только чтение:
-// ответить отсюда пока нельзя, менеджеры отвечают из amoCRM (решение 07.12).
+// Вся переписка и звонки одного клиента — правая часть «Входящих». Ответить клиенту отсюда
+// пока нельзя, менеджеры отвечают из amoCRM (решение 07.12). Действия (POST) меняют только
+// нашу базу: ответственного у клиента и отметку «закрыто без ответа». В amoCRM ничего не пишется.
 
 const PAGE = 300
 
@@ -17,7 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ contactI
 
   const sb = createServiceClient()
   const [contact, channels, deals] = await Promise.all([
-    sb.from('contacts').select('id, name, segment, owner_user_id, amo_contact_id, created_at, last_activity_at').eq('id', id).maybeSingle(),
+    sb.from('contacts').select('id, name, segment, owner_user_id, amo_contact_id, created_at, last_activity_at, owner:users!contacts_owner_user_id_fkey(name)').eq('id', id).maybeSingle(),
     sb.from('contact_channels').select('kind, value, label').eq('contact_id', id).order('id'),
     sb.from('deals').select('id, client_name, amo_lead_id, system_of_record').eq('contact_id', id).limit(20),
   ])
@@ -41,4 +43,61 @@ export async function GET(req: Request, { params }: { params: Promise<{ contactI
     items: (items ?? []).reverse(),
     hasMore: (items ?? []).length === PAGE,
   })
+}
+
+type Action = { action: 'take' } | { action: 'assign'; userId: string | null } | { action: 'close'; note?: string }
+
+// «Взять», «Закрепить за менеджером», «Закрыть без ответа». Каждое действие оставляет строку
+// в ленте клиента (kind='system'): кто, что и когда сделал, видно в той же переписке.
+// «Закрыто без ответа» пишется как исходящее от человека (direction='out', author_kind='manager'),
+// поэтому сбрасывает ожидание тем же правилом crm_inbox, что и настоящий ответ.
+export async function POST(req: Request, { params }: { params: Promise<{ contactId: string }> }) {
+  const guard = await requireOwner()
+  if (guard instanceof NextResponse) return guard
+  const user = await getSessionUser()
+  if (!user) return NextResponse.json({ error: 'Нужно войти' }, { status: 401 })
+
+  const id = Number((await params).contactId)
+  if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Неверный клиент' }, { status: 400 })
+  const body = (await req.json().catch(() => null)) as Action | null
+  if (!body || !['take', 'assign', 'close'].includes(body.action)) {
+    return NextResponse.json({ error: 'Неизвестное действие' }, { status: 400 })
+  }
+
+  const sb = createServiceClient()
+  const { data: me } = await sb.from('users').select('name').eq('id', user.id).maybeSingle()
+  const myName = (me as { name: string | null } | null)?.name ?? user.email ?? 'Пользователь'
+  const now = new Date().toISOString()
+  const event = (text: string, meta: Record<string, unknown>, asReply: boolean) => ({
+    contact_id: id, kind: 'system', channel: null,
+    direction: asReply ? 'out' : null, author_kind: asReply ? 'manager' : 'system',
+    author_name: myName, author_user_id: user.id, text, meta,
+    source: 'app', external_id: `${body.action}:${id}:${crypto.randomUUID()}`, occurred_at: now,
+  })
+
+  if (body.action === 'close') {
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : ''
+    const { data, error } = await sb.from('activities')
+      .insert(event(note ? `Закрыто без ответа: ${note}` : 'Закрыто без ответа', { action: 'close' }, true)).select('id')
+    if (error || !data?.length) return NextResponse.json({ error: error?.message ?? 'Не записалось' }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
+  const ownerId = body.action === 'take' ? user.id : body.userId
+  let ownerName: string | null = null
+  if (ownerId) {
+    const { data: u } = await sb.from('users').select('name, active').eq('id', ownerId).maybeSingle()
+    const target = u as { name: string | null; active: boolean | null } | null
+    if (!target || target.active === false) return NextResponse.json({ error: 'Такого сотрудника нет' }, { status: 400 })
+    ownerName = target.name
+  }
+  const { data: upd, error: uErr } = await sb.from('contacts')
+    .update({ owner_user_id: ownerId, updated_at: now }).eq('id', id).select('id')
+  if (uErr) return NextResponse.json({ error: uErr.message }, { status: 500 })
+  if (!upd?.length) return NextResponse.json({ error: 'Клиент не найден' }, { status: 404 })
+  await sb.from('activities').insert(event(
+    ownerId ? `Закреплён за: ${ownerName ?? 'сотрудник'}` : 'Снят ответственный',
+    { action: body.action, owner_user_id: ownerId }, false,
+  ))
+  return NextResponse.json({ ok: true, owner: ownerId ? { id: ownerId, name: ownerName } : null })
 }
