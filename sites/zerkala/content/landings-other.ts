@@ -68,6 +68,7 @@ export const POMESHCHENIE: Landing[] = [
     ],
     related: ["zerkala-s-podsvetkoj", "zerkala-s-podogrevom", "sensornye-zerkala", "kruglye-zerkala", "ovalnye-zerkala", "ustanovka-zerkal"],
     serviceType: "Изготовление зеркал для ванной комнаты",
+    prices: ["plain600x800", "aura600x800"],
   },
   {
     slug: "zerkala-v-prihozhuyu",
@@ -129,6 +130,7 @@ export const POMESHCHENIE: Landing[] = [
     ],
     related: ["zerkala-v-polnyj-rost", "zerkala-v-rame", "zerkala-bez-podsvetki", "zerkalnoe-panno", "rezka-zerkal"],
     serviceType: "Изготовление зеркал для прихожей",
+    prices: ["plain600x800", "full600x1800"],
   },
   {
     slug: "zerkala-v-polnyj-rost",
@@ -188,6 +190,7 @@ export const POMESHCHENIE: Landing[] = [
     ],
     related: ["zerkala-v-prihozhuyu", "zerkalnoe-panno", "zerkala-v-rame", "zerkala-s-podsvetkoj", "ustanovka-zerkal"],
     serviceType: "Изготовление зеркал в полный рост",
+    prices: ["full600x1800"],
   },
 ];
 

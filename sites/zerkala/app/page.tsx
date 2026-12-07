@@ -1,13 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { WorksStrip } from "@/components/WorksStrip";
-import { Faq, Gallery, LandingCard, LeadSection, LightModes, Materials, PriceFactors, Proof, Steps, YandexReviews } from "@/components/blocks";
+import { Faq, Gallery, LandingCard, LeadSection, LightModes, Materials, PriceFactors, PriceFrom, Proof, Steps, YandexReviews } from "@/components/blocks";
 import { ButtonLink, Container, JsonLd, SectionTitle } from "@/components/ui";
 import { getLanding } from "@/content/landings";
 import { OBJECTS } from "@/content/objects";
 import { PHOTOS } from "@/content/photos";
 import { breadcrumbSchema, faqSchema, pageMetadata, serviceSchema } from "@/lib/seo";
 import { SITE } from "@/lib/site";
+import { lowPrice, withPrice } from "@/lib/prices";
 
 const TITLE = "Зеркала на заказ в Москве по индивидуальным размерам — с подсветкой | M-Glass";
 const DESCRIPTION =
@@ -17,8 +18,10 @@ export const metadata = pageMetadata({ path: "/", title: TITLE, description: DES
 
 const FEATURED = ["zerkala-s-podsvetkoj", "zerkala-v-vannuyu", "zerkala-v-rame", "zerkala-v-polnyj-rost", "kruglye-zerkala", "zerkala-bez-podsvetki"];
 
+const HUB_PRICES = ["plain600x800", "aura600x800"] as const;
+
 const HUB_FAQ = [
-  { q: "Сколько стоит зеркало на заказ?", a: "Зависит от площади, вида зеркала, формы, кромки, подсветки, рамы и монтажа. Пришлите размеры — посчитаем." },
+  { q: "Сколько стоит зеркало на заказ?", a: withPrice(HUB_PRICES, "Зависит от площади, вида зеркала, формы, кромки, подсветки, рамы и монтажа. Пришлите размеры — посчитаем.") },
   { q: "Можно нестандартный размер?", a: "Да, мы делаем только по размерам: под тумбу, нишу или стену." },
   { q: "Из какого зеркала делаете?", a: `Серебро 4, 5 и 6 мм, осветлённое 4 и 6 мм, бронза, графит и состаренное — ${SITE.tintedThickness}.` },
   { q: "Сколько делается зеркало?", a: `${SITE.leadTime.regular}. Срочно — ${SITE.leadTime.urgent}, с LED-подсветкой — ${SITE.leadTime.urgentLed}.` },
@@ -43,7 +46,7 @@ export default function HomePage() {
     <>
       <JsonLd
         data={[
-          serviceSchema({ name: "Зеркала на заказ", serviceType: "Изготовление зеркал на заказ", description: DESCRIPTION, path: "/", image: hero.img.src }),
+          serviceSchema({ name: "Зеркала на заказ", serviceType: "Изготовление зеркал на заказ", description: DESCRIPTION, path: "/", image: hero.img.src, lowPrice: lowPrice(HUB_PRICES) }),
           breadcrumbSchema([{ name: "Зеркала на заказ", path: "/" }]),
           faqSchema(HUB_FAQ),
         ]}
@@ -60,6 +63,7 @@ export default function HomePage() {
               Режем зеркало по размерам вашей стены, собираем подсветку и вешаем. Свет за зеркалом или на лицо, в раме, любой
               формы.
             </p>
+            <PriceFrom keys={HUB_PRICES} className="mt-5" />
             <Proof className="mt-6" />
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink href="#zayavka">Рассчитать стоимость</ButtonLink>
