@@ -51,6 +51,7 @@ export const SENSITIVE_TABLES = new Set([
   'upd_downloads',         // кто и когда забрал УПД: журнал доступа, и тому, за кем он ведётся, не открыт
   'manager_schedules', 'wazzup_outgoing_messages', 'manager_coaching',
   'b2b_rates',        // закалка, кромка, мин. цены — себестоимость B2B
+  'smeta_rates', 'smeta_rates_log',  // налоги, проценты чека, цели маржи сметчика — финдеталь CFO
   'coaching_effect',  // результат человека по дням
   'montage_media',    // подписи бригадиров: адрес, квартира, телефон клиента
   'review_requests',  // клиенты с телефонами для просьбы об отзыве
