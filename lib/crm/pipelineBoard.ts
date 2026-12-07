@@ -9,6 +9,7 @@ export type AmoBoardLead = {
   name: string
   price: number | null
   responsible_user_id: number
+  created_by?: number
   pipeline_id: number
   status_id: number
   created_at: number
@@ -40,6 +41,9 @@ export type BoardCard = {
   responsibleId: number
   responsibleUuid?: string | null
   responsible: string | null
+  // Кто завёл сделку (amo: created_by; приложение: deals.created_by), имя.
+  createdBy?: string | null
+  createdByUuid?: string | null
   createdAt: string
   updatedAt: string
   closedAt: string | null
@@ -109,6 +113,7 @@ export function toCard(
     orderNo: field(l, 'Номер заказа'),
     responsibleId: l.responsible_user_id,
     responsible: names.get(l.responsible_user_id) ?? null,
+    createdBy: l.created_by ? names.get(l.created_by) ?? null : null,
     createdAt: new Date(l.created_at * 1000).toISOString(),
     updatedAt: new Date(l.updated_at * 1000).toISOString(),
     closedAt: l.closed_at ? new Date(l.closed_at * 1000).toISOString() : null,
@@ -152,8 +157,51 @@ export type BoardFilter = {
   priceFrom?: number | null
   priceTo?: number | null
   createdDays?: number | null
+  created?: { from: string; to: string } | null
+  createdBy?: string[]
+  // Как «Успешно завершённые» / «Нереализованные» в amo.
+  status?: 'won' | 'lost' | null
+  // «Только мои»: у сделок amo — id пользователя amo, у сделок приложения — uuid.
+  mine?: { uuid: string | null; amoId: number | null } | null
   task?: 'any' | 'none' | 'late' | 'today'
   noBudget?: boolean
+}
+
+export const PERIODS = [
+  { key: 'today', label: 'За сегодня' },
+  { key: 'yesterday', label: 'За вчера' },
+  { key: '30d', label: 'За 30 дней' },
+  { key: 'week', label: 'За эту неделю' },
+  { key: 'prevweek', label: 'За прошлую неделю' },
+  { key: 'month', label: 'За этот месяц' },
+  { key: 'prevmonth', label: 'За прошлый месяц' },
+  { key: 'quarter', label: 'За квартал' },
+  { key: 'year', label: 'За этот год' },
+] as const
+export type PeriodKey = (typeof PERIODS)[number]['key']
+
+const MSK = 3 * 3600_000
+const DAY = 86_400_000
+
+/** Период создания по московскому календарю, как готовые периоды в фильтре amo. */
+export function periodRange(key: PeriodKey, now: number): { from: string; to: string } {
+  const m = new Date(now + MSK)                         // «московские» поля через UTC-геттеры
+  const y = m.getUTCFullYear(), mo = m.getUTCMonth(), d = m.getUTCDate()
+  const at = (yy: number, mm: number, dd: number) => new Date(Date.UTC(yy, mm, dd) - MSK)
+  const dow = (m.getUTCDay() + 6) % 7                   // понедельник = 0
+  const today = at(y, mo, d)
+  const iso = (a: Date, b: Date) => ({ from: a.toISOString(), to: b.toISOString() })
+  switch (key) {
+    case 'today': return iso(today, new Date(today.getTime() + DAY))
+    case 'yesterday': return iso(new Date(today.getTime() - DAY), today)
+    case '30d': return iso(new Date(now - 30 * DAY), new Date(now + 1))
+    case 'week': return iso(new Date(today.getTime() - dow * DAY), new Date(today.getTime() + DAY))
+    case 'prevweek': { const start = new Date(today.getTime() - (dow + 7) * DAY); return iso(start, new Date(start.getTime() + 7 * DAY)) }
+    case 'month': return iso(at(y, mo, 1), new Date(today.getTime() + DAY))
+    case 'prevmonth': return iso(at(y, mo - 1, 1), at(y, mo, 1))
+    case 'quarter': return iso(at(y, Math.floor(mo / 3) * 3, 1), new Date(today.getTime() + DAY))
+    case 'year': return iso(at(y, 0, 1), new Date(today.getTime() + DAY))
+  }
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
@@ -168,6 +216,17 @@ export function matchCard(c: BoardCard, f: BoardFilter, now: number): boolean {
   if (f.priceTo != null && (c.price ?? 0) > f.priceTo) return false
   if (f.noBudget && c.price) return false
   if (f.createdDays != null && Date.parse(c.createdAt) < now - f.createdDays * 86_400_000) return false
+  if (f.created) {
+    const t = Date.parse(c.createdAt)
+    if (t < Date.parse(f.created.from) || t >= Date.parse(f.created.to)) return false
+  }
+  if (f.createdBy?.length && !(c.createdBy && f.createdBy.includes(c.createdBy))) return false
+  if (f.status === 'won' && c.stageId !== WON) return false
+  if (f.status === 'lost' && c.stageId !== LOST) return false
+  if (f.mine) {
+    const own = c.origin === 'app' ? !!f.mine.uuid && c.responsibleUuid === f.mine.uuid : f.mine.amoId != null && c.responsibleId === f.mine.amoId
+    if (!own) return false
+  }
   if (f.task && f.task !== 'any' && c.taskState !== f.task) return false
   const q = f.q?.trim()
   if (q) {

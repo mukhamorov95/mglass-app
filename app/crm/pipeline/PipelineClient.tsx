@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { columnTotal, matchCard, type BoardCard, type BoardColumn, type BoardFilter } from '@/lib/crm/pipelineBoard'
+import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
 import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from './NextStepPicker'
 
 type Board = {
   columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
   lossReasons: string[]; fetchedAt: string; closedDays: number
+  me?: { uuid: string | null; amoId: number | null }
 }
 
 const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
@@ -26,8 +27,12 @@ const initials = (s: string | null) => (s ?? '?').split(/\s+/).filter(Boolean).s
 const ZONE_BAR: Record<string, string> = { '1': 'bg-[#9a9a95]', '2': 'bg-[#d38a12]', '3': 'bg-[#2f8a4c]', won: 'bg-[#2f8a4c]', lost: 'bg-[#c0392b]', none: 'bg-[#e4e4e0]' }
 
 type Preset = { key: string; label: string; f: BoardFilter }
+// Порядок и названия — как в фильтре amo, к которому привыкли менеджеры.
 const PRESETS: Preset[] = [
   { key: 'all', label: 'Все сделки', f: {} },
+  { key: 'mine', label: 'Только мои сделки', f: {} },
+  { key: 'won', label: 'Успешно завершённые', f: { status: 'won' } },
+  { key: 'lost', label: 'Нереализованные сделки', f: { status: 'lost' } },
   { key: 'notask', label: 'Без задач', f: { task: 'none' } },
   { key: 'late', label: 'Просроченные задачи', f: { task: 'late' } },
   { key: 'today', label: 'Задачи на сегодня', f: { task: 'today' } },
@@ -42,6 +47,8 @@ export default function PipelineClient() {
   const [q, setQ] = useState('')
   const [preset, setPreset] = useState('all')
   const [extra, setExtra] = useState<BoardFilter>({})
+  const [period, setPeriod] = useState<PeriodKey | ''>('')
+  const [tagQ, setTagQ] = useState('')
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const boxRef = useRef<HTMLDivElement>(null)
@@ -94,33 +101,47 @@ export default function PipelineClient() {
 
   const all = useMemo(() => board?.columns.flatMap(c => c.cards) ?? [], [board])
   const options = useMemo(() => {
-    const count = (xs: (string | null)[]) => {
+    const counted = (xs: (string | null | undefined)[]) => {
       const m = new Map<string, number>()
       for (const x of xs) if (x) m.set(x, (m.get(x) ?? 0) + 1)
-      return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v)
+      return [...m.entries()].sort((a, b) => b[1] - a[1])
     }
+    const count = (xs: (string | null | undefined)[]) => counted(xs).map(([v]) => v)
     return {
+      tagCounts: counted(all.flatMap(c => c.tags)),
+      creators: count(all.map(c => c.createdBy)),
       tags: count(all.flatMap(c => c.tags)),
       sources: count(all.map(c => c.source)),
       products: count(all.flatMap(c => (c.product ? c.product.split(', ') : []))),
     }
   }, [all])
 
-  const filter: BoardFilter = useMemo(() => ({ ...PRESETS.find(p => p.key === preset)?.f, ...extra, q }), [preset, extra, q])
-  const columns = useMemo(() => (board?.columns ?? []).map(c => ({ ...c, cards: c.cards.filter(x => matchCard(x, filter, now)) })), [board, filter, now])
+  const filter: BoardFilter = useMemo(() => ({
+    ...PRESETS.find(p => p.key === preset)?.f,
+    ...(preset === 'mine' ? { mine: board?.me ?? { uuid: null, amoId: null } } : {}),
+    ...extra,
+    created: period ? periodRange(period, now) : null,
+    q,
+  }), [preset, extra, q, period, board, now])
+  // «Успешные» и «Нереализованные» — как в amo: только закрытые, без колонок открытых этапов.
+  const columns = useMemo(() => (board?.columns ?? [])
+    .filter(c => !filter.status || c.kind === filter.status)
+    .map(c => ({ ...c, cards: c.cards.filter(x => matchCard(x, filter, now)) })), [board, filter, now])
   const openCols = columns.filter(c => c.kind === 'open')
   const shownOpen = openCols.reduce((s, c) => s + c.cards.length, 0)
   const totalOpen = (board?.columns ?? []).filter(c => c.kind === 'open').reduce((s, c) => s + c.cards.length, 0)
   const chips = [
     preset !== 'all' ? PRESETS.find(p => p.key === preset)?.label : null,
+    period ? PERIODS.find(p => p.key === period)?.label : null,
     extra.responsibles?.length ? `Ответственный: ${extra.responsibles.join(', ')}` : null,
+    extra.createdBy?.length ? `Создал: ${extra.createdBy.join(', ')}` : null,
     extra.stageIds?.length ? `Этап: ${extra.stageIds.length}` : null,
     extra.tags?.length ? `Теги: ${extra.tags.join(', ')}` : null,
     extra.sources?.length ? `Источник: ${extra.sources.join(', ')}` : null,
     extra.products?.length ? `Изделие: ${extra.products.join(', ')}` : null,
     extra.priceFrom != null || extra.priceTo != null ? `Бюджет ${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'}` : null,
   ].filter(Boolean) as string[]
-  const reset = () => { setPreset('all'); setExtra({}); setQ('') }
+  const reset = () => { setPreset('all'); setExtra({}); setQ(''); setPeriod(''); setTagQ('') }
   const toggle = (k: 'tags' | 'sources' | 'products', v: string) =>
     setExtra(e => { const cur: string[] = e[k] ?? []; return { ...e, [k]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] } })
 
@@ -156,6 +177,14 @@ export default function PipelineClient() {
                 <span className="pt-1 text-[#9a9a95]">Ответственный</span>
                 <Chips values={board.people} on={extra.responsibles ?? []}
                   onToggle={v => setExtra(x => { const cur = x.responsibles ?? []; return { ...x, responsibles: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
+                <span className="pt-1 text-[#9a9a95]">Создана</span>
+                <select value={period} onChange={e => setPeriod(e.target.value as PeriodKey | '')} className="h-7 rounded border border-[#e4e4e0] px-1.5">
+                  <option value="">За всё время</option>
+                  {PERIODS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+                </select>
+                <span className="pt-1 text-[#9a9a95]">Кем создана</span>
+                <Chips values={options.creators} on={extra.createdBy ?? []}
+                  onToggle={v => setExtra(x => { const cur = x.createdBy ?? []; return { ...x, createdBy: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
                 <span className="pt-1 text-[#9a9a95]">Этап</span>
                 <select multiple value={(extra.stageIds ?? []).map(String)} size={5}
                   onChange={e => setExtra(x => ({ ...x, stageIds: [...e.target.selectedOptions].map(o => Number(o.value)) }))}
@@ -163,7 +192,11 @@ export default function PipelineClient() {
                   {board.columns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
                 <span className="pt-1 text-[#9a9a95]">Теги</span>
-                <Chips values={options.tags} on={extra.tags ?? []} onToggle={v => toggle('tags', v)} />
+                <div className="flex flex-col gap-1">
+                  <input value={tagQ} onChange={e => setTagQ(e.target.value)} placeholder="Найти тег" className="h-7 rounded border border-[#e4e4e0] px-2" />
+                  <Chips values={options.tagCounts.filter(([t]) => !tagQ || t.toLowerCase().includes(tagQ.toLowerCase())).map(([t]) => t)}
+                    counts={new Map(options.tagCounts)} on={extra.tags ?? []} onToggle={v => toggle('tags', v)} />
+                </div>
                 <span className="pt-1 text-[#9a9a95]">Источник</span>
                 <Chips values={options.sources} on={extra.sources ?? []} onToggle={v => toggle('sources', v)} />
                 <span className="pt-1 text-[#9a9a95]">Изделие</span>
@@ -236,13 +269,13 @@ export default function PipelineClient() {
   )
 }
 
-function Chips({ values, on, onToggle }: { values: string[]; on: string[]; onToggle: (v: string) => void }) {
+function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[]; onToggle: (v: string) => void; counts?: Map<string, number> }) {
   if (values.length === 0) return <span className="pt-1 text-[#9a9a95]">нет</span>
   return (
     <div className="flex max-h-[84px] flex-wrap gap-1 overflow-y-auto">
       {values.map(v => (
         <button key={v} onClick={() => onToggle(v)}
-          className={`rounded px-1.5 text-[11.5px] leading-5 ${TAG_TONES[hash(v) % TAG_TONES.length]} ${on.includes(v) ? 'ring-[1.5px] ring-current' : 'opacity-60 hover:opacity-100'}`}>{v}</button>
+          className={`rounded px-1.5 text-[11.5px] leading-5 ${TAG_TONES[hash(v) % TAG_TONES.length]} ${on.includes(v) ? 'ring-[1.5px] ring-current' : 'opacity-60 hover:opacity-100'}`}>{v}{counts?.get(v) != null && <span className="ml-1 opacity-70">{counts.get(v)}</span>}</button>
       ))}
     </div>
   )
