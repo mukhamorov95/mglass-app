@@ -49,20 +49,22 @@ const CALL_NAME = /^(пропущенн|входящ|исходящ|звонок
 const fmtPhone = (d?: string) => (d && d.length === 10 ? `+7 ${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}` : null)
 const tagCls = (t: string) => TAG_OUTLINE.find(([re]) => re.test(t))?.[1] ?? 'text-[#5f5f5a] border-[#e4e4e0] bg-[#fafaf8]'
 
-type Preset = { key: string; label: string; f: BoardFilter }
+type Preset = { key: string; label: string; f: BoardFilter; dot?: string }
 type Prefill = { contactId: number; client_name: string; phone: string; tags: string[] }
 
 // Канал первого обращения → тег источника сделки.
 const CHANNEL_SOURCE: Record<string, string> = { phone: 'Входящий звонок', avito: 'Авито', site: 'Сайт' }
 
 // Порядок и названия — как в фильтре amo, к которому привыкли менеджеры.
+const TASK_LABEL = { any: 'Задачи: все', none: 'Без задач', late: 'Просроченные задачи', today: 'Задачи на сегодня' } as const
+
 const PRESETS: Preset[] = [
   { key: 'all', label: 'Все сделки', f: {} },
   { key: 'mine', label: 'Только мои сделки', f: {} },
   { key: 'won', label: 'Успешно завершённые', f: { status: 'won' } },
   { key: 'lost', label: 'Нереализованные сделки', f: { status: 'lost' } },
-  { key: 'notask', label: 'Без задач', f: { task: 'none' } },
-  { key: 'late', label: 'Просроченные задачи', f: { task: 'late' } },
+  { key: 'notask', label: 'Без задач', f: { task: 'none' }, dot: '#e8a33d' },
+  { key: 'late', label: 'Просроченные задачи', f: { task: 'late' }, dot: '#d9473a' },
   { key: 'today', label: 'Задачи на сегодня', f: { task: 'today' } },
   { key: 'nobudget', label: 'Без бюджета', f: { noBudget: true } },
   { key: 'week', label: 'Созданы за 7 дней', f: { createdDays: 7 } },
@@ -187,6 +189,16 @@ export default function PipelineClient() {
     q,
   }), [preset, extra, q, period, board, now])
   // «Успешные» и «Нереализованные» — как в amo: только закрытые, без колонок открытых этапов.
+  // Счётчики в фильтре, как в amo: сколько сделок даст набор и сколько у каждого ответственного
+  // при остальных условиях — так РОП видит «без задач» и «просрочено» по каждому менеджеру.
+  const presetCounts = useMemo(() => new Map(PRESETS.map(p => [p.key, all.filter(c => matchCard(c, {
+    ...p.f, ...(p.key === 'mine' ? { mine: board?.me ?? { uuid: null, amoId: null } } : {}),
+  }, now)).length])), [all, board, now])
+  const respCounts = useMemo(() => {
+    const m = new Map<string, number>((board?.people ?? []).map(p => [p, 0]))
+    for (const c of all) if (c.responsible && matchCard(c, { ...filter, responsibles: [] }, now)) m.set(c.responsible, (m.get(c.responsible) ?? 0) + 1)
+    return m
+  }, [all, board, filter, now])
   const columns = useMemo(() => (board?.columns ?? [])
     .filter(c => !filter.status || c.kind === filter.status)
     .map(c => ({ ...c, cards: c.cards.filter(x => matchCard(x, filter, now)) })), [board, filter, now])
@@ -201,6 +213,7 @@ export default function PipelineClient() {
     extra.tags?.length ? `Теги: ${extra.tags.join(', ')}` : null,
     extra.sources?.length ? `Источник: ${extra.sources.join(', ')}` : null,
     extra.products?.length ? `Изделие: ${extra.products.join(', ')}` : null,
+    extra.task && extra.task !== 'any' ? TASK_LABEL[extra.task] : null,
     extra.priceFrom != null || extra.priceTo != null ? `Бюджет ${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'}` : null,
   ].filter(Boolean) as string[]
   const reset = () => { setPreset('all'); setExtra({}); setQ(''); setPeriod(''); setTagQ('') }
@@ -220,48 +233,72 @@ export default function PipelineClient() {
             {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">сбросить</button>}
           </div>
           {open && board && (
-            <div className="absolute left-0 top-10 z-40 grid w-[680px] max-w-[92vw] grid-cols-1 rounded-lg border border-[#e4e4e0] bg-white shadow-[0_12px_32px_rgba(0,0,0,.12)] sm:grid-cols-[190px_1fr]">
-              <div className="border-b border-[#e4e4e0] p-2 sm:border-b-0 sm:border-r">
-                {PRESETS.map(p => (
-                  <button key={p.key} onClick={() => setPreset(p.key)}
-                    className={`block w-full rounded px-2 py-1.5 text-left text-[13px] ${preset === p.key ? 'bg-[#ecece8] font-semibold' : 'hover:bg-[#f5f5f3]'}`}>{p.label}</button>
-                ))}
-              </div>
-              <div className="grid grid-cols-[100px_1fr] items-start gap-x-2.5 gap-y-2 p-3 text-[12.5px]">
-                <span className="pt-1 text-[#9a9a95]">Ответственный</span>
-                <Chips values={board.people} on={extra.responsibles ?? []}
-                  onToggle={v => setExtra(x => { const cur = x.responsibles ?? []; return { ...x, responsibles: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
-                <span className="pt-1 text-[#9a9a95]">Создана</span>
-                <select value={period} onChange={e => setPeriod(e.target.value as PeriodKey | '')} className="h-7 rounded border border-[#e4e4e0] px-1.5">
-                  <option value="">За всё время</option>
-                  {PERIODS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
-                </select>
-                <span className="pt-1 text-[#9a9a95]">Кем создана</span>
-                <Chips values={options.creators} on={extra.createdBy ?? []}
-                  onToggle={v => setExtra(x => { const cur = x.createdBy ?? []; return { ...x, createdBy: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
-                <span className="pt-1 text-[#9a9a95]">Этап</span>
-                <select multiple value={(extra.stageIds ?? []).map(String)} size={5}
-                  onChange={e => setExtra(x => ({ ...x, stageIds: [...e.target.selectedOptions].map(o => Number(o.value)) }))}
-                  className="rounded border border-[#e4e4e0] px-1 py-0.5">
-                  {board.columns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                <span className="pt-1 text-[#9a9a95]">Теги</span>
-                <div className="flex flex-col gap-1">
-                  <input value={tagQ} onChange={e => setTagQ(e.target.value)} placeholder="Найти тег" className="h-7 rounded border border-[#e4e4e0] px-2" />
-                  <Chips values={options.tagCounts.filter(([t]) => !tagQ || t.toLowerCase().includes(tagQ.toLowerCase())).map(([t]) => t)}
-                    counts={new Map(options.tagCounts)} on={extra.tags ?? []} onToggle={v => toggle('tags', v)} />
+            <div className="absolute left-0 top-10 z-40 flex max-h-[calc(100vh-130px)] w-[1040px] max-w-[96vw] flex-col rounded-lg border border-[#e4e4e0] bg-white shadow-[0_12px_32px_rgba(0,0,0,.12)]">
+              <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[210px_1fr_280px] md:overflow-hidden">
+                <div className="border-b border-[#e4e4e0] p-2 md:overflow-y-auto md:border-b-0 md:border-r">
+                  {PRESETS.map(p => (
+                    <button key={p.key} onClick={() => setPreset(p.key)}
+                      className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] ${preset === p.key ? 'bg-[#ecece8] font-semibold' : 'hover:bg-[#f5f5f3]'}`}>
+                      {p.dot && <i className="h-2 w-2 flex-none rounded-full" style={{ background: p.dot }} />}
+                      <span className="flex-1">{p.label}</span>
+                      <span className="tabular-nums text-[11.5px] font-normal text-[#9a9a95]">{presetCounts.get(p.key) ?? ''}</span>
+                    </button>
+                  ))}
                 </div>
-                <span className="pt-1 text-[#9a9a95]">Источник</span>
-                <Chips values={options.sources} on={extra.sources ?? []} onToggle={v => toggle('sources', v)} />
-                <span className="pt-1 text-[#9a9a95]">Изделие</span>
-                <Chips values={options.products} on={extra.products ?? []} onToggle={v => toggle('products', v)} />
-                <span className="pt-1 text-[#9a9a95]">Бюджет, ₽</span>
-                <div className="flex gap-2">
-                  <input inputMode="numeric" placeholder="от" value={extra.priceFrom ?? ''} onChange={e => setExtra(x => ({ ...x, priceFrom: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[#e4e4e0] px-2" />
-                  <input inputMode="numeric" placeholder="до" value={extra.priceTo ?? ''} onChange={e => setExtra(x => ({ ...x, priceTo: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[#e4e4e0] px-2" />
+                <div className="grid content-start grid-cols-[110px_1fr] items-start gap-x-2.5 gap-y-2.5 p-3 text-[12.5px] md:overflow-y-auto">
+                  <span className="pt-1 text-[#9a9a95]">Ответственный</span>
+                  <Chips values={board.people} counts={respCounts} on={extra.responsibles ?? []}
+                    onToggle={v => setExtra(x => { const cur = x.responsibles ?? []; return { ...x, responsibles: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
+                  <span className="pt-1 text-[#9a9a95]">Задачи</span>
+                  <select value={extra.task ?? 'any'} onChange={e => setExtra(x => ({ ...x, task: e.target.value as BoardFilter['task'] }))} className="h-7 rounded border border-[#e4e4e0] px-1.5">
+                    {(['any', 'none', 'late', 'today'] as const).map(k => <option key={k} value={k}>{TASK_LABEL[k]}</option>)}
+                  </select>
+                  <span className="pt-1 text-[#9a9a95]">Создана</span>
+                  <select value={period} onChange={e => setPeriod(e.target.value as PeriodKey | '')} className="h-7 rounded border border-[#e4e4e0] px-1.5">
+                    <option value="">За всё время</option>
+                    {PERIODS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+                  </select>
+                  <span className="pt-1 text-[#9a9a95]">Этап</span>
+                  <div className="flex flex-wrap gap-1">
+                    {board.columns.map(c => {
+                      const on = (extra.stageIds ?? []).includes(c.id)
+                      return (
+                        <button key={c.id} onClick={() => setExtra(x => { const cur = x.stageIds ?? []; return { ...x, stageIds: on ? cur.filter(y => y !== c.id) : [...cur, c.id] } })}
+                          className={`rounded border px-1.5 text-[11.5px] leading-5 ${on ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] text-[#3a3a37] hover:border-[#c9c9c4]'}`}>{c.name}</button>
+                      )
+                    })}
+                  </div>
+                  <span className="pt-1 text-[#9a9a95]">Кем создана</span>
+                  <Chips values={options.creators} on={extra.createdBy ?? []}
+                    onToggle={v => setExtra(x => { const cur = x.createdBy ?? []; return { ...x, createdBy: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
+                  <span className="pt-1 text-[#9a9a95]">Источник</span>
+                  <Chips values={options.sources} on={extra.sources ?? []} onToggle={v => toggle('sources', v)} />
+                  <span className="pt-1 text-[#9a9a95]">Изделие</span>
+                  <Chips values={options.products} on={extra.products ?? []} onToggle={v => toggle('products', v)} />
+                  <span className="pt-1 text-[#9a9a95]">Бюджет, ₽</span>
+                  <div className="flex gap-2">
+                    <input inputMode="numeric" placeholder="от" value={extra.priceFrom ?? ''} onChange={e => setExtra(x => ({ ...x, priceFrom: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[#e4e4e0] px-2" />
+                    <input inputMode="numeric" placeholder="до" value={extra.priceTo ?? ''} onChange={e => setExtra(x => ({ ...x, priceTo: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[#e4e4e0] px-2" />
+                  </div>
+                </div>
+                <div className="flex min-h-0 flex-col border-t border-[#e4e4e0] p-3 md:border-l md:border-t-0">
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Теги</div>
+                  <input value={tagQ} onChange={e => setTagQ(e.target.value)} placeholder="Найти тег" className="mb-2 h-7 rounded border border-[#e4e4e0] px-2 text-[12.5px]" />
+                  <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                    {options.tagCounts.filter(([t]) => !TECH_TAG.test(t) && (!tagQ || t.toLowerCase().includes(tagQ.toLowerCase()))).map(([t, n]) => {
+                      const on = (extra.tags ?? []).includes(t)
+                      return (
+                        <button key={t} onClick={() => toggle('tags', t)} className={`flex w-full items-center gap-2 rounded px-1 py-[3px] text-left hover:bg-[#f5f5f3] ${on ? 'bg-[#f0f0ec]' : ''}`}>
+                          <span className={`truncate rounded px-1.5 text-[12px] leading-5 ${TAG_TONES[hash(t) % TAG_TONES.length]} ${on ? 'ring-[1.5px] ring-current' : ''}`}>{t}</span>
+                          <span className="ml-auto tabular-nums text-[11.5px] text-[#9a9a95]">{n}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
               </div>
-              <div className="col-span-full flex justify-end gap-2 border-t border-[#e4e4e0] px-3 py-2">
+              <div className="flex flex-none items-center justify-end gap-2 border-t border-[#e4e4e0] px-3 py-2">
+                <span className="mr-auto text-[12px] text-[#9a9a95]">Найдено: {columns.reduce((a, c) => a + c.cards.length, 0)}</span>
                 <button onClick={reset} className="rounded px-3 py-1 text-[12.5px] text-[#55554f] hover:bg-[#f5f5f3]">Сбросить</button>
                 <button onClick={() => setOpen(false)} className="rounded bg-[#111110] px-3 py-1 text-[12.5px] text-white">Готово</button>
               </div>
@@ -335,7 +372,7 @@ function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[
     <div className="flex max-h-[84px] flex-wrap gap-1 overflow-y-auto">
       {values.map(v => (
         <button key={v} onClick={() => onToggle(v)}
-          className={`rounded px-1.5 text-[11.5px] leading-5 ${TAG_TONES[hash(v) % TAG_TONES.length]} ${on.includes(v) ? 'ring-[1.5px] ring-current' : 'opacity-60 hover:opacity-100'}`}>{v}{counts?.get(v) != null && <span className="ml-1 opacity-70">{counts.get(v)}</span>}</button>
+          className={`rounded px-1.5 text-[11.5px] leading-5 ${TAG_TONES[hash(v) % TAG_TONES.length]} ${on.includes(v) ? 'font-semibold ring-[1.5px] ring-current' : 'hover:ring-1 hover:ring-current/40'}`}>{v}{counts?.get(v) != null && <span className="ml-1 opacity-70">{counts.get(v)}</span>}</button>
       ))}
     </div>
   )
