@@ -3,7 +3,7 @@ import { prepPricedMaterials } from '@/lib/b2bMaterialPricing'
 import { calcItem, effectiveItemTotal, type B2BOrderItem } from '@/lib/b2bCalculator'
 import { loadB2BRates, type B2BRates } from '@/lib/b2b/rates'
 import { MGLASS_CLIENT_IDS } from '@/lib/b2bScope'
-import { calcMirrorQuote, normalizeLightMode, type MirrorComponent, type MirrorLightMode, type MirrorMissing, type MirrorQuote, type MirrorQuoteInput } from '@/lib/mirror/mirrorQuote'
+import { calcMirrorQuote, normalizeLightMode, type MirrorComponent, type MirrorLightMode, type MirrorLine, type MirrorMissing, type MirrorQuote, type MirrorQuoteInput } from '@/lib/mirror/mirrorQuote'
 import { mirrorFinanceProductType } from '@/lib/mirror/mirrorFinance'
 import { pickFinance, type Finance, type FinanceRow } from '@/lib/pricing/pickFinance'
 import type { B2BMaterial } from '@/lib/types'
@@ -12,7 +12,8 @@ import type { B2BMaterial } from '@/lib/types'
 // /api/calc/mirror, и сборка цен «от» для сайта зеркал — цифра на сайте и у
 // менеджера получается одним кодом на одних справочниках.
 //  • само зеркало — B2B-калькулятор («почём для M-Glass»: прайс минус скидка M GLASS);
-//  • подсветка и рамка — движок lib/mirror/mirrorQuote по справочникам.
+//  • подсветка и рамка — движок lib/mirror/mirrorQuote по справочникам;
+//  • сборка и комплектующие — строки materials (решение владельца 08.12, «да» на решение 10).
 
 const DEFAULT_MIRROR = 'Серебро'   // обычное зеркало; подставляется, если тип не выбран
 
@@ -23,10 +24,13 @@ export type MirrorPricingData = {
   frameRates: Record<string, number>
   fins: FinanceRow[]
   glassRates: { rates: B2BRates; missing: string[] }
+  labor: LaborMaterial[]
 }
 
+export type LaborMaterial = { name: string; cost_price: number | string | null; active: boolean | null }
+
 export async function loadMirrorPricingData(svc: SupabaseClient): Promise<MirrorPricingData> {
-  const [{ data: mats }, { data: matrix }, { data: mgClient }, { data: comps }, { data: rates }, { data: fins }, glassRates] = await Promise.all([
+  const [{ data: mats }, { data: matrix }, { data: mgClient }, { data: comps }, { data: rates }, { data: fins }, glassRates, { data: labor }] = await Promise.all([
     svc.from('b2b_materials').select('*').eq('active', true),
     svc.from('glass_price_matrix').select('name,category,price_type,t4,t5,t6,t8,t10,waste_pct'),
     svc.from('b2b_clients').select('id,discount_percent').in('id', [...MGLASS_CLIENT_IDS]).maybeSingle(),
@@ -36,6 +40,7 @@ export async function loadMirrorPricingData(svc: SupabaseClient): Promise<Mirror
     svc.from('mirror_frame_rates').select('key, value'),
     svc.from('financial_settings').select('tier, product_type, tax_percent, default_margin, min_margin'),
     loadB2BRates(svc),
+    svc.from('materials').select('name, cost_price, active').in('name', Object.values(MIRROR_LABOR_NAMES)),
   ])
   // Зеркало ищем строго среди зеркал — под одним именем в справочнике живут
   // и стекло, и зеркало, и на 4/6 мм зеркальная строка стоит вчетверо дороже.
@@ -49,21 +54,22 @@ export async function loadMirrorPricingData(svc: SupabaseClient): Promise<Mirror
     frameRates,
     fins: (fins ?? []) as FinanceRow[],
     glassRates,
+    labor: (labor ?? []) as LaborMaterial[],
   }
 }
 
 // Работа сборки и комплектующие — строки materials по ТОЧНОМУ имени (подстрока
-// «сборка зеркала» находит три строки: 1000, 1500 и 3000 ₽). «Расчёт» их пока не
-// берёт — включить ли, решает владелец; цены «от» на сайте их уже включают, чтобы
-// обещание не оказалось ниже цены менеджера, когда сборку добавят.
+// «сборка зеркала» находит три строки: 1000, 1500 и 3000 ₽). Нет строки или их две —
+// пропуск в missing, а не ноль: без сборки зеркало дешевле на 2 500–6 667 ₽.
 export const MIRROR_LABOR_NAMES = {
   kit: 'Комплектующие зеркала',
   plain: 'Сборка зеркала',
   lit: 'Сборка зеркала с подсветкой',
 } as const
 
-export function mirrorLaborRows(materials: { name: string; cost_price: number | string | null; active: boolean | null }[], lit: boolean) {
-  const names = [MIRROR_LABOR_NAMES.kit, lit ? MIRROR_LABOR_NAMES.lit : MIRROR_LABOR_NAMES.plain]
+export function mirrorLaborRows(materials: LaborMaterial[], lit: boolean, withAssembly = true) {
+  const names: string[] = [MIRROR_LABOR_NAMES.kit]
+  if (withAssembly) names.push(lit ? MIRROR_LABOR_NAMES.lit : MIRROR_LABOR_NAMES.plain)
   const rows: { label: string; cost: number }[] = []
   const missing: string[] = []
   for (const name of names) {
@@ -82,7 +88,11 @@ export type MirrorCostRequest = Partial<MirrorQuoteInput> & {
 }
 
 export type MirrorCost = {
-  quote: MirrorQuote & { missing: (MirrorMissing | { role: string; label: string; reason: 'нет цены' })[] }
+  quote: MirrorQuote & {
+    missing: (MirrorMissing | { role: string; label: string; reason: 'нет цены' })[]
+    laborLines: MirrorLine[]
+    laborCost: number
+  }
   finance: Finance
   mirrorSource: string | null
   quantity: number
@@ -128,8 +138,22 @@ export function mirrorCost(data: MirrorPricingData, b: MirrorCostRequest): Mirro
   const missing: MirrorCost['quote']['missing'] = [...quote.missing, ...glassMissing]
   if (frameConflict) missing.push({ role: 'frame_ushape', label: 'П-профиль требует зеркало 6 мм', reason: 'нет позиции' })
 
+  // Сборка — на каждое зеркало (зеркало тоже считается на qty штук). Если сборку уже
+  // завели в справочнике подсветки (роль assembly), вторую из materials не берём.
+  const engineAssembly = quote.lines.some(l => l.role === 'assembly')
+  const labor = mirrorLaborRows(data.labor, lightMode !== 'none', !engineAssembly)
+  const laborLines: MirrorLine[] = labor.rows.map(r => ({
+    role: 'labor', label: r.label, qty, unit: 'шт', unitPrice: r.cost, total: Math.round(r.cost * qty),
+  }))
+  const laborCost = laborLines.reduce((s, l) => s + l.total, 0)
+  for (const m of labor.missing) missing.push({ role: 'labor', label: m, reason: 'нет цены' })
+
   return {
-    quote: { ...quote, missing, complete: missing.length === 0 },
+    quote: {
+      ...quote, laborLines, laborCost,
+      directCost: Math.round(quote.hardwareCost + quote.glassCost + laborCost),
+      missing, complete: missing.length === 0,
+    },
     finance,
     mirrorSource: mat ? `${mat.name}, ${Math.round(mat.thickness)} мм` : null,
     quantity: qty,

@@ -1,5 +1,5 @@
 // Сгенерировано: npx tsx scripts/site-zerkala-prices.ts --write (из mglass-app). Руками не править.
-// Цена = себестоимость «Расчёта» (lib/mirror/mirrorCost) + сборка и комплектующие из materials,
+// Цена = себестоимость «Расчёта» (lib/mirror/mirrorCost, со сборкой и комплектующими),
 // делённая на (1 − маржа − налог); financial_settings · mirror: маржа 40%, налог 12%. Серебро 4 мм, без доставки и монтажа.
 // engine — цена до рубля, from — она же, округлённая вверх до 100 ₽ для витрины.
 export const PRICES_COMPUTED_AT = "2026-12-08";
