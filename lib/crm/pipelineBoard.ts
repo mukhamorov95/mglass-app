@@ -45,6 +45,8 @@ export type BoardCard = {
   closedAt: string | null
   taskState: TaskState
   taskAt: string | null
+  // Текст следующего шага (сделки приложения; у amo — только время задачи).
+  nextTitle?: string | null
   lossReason: string | null
   url: string
 }

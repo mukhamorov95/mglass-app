@@ -69,7 +69,9 @@ export async function salesStatuses() {
   return sales
 }
 
-async function appDeals(now: number): Promise<{ rows: AppDealRow[]; staff: { id: string; name: string }[] }> {
+type NextStep = { due_at: string; title: string }
+
+async function appDeals(now: number): Promise<{ rows: AppDealRow[]; staff: { id: string; name: string }[]; next: Map<number, NextStep> }> {
   const svc = createServiceClient()
   const since = new Date(now - CLOSED_DAYS * 86_400_000).toISOString()
   const [deals, users] = await Promise.all([
@@ -83,7 +85,16 @@ async function appDeals(now: number): Promise<{ rows: AppDealRow[]; staff: { id:
   const staff = ((users.data ?? []) as { id: string; name: string | null }[])
     .filter(u => u.name).map(u => ({ id: u.id, name: u.name! }))
     .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
-  return { rows: (deals.data ?? []) as AppDealRow[], staff }
+  const rows = (deals.data ?? []) as AppDealRow[]
+  // Следующий шаг — ближайшая невыполненная задача; читаем одним запросом на все сделки.
+  const next = new Map<number, NextStep>()
+  if (rows.length) {
+    const { data: tasks, error } = await svc.from('deal_tasks').select('deal_id, due_at, title')
+      .in('deal_id', rows.map(r => r.id)).is('done_at', null).order('due_at', { ascending: true }).limit(5000)
+    if (error) throw new Error(`задачи сделок: ${error.message}`)
+    for (const t of (tasks ?? []) as (NextStep & { deal_id: number })[]) if (!next.has(t.deal_id)) next.set(t.deal_id, t)
+  }
+  return { rows, staff, next }
 }
 
 // Снимок amo — самое медленное (6–8 запросов, 8–20 с через вход из РФ); его кэширует маршрут.
@@ -131,7 +142,7 @@ export async function buildSalesBoard(snap: AmoSnapshot, now = Date.now()): Prom
   const firstOpen = [...snap.statuses].sort((a, b) => a.sort - b.sort).find(s => s.id !== WON && s.id !== LOST && !/неразобран/i.test(s.name))
   for (const row of app.rows) {
     const stageId = appStageId(row, snap.statuses) ?? firstOpen?.id
-    if (stageId != null) cards.push(appDealCard(row, stageId, staffNames, now))
+    if (stageId != null) cards.push(appDealCard(row, stageId, staffNames, now, app.next.get(row.id) ?? null))
   }
   return {
     columns: buildColumns(snap.statuses, cards),

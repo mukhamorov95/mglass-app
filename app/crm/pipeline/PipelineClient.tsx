@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { columnTotal, matchCard, type BoardCard, type BoardColumn, type BoardFilter } from '@/lib/crm/pipelineBoard'
 import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
+import { defaultNextStep, NextStepPicker } from './NextStepPicker'
 
 type Board = {
   columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
@@ -270,6 +271,7 @@ function DealCard({ c, kind, onDragStart, onDragEnd }: { c: BoardCard; kind: Boa
         </span>
         <span className="mt-px block truncate text-[13px] text-[#1f5fbf]" title={c.name}>{c.name}</span>
         <span className="mt-px block truncate text-[12px] text-[#55554f]">{app && <span className="mr-1 rounded bg-[#111110] px-1 text-[10.5px] text-white">приложение</span>}{c.responsible ?? 'ответственный не найден'}{c.orderNo ? ` · № ${c.orderNo}` : ''}</span>
+        {app && c.nextTitle && kind === 'open' && <span className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[#c0392b]' : 'text-[#55554f]'}`}>→ {c.nextTitle}</span>}
         {c.lossReason && <span className="mt-0.5 block truncate text-[12px] text-[#a3322a]">{c.lossReason}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-1 text-[12px]">
           {c.tags.map(t => <span key={t} className={`rounded px-1.5 text-[11px] leading-[18px] ${TAG_TONES[hash(t) % TAG_TONES.length]}`}>{t}</span>)}
@@ -305,6 +307,7 @@ function NewDealModal({ board, all, onClose }: { board: Board; all: BoardCard[];
   const openStages = board.stages.filter(s => s !== WON_STAGE)
   const [f, setF] = useState({ client_name: '', phone: '', product: '', price: '', stage: openStages[0] ?? '', manager_id: '', comment: '' })
   const [tags, setTags] = useState<string[]>([])
+  const [next, setNext] = useState(defaultNextStep)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF(x => ({ ...x, [k]: e.target.value }))
@@ -315,7 +318,7 @@ function NewDealModal({ board, all, onClose }: { board: Board; all: BoardCard[];
     setBusy(true); setError(null)
     const r = await fetch('/api/crm/deals', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...f, tags, price: f.price.replace(/\D/g, '') }),
+      body: JSON.stringify({ ...f, tags, price: f.price.replace(/\D/g, ''), next }),
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) { setBusy(false); setError(j.error ?? `Не сохранилось (${r.status})`); return }
@@ -360,6 +363,8 @@ function NewDealModal({ board, all, onClose }: { board: Board; all: BoardCard[];
           <option value="">я</option>
           {board.staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
+        <span className="self-start pt-1 text-[#9a9a95]">Следующий шаг <span className="text-[#c0392b]">*</span></span>
+        <NextStepPicker value={next} onChange={setNext} />
         <span className="self-start pt-1 text-[#9a9a95]">Комментарий</span>
         <textarea value={f.comment} onChange={set('comment')} rows={3} placeholder="Что хочет клиент, размеры, адрес" className="w-full rounded-md border border-[#e4e4e0] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#9a9a95]" />
       </div>

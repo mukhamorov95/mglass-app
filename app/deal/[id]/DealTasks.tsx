@@ -1,0 +1,124 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { fmtDue, kindLabel, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
+import { defaultNextStep, NextStepPicker, type NextStepValue } from '@/app/crm/pipeline/NextStepPicker'
+
+// CRM 10.1: «Следующий шаг» сделки. У открытой сделки всегда есть дело с датой;
+// выполнил — записал результат и сразу назначил, что дальше.
+export default function DealTasks({ dealId, closed, onChanged }: { dealId: number; closed: boolean; onChanged: () => void }) {
+  const [tasks, setTasks] = useState<DealTask[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [mode, setMode] = useState<'view' | 'done' | 'plan'>('view')
+  const [result, setResult] = useState('')
+  const [next, setNext] = useState<NextStepValue>(defaultNextStep)
+  const [busy, setBusy] = useState(false)
+  const [showAll, setShowAll] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+
+  const load = useCallback(() =>
+    fetch(`/api/crm/deals/${dealId}/tasks`, { cache: 'no-store' })
+      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j.tasks as DealTask[] })
+      .then(t => { setTasks(t); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message)), [dealId])
+  useEffect(() => { load() }, [load])
+
+  const call = async (url: string, method: string, body: unknown) => {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`)
+  }
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr(null)
+    try { await fn(); setMode('view'); setResult(''); setNext(defaultNextStep()); await load(); onChanged() }
+    catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+
+  const current = tasks ? nextTask(tasks) : null
+  const done = (tasks ?? []).filter(t => t.done_at).sort((a, b) => (b.done_at ?? '').localeCompare(a.done_at ?? ''))
+  const late = current && Date.parse(current.due_at) < now
+
+  const completeAndPlan = (withNext: boolean) => run(async () => {
+    if (current) await call(`/api/crm/tasks/${current.id}`, 'PATCH', { done: true, result })
+    if (withNext) await call(`/api/crm/deals/${dealId}/tasks`, 'POST', next)
+  })
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[12px] font-semibold uppercase tracking-wider text-[#9a9a95]">Следующий шаг</p>
+        {current && mode === 'view' && (
+          <button onClick={() => setMode('plan')} className="text-[12px] text-[#6b6b66] hover:text-[#111110]">+ ещё дело</button>
+        )}
+      </div>
+
+      {tasks === null && !err && <p className="text-[13px] text-[#9a9a95]">Загружаю…</p>}
+
+      {tasks && !current && mode === 'view' && !closed && (
+        <div className="rounded-lg border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">
+          У сделки нет следующего шага — она «заснёт».{' '}
+          <button onClick={() => setMode('plan')} className="font-semibold underline">Запланировать</button>
+        </div>
+      )}
+
+      {current && mode === 'view' && (
+        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[#f0c9c4] bg-[#fdf0ee]' : 'border-[#e4e4e0] bg-[#fafaf8]'}`}>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] font-medium text-[#111110]">{current.title}</p>
+            <p className={`text-[12px] ${late ? 'text-[#a3322a]' : 'text-[#6b6b66]'}`}>
+              {late ? 'просрочено · ' : ''}{fmtDue(current.due_at, now)}{current.assignee_name ? ` · ${current.assignee_name}` : ''}
+            </p>
+          </div>
+          <button onClick={() => setMode('done')} className="rounded-lg bg-[#111110] px-3 py-1.5 text-[13px] font-semibold text-white">Выполнено</button>
+          <select value="" disabled={busy} onChange={e => { const at = e.target.value; if (at) run(() => call(`/api/crm/tasks/${current.id}`, 'PATCH', { due_at: at })) }}
+            className="h-8 rounded-lg border border-[#e4e4e0] bg-white px-2 text-[13px]">
+            <option value="">Перенести…</option>
+            {quickDue(now).map(q => <option key={q.label} value={q.at}>{q.label}</option>)}
+          </select>
+        </div>
+      )}
+
+      {mode === 'done' && current && (
+        <div className="space-y-2 rounded-lg border border-[#e4e4e0] px-3 py-3">
+          <p className="text-[13px] font-medium">«{current.title}» — чем закончилось?</p>
+          <textarea autoFocus value={result} onChange={e => setResult(e.target.value)} rows={2} placeholder="Например: дозвонился, ждёт расчёт до пятницы"
+            className="w-full resize-y rounded-lg border border-[#e4e4e0] px-3 py-2 text-[13px] outline-none focus:border-[#111110]" />
+          {!closed && <>
+            <p className="text-[13px] font-medium">Что дальше?</p>
+            <NextStepPicker value={next} onChange={setNext} />
+          </>}
+          <div className="flex flex-wrap gap-2">
+            {!closed && <button disabled={busy} onClick={() => completeAndPlan(true)} className="rounded-lg bg-[#111110] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40">Сохранить и запланировать</button>}
+            <button disabled={busy} onClick={() => completeAndPlan(false)} className="rounded-lg border border-[#e4e4e0] px-3 py-1.5 text-[13px] text-[#6b6b66] disabled:opacity-40">{closed ? 'Сохранить' : 'Без следующего шага'}</button>
+            <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[#9a9a95]">Отмена</button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'plan' && (
+        <div className="space-y-2 rounded-lg border border-[#e4e4e0] px-3 py-3">
+          <NextStepPicker value={next} onChange={setNext} />
+          <div className="flex gap-2">
+            <button disabled={busy} onClick={() => run(() => call(`/api/crm/deals/${dealId}/tasks`, 'POST', next))}
+              className="rounded-lg bg-[#111110] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40">Запланировать</button>
+            <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[#9a9a95]">Отмена</button>
+          </div>
+        </div>
+      )}
+
+      {err && <p className="text-[12.5px] text-[#a3322a]">{err}</p>}
+
+      {done.length > 0 && (
+        <div className="divide-y divide-[#f0f0ec]">
+          {(showAll ? done : done.slice(0, 3)).map(t => (
+            <div key={t.id} className="py-1.5 text-[12.5px]">
+              <span className="text-[#2f8a4c]">✓</span> <span className="text-[#111110]">{t.title || kindLabel(t.kind)}</span>
+              <span className="text-[#9a9a95]"> · {fmtDue(t.done_at!, now)}</span>
+              {t.result && <p className="whitespace-pre-wrap pl-4 text-[#6b6b66]">{t.result}</p>}
+            </div>
+          ))}
+          {done.length > 3 && !showAll && <button onClick={() => setShowAll(true)} className="pt-1.5 text-[12px] text-[#9a9a95]">ещё {done.length - 3}</button>}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,5 +1,6 @@
 'use client'
 
+import DealTasks from './DealTasks'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
@@ -308,16 +309,6 @@ export default function DealPage() {
       }, 'Текст остался в поле — нажмите «Записать» ещё раз')
       if (r) { setNoteText(''); await loadNotes() }
     } finally { setNoteBusy(false) }
-  }
-
-  // Дата следующего контакта — обещание менеджера. По ней доска считает
-  // просрочку: это точнее, чем «давно не трогали».
-  async function setNextContact(value: string) {
-    const r = await sendOrToast('Дата связи не сохранена', `/api/deals/${id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ next_contact_at: value || null }),
-    }, 'Выберите дату ещё раз')
-    if (r) await load()
   }
 
   // Отказ — исход, а не удаление: причина остаётся в сделке.
@@ -682,18 +673,8 @@ export default function DealPage() {
       {/* Что дальше: обещание перезвонить + о чём договорились. Доска умеет
           сказать «тишина 12 дней», но не «обещал перезвонить в понедельник». */}
       <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4 space-y-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">Что дальше</p>
-          <div className="flex items-center gap-2">
-            <label className="text-[12px] text-[#6b6b66]">Связаться</label>
-            <input type="date" value={deal.next_contact_at ?? ''} onChange={e => setNextContact(e.target.value)}
-              className="border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] outline-none focus:border-[#111110]" />
-            {deal.next_contact_at && (
-              <button onClick={() => setNextContact('')} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">убрать</button>
-            )}
-          </div>
-        </div>
-
+        <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} />
+        <p className="pt-1 text-[12px] font-semibold uppercase tracking-wider text-[#9a9a95]">Заметки</p>
         <div className="flex items-start gap-2">
           <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={2}
             placeholder="О чём договорились, что обещали, что мешает купить"

@@ -4,6 +4,7 @@
 
 import { normalizeStageName } from '@/lib/salesZones'
 import { LOST, WON, type BoardCard, type TaskState } from '@/lib/crm/pipelineBoard'
+import { dueState } from '@/lib/crm/dealTasks'
 
 // Откуда пришла заявка — теги, как их ставят в amo (решение владельца 07.12: тег обязателен).
 export const SOURCE_TAGS = [
@@ -85,7 +86,12 @@ export function appTaskState(nextContact: string | null, now: number): TaskState
   return nextContact === today ? 'today' : 'future'
 }
 
-export function appDealCard(row: AppDealRow, stageId: number, managers: Map<string, string>, now: number): BoardCard {
+/** next — ближайшая невыполненная задача сделки; без задач — старое поле «следующий контакт». */
+export function appDealCard(
+  row: AppDealRow, stageId: number, managers: Map<string, string>, now: number,
+  next: { due_at: string; title: string } | null = null,
+): BoardCard {
+  const closed = !!(row.lost_at || row.won_at)
   const price = row.price == null ? null : Number(row.price)
   const tags = row.tags ?? []
   return {
@@ -106,8 +112,9 @@ export function appDealCard(row: AppDealRow, stageId: number, managers: Map<stri
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     closedAt: row.lost_at ?? row.won_at,
-    taskState: row.lost_at || row.won_at ? 'future' : appTaskState(row.next_contact_at, now),
-    taskAt: row.next_contact_at ? `${row.next_contact_at}T09:00:00+03:00` : null,
+    taskState: closed ? 'future' : next ? dueState(next.due_at, now) : appTaskState(row.next_contact_at, now),
+    taskAt: next?.due_at ?? (row.next_contact_at ? `${row.next_contact_at}T09:00:00+03:00` : null),
+    nextTitle: next?.title ?? null,
     lossReason: row.lost_reason,
     url: `/deal/${row.id}`,
   }

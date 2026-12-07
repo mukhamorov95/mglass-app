@@ -3,6 +3,8 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { requireDealActor } from '@/lib/b2c/dealScope'
 import { phoneKey } from '@/lib/b2c/phoneKey'
 import { parseNewDeal, WON_STAGE } from '@/lib/crm/appDeals'
+import { parseTask } from '@/lib/crm/dealTasks'
+import { syncNextContact } from '@/lib/crm/dealTasksSync'
 import { appStages, salesStatuses } from '@/lib/crm/pipelineFetch'
 
 // CRM Р4а: «+ Новая сделка» из воронки. Сделка живёт только в приложении
@@ -20,6 +22,9 @@ export async function POST(req: Request) {
   const parsed = parseNewDeal(body, stages)
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
   const d = parsed.deal
+  // Правило 10.1: у новой сделки сразу есть следующий шаг.
+  const next = parseTask((body.next ?? {}) as Record<string, unknown>)
+  if (!next.ok) return NextResponse.json({ error: `Следующий шаг: ${next.error}` }, { status: 400 })
   const managerId = actor.seeAll && typeof body.manager_id === 'string' && body.manager_id ? body.manager_id : actor.userId
 
   const svc = createServiceClient()
@@ -42,9 +47,14 @@ export async function POST(req: Request) {
   const id = (data as { id: number }).id
   const writes = [
     svc.from('deal_stage_events').insert({ deal_id: id, from_stage: null, to_stage: d.stage, by_user: actor.userId, by_name: actor.name }),
+    svc.from('deal_tasks').insert({
+      deal_id: id, title: next.task.title, kind: next.task.kind, due_at: next.task.due_at,
+      assignee: managerId, created_by: actor.userId, created_by_name: actor.name,
+    }),
     d.comment ? svc.from('deal_notes').insert({ deal_id: id, text: d.comment, author_id: actor.userId, author_name: actor.name }) : null,
   ].filter(Boolean)
   const results = await Promise.all(writes)
+  await syncNextContact(svc, id)
   const failed = results.find(r => r && 'error' in r && r.error)
   if (failed?.error) return NextResponse.json({ ok: true, id, warning: `Сделка создана, но не записалось: ${failed.error.message}` })
   return NextResponse.json({ ok: true, id })
