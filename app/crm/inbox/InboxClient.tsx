@@ -38,8 +38,10 @@ type Item = {
 type Feed = {
   contact: { id: number; name: string | null; owner_user_id: string | null; owner: { name: string | null } | null }
   channels: Channel[]; items: Item[]; hasMore: boolean; replyEnabled?: boolean
+  deals?: AppDeal[]
 }
 type Staff = { id: string; name: string }
+type AppDeal = { id: number; client_name: string | null; title: string | null; stage: string | null; lost_at: string | null; won_at: string | null; archived_at: string | null; system_of_record: string | null; created_at: string }
 type AmoDeal = { id: number; name: string; price: number | null; stage: string; pipeline: string; closed: boolean; won: boolean; responsible: string | null; updatedAt: string; url: string }
 type Health = {
   silent: { channel: string; lastInAt: string | null; perDay: number; silentWorkDays: number }[]
@@ -341,6 +343,13 @@ export default function InboxClient() {
                 Позвонить
               </a>
             )}
+            {feed?.contact.id === selected && (() => {
+              // 10.3: заявка → сделка одной кнопкой; есть открытая сделка приложения — ведём в неё, а не плодим дубль.
+              const openApp = (feed.deals ?? []).find(d => d.system_of_record === 'app' && !d.lost_at && !d.won_at && !d.archived_at)
+              return openApp
+                ? <button onClick={() => router.push(`/deal/${openApp.id}`)} className="rounded-md border border-[#f3f3f0] bg-[#f3f3f0] px-2.5 py-1 text-[12px] font-semibold text-[#111110]">Открыть сделку</button>
+                : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className="rounded-md border border-[#f3f3f0] bg-[#f3f3f0] px-2.5 py-1 text-[12px] font-semibold text-[#111110]">В сделку</button>
+            })()}
             {feed?.contact.id === selected && !feed.contact.owner_user_id && (
               <button disabled={busy} onClick={() => act({ action: 'take' })} className="rounded-md border border-[#3a3a37] bg-[#2a2a28] px-2.5 py-1 text-[12px] disabled:opacity-50">
                 Взять себе
@@ -382,6 +391,17 @@ export default function InboxClient() {
           </section>
         )}
 
+        {feed?.contact.id === selected && (feed.deals ?? []).some(d => d.system_of_record === 'app') && (
+          <section className="border-b border-[#e4e4e0] px-4 py-3 text-[13px]">
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9a9a95]">Сделки в приложении</p>
+            {(feed.deals ?? []).filter(d => d.system_of_record === 'app').map(d => (
+              <a key={d.id} href={`/deal/${d.id}`} className="flex items-center justify-between gap-2 py-1 hover:underline">
+                <span className="truncate">{d.title || d.client_name || `Сделка #${d.id}`}</span>
+                <span className="shrink-0 text-[12px] text-[#9a9a95]">{d.lost_at ? 'отказ' : d.won_at ? 'успешно' : d.stage ?? 'открыта'}</span>
+              </a>
+            ))}
+          </section>
+        )}
         <AmoDeals info={amo?.id === selected ? amo : null} />
         <SummaryPanel key={selected} id={selected} />
       </aside>

@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { redirect } from 'next/navigation'
 import { getRole, isOwnerRole } from '@/lib/getRole'
 import PipelineClient from './PipelineClient'
@@ -7,5 +8,9 @@ import PipelineClient from './PipelineClient'
 export default async function PipelinePage() {
   const role = await getRole()
   if (!isOwnerRole(role)) redirect('/crm')
-  return <PipelineClient />
+  return (
+    <Suspense fallback={null}>
+      <PipelineClient />
+    </Suspense>
+  )
 }
