@@ -86,18 +86,25 @@ async function appDeals(now: number): Promise<{ rows: AppDealRow[]; staff: { id:
   return { rows: (deals.data ?? []) as AppDealRow[], staff }
 }
 
-export async function fetchSalesBoard(now = Date.now()): Promise<Board> {
+// Снимок amo — самое медленное (6–8 запросов, 8–20 с через вход из РФ); его кэширует маршрут.
+export type AmoSnapshot = {
+  statuses: { id: number; name: string; sort: number }[]
+  cards: BoardCard[]
+  lossReasons: string[]
+  at: number
+}
+
+export async function fetchAmoSnapshot(now = Date.now()): Promise<AmoSnapshot> {
   const sales = await salesStatuses()
   const statuses = sales._embedded.statuses
   const openIds = statuses.filter(s => s.id !== WON && s.id !== LOST).map(s => s.id)
   const closedFrom = String(Math.floor((now - CLOSED_DAYS * 86_400_000) / 1000))
 
-  const [open, closed, people, reasons, app] = await Promise.all([
+  const [open, closed, people, reasons] = await Promise.all([
     amoGetAll<AmoBoardLead>('/leads', { with: 'contacts', ...statusFilter(sales.id, openIds) }, 'leads'),
     amoGetAll<AmoBoardLead>('/leads', { with: 'contacts,loss_reason', ...statusFilter(sales.id, [WON, LOST]), 'filter[closed_at][from]': closedFrom }, 'leads'),
     getAmoUserNames(),
     amoGet<{ _embedded?: { loss_reasons?: { id: number; name: string }[] } }>('/leads/loss_reasons', {}, 3600),
-    appDeals(now),
   ])
 
   // amo без фильтра по закрытию отдал бы всё; страхуемся и на своей стороне.
@@ -107,23 +114,32 @@ export async function fetchSalesBoard(now = Date.now()): Promise<Board> {
   const contacts = await contactsById(contactIds)
   const names = new Map(people.map(p => [p.id, p.name]))
   const lossReasons = new Map((reasons?._embedded?.loss_reasons ?? []).map(r => [r.id, r.name]))
-  const cards: BoardCard[] = leads.map(l => toCard(l, contacts, names, lossReasons, getDomain(), now))
+  return {
+    statuses,
+    cards: leads.map(l => toCard(l, contacts, names, lossReasons, getDomain(), now)),
+    lossReasons: [...lossReasons.values()],
+    at: now,
+  }
+}
 
+/** Доска = снимок amo (может быть из кэша) + сделки приложения (всегда свежие: их только что двигали). */
+export async function buildSalesBoard(snap: AmoSnapshot, now = Date.now()): Promise<Board> {
+  const app = await appDeals(now)
+  const cards: BoardCard[] = [...snap.cards]
   // Сделка приложения с этапом, которого больше нет в amo, встаёт в первую колонку, а не пропадает.
   const staffNames = new Map(app.staff.map(s => [s.id, s.name]))
-  const firstOpen = [...statuses].sort((a, b) => a.sort - b.sort).find(s => s.id !== WON && s.id !== LOST && !/неразобран/i.test(s.name))
+  const firstOpen = [...snap.statuses].sort((a, b) => a.sort - b.sort).find(s => s.id !== WON && s.id !== LOST && !/неразобран/i.test(s.name))
   for (const row of app.rows) {
-    const stageId = appStageId(row, statuses) ?? firstOpen?.id
+    const stageId = appStageId(row, snap.statuses) ?? firstOpen?.id
     if (stageId != null) cards.push(appDealCard(row, stageId, staffNames, now))
   }
-
   return {
-    columns: buildColumns(statuses, cards),
+    columns: buildColumns(snap.statuses, cards),
     people: [...new Set(cards.map(c => c.responsible).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'ru')),
-    stages: appStages(statuses),
+    stages: appStages(snap.statuses),
     staff: app.staff,
-    lossReasons: [...lossReasons.values()],
-    fetchedAt: new Date(now).toISOString(),
+    lossReasons: snap.lossReasons,
+    fetchedAt: new Date(snap.at).toISOString(),
     closedDays: CLOSED_DAYS,
   }
 }

@@ -129,8 +129,9 @@ export default function PipelineClient() {
         <div className="min-w-0">
           <div className="text-[15px] font-semibold">Воронка «Продажи»</div>
           <div className="text-[11.5px] text-[#9a9a95]">
-            из amoCRM, только чтение · открытых {shownOpen === totalOpen ? totalOpen : `${shownOpen} из ${totalOpen}`}
-            {board ? ` · обновлено ${tm(board.fetchedAt)}` : ''}
+            {board
+              ? <>amo — только чтение, свои сделки — в приложении · открытых {shownOpen === totalOpen ? totalOpen : `${shownOpen} из ${totalOpen}`} · amo на {tm(board.fetchedAt)}</>
+              : 'собираю сделки из amo, первый раз до 20 секунд'}
           </div>
         </div>
         <div ref={boxRef} className="relative min-w-[260px] max-w-[560px] flex-1">
@@ -188,7 +189,7 @@ export default function PipelineClient() {
 
       {moveErr && <div className="mx-4 mt-3 rounded-md border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{moveErr}</div>}
       {err && <div className="m-4 rounded-md border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">{err}</div>}
-      {!board && !err && <div className="p-6 text-[13px] text-[#9a9a95]">Загружаю сделки из amo…</div>}
+      {!board && !err && <div className="p-6 text-[13px] text-[#9a9a95]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу…</div>}
 
       {board && (
         <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto p-3">
