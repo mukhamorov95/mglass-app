@@ -6,6 +6,10 @@ import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type Boar
 import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
+import { workMinutesBetween, timerLevel, formatWait } from '@/lib/crm/responseTimer'
+
+// Клиент из «Входящих» по телефону карточки: куда открыть и что с ним сейчас.
+type Signal = { c: number; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
 
 type Board = {
   columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
@@ -74,6 +78,24 @@ export default function PipelineClient() {
   const [creating, setCreating] = useState(false)
   const [prefill, setPrefill] = useState<Prefill | null>(null)
   const [moveErr, setMoveErr] = useState<string | null>(null)
+  const [signals, setSignals] = useState<Record<string, Signal>>({})
+  const boardRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const load = () => fetch('/api/crm/inbox/signals', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
+      .then(j => { if (j?.byPhone) setSignals(j.byPhone) }).catch(() => {})
+    load()
+    const t = setInterval(load, 60_000)
+    return () => clearInterval(t)
+  }, [])
+  // На телефоне колонка во всю ширину: открываемся на первой непустой, а не на «Пусто».
+  const scrolled = useRef(false)
+  useEffect(() => {
+    if (!board || scrolled.current || !boardRef.current) return
+    scrolled.current = true
+    if (window.innerWidth >= 768) return
+    const first = boardRef.current.querySelector<HTMLElement>('section:not([data-empty])')
+    if (first) boardRef.current.scrollLeft = first.offsetLeft - 8
+  }, [board])
   const params = useSearchParams()
   const router = useRouter()
   const fromInbox = Number(params.get('new')) || null
@@ -257,23 +279,24 @@ export default function PipelineClient() {
       {!board && !err && <div className="p-6 text-[13px] text-[#9a9a95]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу…</div>}
 
       {board && (
-        <div className="min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden p-2 md:snap-proximity md:px-3 md:pb-3 md:pt-2.5">
+        <div ref={boardRef} className="min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden p-2 md:snap-proximity md:px-3 md:pb-3 md:pt-2.5">
           <div className="flex h-full w-max gap-2">
           {columns.map(col => {
+            const thin = col.cards.length === 0 && col.kind === 'open'
             const zc = col.kind === 'won' ? '#1f7a3f' : col.kind === 'lost' ? '#9a9a95' : ZONE_COLOR[col.zone ?? 0] ?? '#e4e4e0'
             return (
               <section key={col.id}
                 onDragOver={e => { if (drag && drag.stageId !== col.id) { e.preventDefault(); setOver(col.id) } }}
                 onDragLeave={() => setOver(o => (o === col.id ? null : o))}
                 onDrop={e => { e.preventDefault(); setOver(null); if (drag) move(drag, col); setDrag(null) }}
-                className={`flex min-h-0 w-[300px] flex-none snap-start flex-col rounded-md md:w-[232px] ${over === col.id ? 'bg-[#dfe7f3] ring-2 ring-[#1f5fbf]/40' : ''}`}>
+                data-empty={thin ? '1' : undefined} className={`flex min-h-0 flex-none snap-start flex-col rounded-md ${thin ? 'w-[132px]' : 'w-[300px] md:w-[232px]'} ${over === col.id ? 'bg-[#dfe7f3] ring-2 ring-[#1f5fbf]/40' : ''}`}>
                 <header className={`mb-2 px-1 pb-2 pt-1 text-center ${col.kind === 'won' ? 'rounded-t-md bg-[#e8f4ec]' : ''}`} style={{ borderBottom: `3px solid ${zc}` }}>
                   <div className="text-[10px] uppercase tracking-[.3px] text-[#9a9a95]">{col.zone ? `${col.zone} · ${ZONE_NAME[col.zone]}` : col.kind === 'open' ? 'вне зон' : `итог · ${board.closedDays} дн.`}</div>
                   <div className="truncate text-[11.5px] font-semibold uppercase tracking-[.3px]" title={col.name}>{col.name}</div>
                   <div className="mt-0.5 text-[12px] tabular-nums text-[#5f5f5a]">{col.cards.length} {plural(col.cards.length)}: {rub(columnTotal(col.cards))}</div>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto pb-1">
-                  {col.cards.map(c => <DealCard key={`${c.origin}-${c.id}`} c={c} kind={col.kind} now={now}
+                  {col.cards.map(c => <DealCard key={`${c.origin}-${c.id}`} c={c} kind={col.kind} now={now} sig={c.phones.map(p => signals[p]).find(Boolean) ?? null}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null) }} />)}
                   {col.cards.length === 0 && <div className="rounded-md border border-dashed border-[#e4e4e0] px-1 py-2.5 text-center text-[11px] text-[#9a9a95]">Пусто</div>}
                 </div>
@@ -313,7 +336,7 @@ function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[
   )
 }
 
-function DealCard({ c, kind, now, onDragStart, onDragEnd }: { c: BoardCard; kind: BoardColumn['kind']; now: number; onDragStart: () => void; onDragEnd: () => void }) {
+function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard; kind: BoardColumn['kind']; now: number; sig: Signal | null; onDragStart: () => void; onDragEnd: () => void }) {
   const app = c.origin === 'app'
   const lateDays = c.taskAt ? Math.max(1, Math.ceil((now - Date.parse(c.taskAt)) / 86_400_000)) : 1
   const task =
@@ -324,9 +347,9 @@ function DealCard({ c, kind, now, onDragStart, onDragEnd }: { c: BoardCard; kind
             : { cls: 'text-[#1f7a3f]', t: c.taskAt ? dt(c.taskAt) : '' }
   const who = c.contact ?? 'без контакта'
   return (
-    <a href={c.url} target={app ? undefined : '_blank'} rel="noreferrer"
+    <a href={sig ? `/crm/inbox?c=${sig.c}` : c.url} target={sig || app ? undefined : '_blank'} rel="noreferrer"
       draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
-      title={app ? 'Сделка в приложении — перетащите на другой этап' : 'Сделка в amo — откроется в amo'}
+      title={sig ? 'Откроется клиент: переписка и карточка' : app ? 'Сделка в приложении — перетащите на другой этап' : 'Сделка в amo — откроется в amo'}
       className={`mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-md border border-[#e4e4e0] bg-white px-2.5 py-[9px] hover:border-[#c9c9c4] ${app ? 'cursor-grab' : ''}`}>
       <span className="grid h-[30px] w-[30px] place-items-center rounded-full text-[12px] font-semibold text-white" style={{ background: AVA[hash(who) % AVA.length] }}>
         {who.replace(/^\+7\s?/, '')[0]?.toUpperCase() ?? '?'}
@@ -336,7 +359,11 @@ function DealCard({ c, kind, now, onDragStart, onDragEnd }: { c: BoardCard; kind
           <span className="truncate">{who}</span>
           <span className="whitespace-nowrap text-[11.5px] tabular-nums text-[#9a9a95]">{dt(kind === 'open' ? c.createdAt : c.closedAt ?? c.updatedAt)}</span>
         </span>
-        <span className="mt-px block truncate text-[13px] text-[#1f5fbf]" title={c.name}>{c.name}</span>
+        <span className="mt-px flex items-center gap-1 text-[13px] text-[#1f5fbf]">
+          <span className="truncate" title={c.name}>{c.name}</span>
+          {sig && <span role="link" title={app ? 'Открыть сделку' : 'Открыть сделку в amo'} className="shrink-0 text-[11px] text-[#9a9a95] hover:text-[#1f5fbf]"
+            onClick={e => { e.preventDefault(); e.stopPropagation(); if (app) location.href = c.url; else window.open(c.url, '_blank', 'noopener') }}>{app ? 'сделка' : 'amo'} ↗</span>}
+        </span>
         <span className="mt-px block truncate text-[12px] text-[#5f5f5a]">{c.responsible ?? 'ответственный не найден'}</span>
         {app && c.nextTitle && kind === 'open' && <span className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[#b42318]' : 'text-[#5f5f5a]'}`}>→ {c.nextTitle}</span>}
         {c.lossReason && <span className="mt-0.5 block truncate text-[12px] text-[#b42318]">{c.lossReason}</span>}
@@ -345,6 +372,7 @@ function DealCard({ c, kind, now, onDragStart, onDragEnd }: { c: BoardCard; kind
           {c.tags.map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
           {task && task.t && <span className={`ml-auto inline-flex items-center gap-[3px] whitespace-nowrap text-[11.5px] ${task.cls}`}>{task.t}<i className="h-1.5 w-1.5 rounded-full bg-current" /></span>}
         </span>
+        {kind === 'open' && sig && <SignalTag sig={sig} now={now} />}
       </span>
     </a>
   )
@@ -463,4 +491,20 @@ function LossModal({ reasons, onPick, onClose }: { reasons: string[]; onPick: (r
       </div>
     </Modal>
   )
+}
+
+// Что с клиентом сейчас — те же правила, что во «Входящих» (рабочие минуты 9–18 МСК).
+function SignalTag({ sig, now }: { sig: Signal; now: number }) {
+  if (sig.s === 'missed') return <span className="mt-[5px] inline-block rounded bg-[#fdecea] px-1.5 text-[11px] font-semibold leading-[18px] text-[#b42318]">пропущенный</span>
+  if (sig.s === 'waiting' && sig.since) {
+    const min = workMinutesBetween(new Date(sig.since), new Date(now))
+    const lvl = timerLevel(min, sig.repeat ? 'repeat' : 'new')
+    const cls = lvl === 'late' ? 'bg-[#fdecea] text-[#b42318]' : lvl === 'warn' ? 'bg-[#fdf3e1] text-[#a15c07]' : 'bg-[#f5f5f3] text-[#5f5f5a]'
+    return <span className={`mt-[5px] inline-block rounded px-1.5 text-[11px] font-semibold leading-[18px] ${cls}`}>{sig.repeat ? 'ждёт ответа' : 'новый, ждёт'} {formatWait(min)}</span>
+  }
+  if (sig.s === 'ball') {
+    const d = Math.floor((now - Date.parse(sig.at)) / 86_400_000)
+    return <span className="mt-[5px] inline-block rounded bg-[#fdf3e1] px-1.5 text-[11px] font-semibold leading-[18px] text-[#a15c07]">мяч у клиента {d} дн.</span>
+  }
+  return null
 }
