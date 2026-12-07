@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { workMinutesBetween, timerLevel, formatWait, inboxState } from '@/lib/crm/responseTimer'
+import { workMinutesBetween, timerLevel, waitKind, formatWait, inboxState } from '@/lib/crm/responseTimer'
 
 // Время в тестах — московское, записанное через смещение +03:00.
 const msk = (s: string) => new Date(`${s}+03:00`)
@@ -31,11 +31,20 @@ describe('таймер первого ответа', () => {
     expect(workMinutesBetween(msk('2026-12-07T10:00:00'), msk('2026-12-07T09:00:00'))).toBe(0)
   })
 
-  it('цвет: до 15 серый, 15–29 янтарный, от 30 красный', () => {
-    expect(timerLevel(14)).toBe('ok')
-    expect(timerLevel(15)).toBe('warn')
-    expect(timerLevel(29)).toBe('warn')
-    expect(timerLevel(30)).toBe('late')
+  it('цвет: красный только у нового клиента с 15 мин и у пропущенного звонка', () => {
+    expect(timerLevel(7, 'new')).toBe('ok')
+    expect(timerLevel(8, 'new')).toBe('warn')
+    expect(timerLevel(15, 'new')).toBe('late')
+    expect(timerLevel(14, 'repeat')).toBe('ok')
+    expect(timerLevel(15, 'repeat')).toBe('warn')
+    expect(timerLevel(600, 'repeat')).toBe('warn')
+    expect(timerLevel(0, 'missed')).toBe('late')
+  })
+
+  it('новый — кому человек ещё ни разу не ответил', () => {
+    expect(waitKind({ state: 'waiting', last_reply_at: null })).toBe('new')
+    expect(waitKind({ state: 'waiting', last_reply_at: '2026-12-01T10:00:00Z' })).toBe('repeat')
+    expect(waitKind({ state: 'missed', last_reply_at: null })).toBe('missed')
   })
 
   it('подпись', () => {
