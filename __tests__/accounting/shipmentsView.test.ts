@@ -56,6 +56,8 @@ describe('отгрузки для бухгалтерии', () => {
     expect(o.linesKnown).toBe(false)
     expect(o.lines).toEqual([])
     expect(o.amount).toBe(52000)
+    // Штук в рейсе не считают — отгрузка не пишет «0 шт.», она молчит о штуках.
+    expect(vrn.piecesKnown).toBe(false)
   })
 
   it('сумма отгрузки — сумма заказов; итог периода не считает неизвестное нулём', () => {
