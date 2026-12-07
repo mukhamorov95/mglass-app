@@ -46,6 +46,7 @@
 Цех: приёмка из печи по листам и ворота перед упаковкой — готово, в PR.
 
 ## Что сделано (эта сессия)
+- «Входящие» (ветка claude/crm-e1-inbox): представление crm_inbox (supabase/migrations/20261207_crm_inbox_view.sql), API /api/crm/inbox и /api/crm/contacts/[id]/activities, экран /crm/inbox (таймер 15/30 мин, лента клиента, опрос 15 с) → lib/crm/inbox.ts, lib/crm/access.ts
 - Этапы по листам «20 из 39» → `production_piece_marks`, `lib/production/pieceMarks.ts`, `/api/production/piece-mark` (#1198)
 - Заявка на закалку в бланке подрядчика + минимум 0,25 м² в себестоимости → `lib/production/temperVedomost.ts`, `xlsxCells.ts`, `/api/production/tempering/[id]/vedomost` (#1199)
 - Пик листов сканером в лист на закалку → action `scan` в `/api/production/tempering` (#1199)
