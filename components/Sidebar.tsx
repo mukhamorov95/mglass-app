@@ -889,7 +889,9 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <>
         <div className="px-2.5 pt-1 pb-1.5 text-[9px] font-bold uppercase tracking-widest text-teal-600">Бухгалтерия</div>
         <div className="space-y-px">
-          {navItem({ href: '/accounting', label: 'ДДС и операции', icon: '🧾' }, 'bg-teal-50 text-teal-700 font-medium')}
+          {navItem({ href: '/accounting',           label: 'ДДС и операции', icon: '🧾' }, 'bg-teal-50 text-teal-700 font-medium')}
+          {navItem({ href: '/accounting/shipments', label: 'Отгрузки',       icon: '🚚' }, 'bg-teal-50 text-teal-700 font-medium')}
+          {navItem({ href: '/accounting/upd',       label: 'УПД',            icon: '📄' }, 'bg-teal-50 text-teal-700 font-medium')}
         </div>
       </>
     )
