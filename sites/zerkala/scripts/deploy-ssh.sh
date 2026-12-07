@@ -22,8 +22,9 @@ updated=$(sed -n 's/.*contentUpdated: "\([0-9-]*\)".*/\1/p' lib/site.ts)
 grep -q "<lastmod>$updated" out/sitemap.xml || { echo "В out/sitemap.xml нет lastmod $updated — пересоберите из смерженного main"; exit 1; }
 
 git fetch -q origin main
-if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ] || [ -n "$(git status --porcelain -- .)" ]; then
-  echo "Внимание: каталог не равен origin/main (HEAD $(git rev-parse --short HEAD), main $(git rev-parse --short origin/main)) или есть незакоммиченные правки"
+# Main двигают соседние сессии — сверяем только папку сайта.
+if ! git diff --quiet HEAD origin/main -- . || [ -n "$(git status --porcelain -- .)" ]; then
+  echo "Внимание: папка сайта не равна origin/main или в ней есть незакоммиченные правки"
   [ "$APPLY" = 1 ] && { echo "Выкладка только из смерженного main"; exit 1; }
 fi
 
