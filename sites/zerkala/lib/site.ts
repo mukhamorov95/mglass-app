@@ -80,6 +80,16 @@ export const FACTS = {
     source: "слова владельца 22.09.2026: «либо доставка транспортной компанией в любой регион»",
     confirmed: true,
   },
+  tintedThickness: {
+    value: "4 мм",
+    source: "слова владельца 08.12.2026: «бронза и графит 4, состаренное 4 мм» — 6 мм у тонированных не делаем",
+    confirmed: true,
+  },
+  cutoutsPricing: {
+    value: "Отверстия и вырезы считаются отдельно от полотна",
+    source: "слова владельца 08.12.2026: «Отверстия и вырезы в рознице идут отдельно» (в B2B — отдельно с 25.11)",
+    confirmed: true,
+  },
 } satisfies Record<string, Fact<unknown>>;
 
 export const SITE = {
@@ -100,6 +110,8 @@ export const SITE = {
   serviceArea: FACTS.serviceArea.value,
   shipping: FACTS.shipping.value,
   address: FACTS.address.value,
+  tintedThickness: FACTS.tintedThickness.value,
+  cutoutsPricing: FACTS.cutoutsPricing.value,
   // Отзывы — официальным виджетом Яндекса с карточки «MGlass.ru» (org 160929264216):
   // копировать чужие отзывы к себе на сайт и размечать их своей разметкой нельзя
   // (правила Яндекса и Google). Виджет показывает живые отзывы и рейтинг и
