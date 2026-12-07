@@ -314,6 +314,7 @@ export default function InboxClient() {
             )}
 
             {selected && <AmoDeals info={amo?.id === selected ? amo : null} />}
+            {selected && <SummaryPanel key={selected} id={selected} />}
 
             <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
               {feedErr?.id === selected && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {feedErr.text}</p>}
@@ -420,6 +421,70 @@ function AmoDeals({ info }: { info: AmoInfo | null }) {
         </a>
       ))}
       {info.deals.length > 3 && <div className="text-[11px] text-[#9a9a95]">и ещё {info.deals.length - 3} в amoCRM</div>}
+    </div>
+  )
+}
+
+type SummaryState = {
+  summary: { who: string; wants: string; stage: string; nextStep: string; risks: string[] } | null
+  createdAt: string | null
+  eventsUsed: number | null
+  stale: boolean
+  calculations: { id: number; created_at: string; product_type: string | null; final_price: number | null; status: string | null; order_number: string | null }[]
+}
+
+// ИИ-сводка по клиенту: пишется только по нажатию (платный вызов модели) и хранится.
+// Денег в тексте нет — суммы берутся из расчётов клиента, строкой ниже.
+function SummaryPanel({ id }: { id: number }) {
+  const [st, setSt] = useState<SummaryState | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(true)
+
+  useEffect(() => {
+    getJson<SummaryState>(`/api/crm/inbox/${id}/summary`).then(setSt, e => setErr(errText(e)))
+  }, [id])
+
+  const write = () => {
+    setBusy(true); setErr(null)
+    fetch(`/api/crm/inbox/${id}/summary`, { method: 'POST' })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setSt(j as SummaryState) })
+      .catch(e => setErr(errText(e)))
+      .finally(() => setBusy(false))
+  }
+
+  const s = st?.summary
+  const calcs = st?.calculations ?? []
+  return (
+    <div className="border-b border-[#e4e4e0] px-4 py-2 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => setOpen(o => !o)} className="text-[12px] font-medium text-[#5f5f5a]">Сводка {open ? '▴' : '▾'}</button>
+        {st?.createdAt && <span className="text-[11px] text-[#9a9a95]">написана {fmtShort(st.createdAt)} по {st.eventsUsed} событиям{st.stale ? ' · есть новые сообщения' : ''}</span>}
+        <button onClick={write} disabled={busy || !st} className="ml-auto rounded-md border border-[#e4e4e0] px-2.5 py-0.5 text-[12px] text-[#5f5f5a] hover:bg-[#f5f5f3] disabled:opacity-50">
+          {busy ? 'Пишу…' : s ? (st?.stale ? 'Обновить' : 'Написать заново') : 'Написать сводку'}
+        </button>
+      </div>
+      {err && <p className="mt-1 text-[12px] text-red-700">{err}</p>}
+      {open && s && (
+        <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
+          <dt className="text-[#9a9a95]">Кто</dt><dd>{s.who || 'не сказано'}</dd>
+          <dt className="text-[#9a9a95]">Хочет</dt><dd>{s.wants || 'не сказано'}</dd>
+          <dt className="text-[#9a9a95]">Где сейчас</dt><dd>{s.stage || 'не сказано'}</dd>
+          <dt className="text-[#9a9a95]">Дальше</dt><dd className="font-medium">{s.nextStep || '—'}</dd>
+          {s.risks.length > 0 && <><dt className="text-[#9a9a95]">Риски</dt><dd className="text-amber-800">{s.risks.join(' · ')}</dd></>}
+        </dl>
+      )}
+      {open && st && (
+        <div className="mt-1 text-[12px] text-[#5f5f5a]">
+          {calcs.length === 0
+            ? <span className="text-[#9a9a95]">Расчётов по телефону клиента нет</span>
+            : <>Расчёты: {calcs.slice(0, 3).map(c => (
+                <a key={c.id} href={`/calculations/${c.id}`} className="mr-2 hover:underline">
+                  {c.order_number ?? `№${c.id}`} · {c.product_type ?? 'изделие'}{c.final_price ? ` · ${RUB(c.final_price)}` : ''}
+                </a>
+              ))}{calcs.length > 3 && <span className="text-[#9a9a95]">и ещё {calcs.length - 3}</span>}</>}
+        </div>
+      )}
     </div>
   )
 }
