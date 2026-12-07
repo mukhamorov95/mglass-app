@@ -9,7 +9,7 @@ import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 import { workMinutesBetween, timerLevel, formatWait } from '@/lib/crm/responseTimer'
 
 // Клиент из «Входящих» по телефону карточки: куда открыть и что с ним сейчас.
-type Signal = { c: number; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
+type Signal = { c: number; n: string | null; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
 
 type Board = {
   columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
@@ -42,6 +42,11 @@ const TAG_OUTLINE: [RegExp, string][] = [
   [/повтор/i, 'text-[#3f6f86] border-[#a9cbdb] bg-[#eef6f9]'],
   [/рекоменд/i, 'text-[#5a46a8] border-[#c9bfec] bg-[#f4f1fc]'],
 ]
+// Теги, которые ставит интеграция (линия Wazzup, чат), — канал, а не источник: на карточке не показываем, в фильтре остаются.
+const TECH_TAG = /^(wz\b|wz\s*\(|chat$)/i
+// В amo контакт звонка часто называется «Пропущенный 7929… (7495… - …)» — это не имя.
+const CALL_NAME = /^(пропущенн|входящ|исходящ|звонок|\+?\d[\d\s()-]{6,}$)/i
+const fmtPhone = (d?: string) => (d && d.length === 10 ? `+7 ${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}` : null)
 const tagCls = (t: string) => TAG_OUTLINE.find(([re]) => re.test(t))?.[1] ?? 'text-[#5f5f5a] border-[#e4e4e0] bg-[#fafaf8]'
 
 type Preset = { key: string; label: string; f: BoardFilter }
@@ -345,7 +350,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         : c.taskState === 'late' ? { cls: 'text-[#b42318]', t: `${lateDays}дн` }
           : c.taskState === 'today' ? { cls: 'text-[#1f7a3f]', t: 'Сегодня' }
             : { cls: 'text-[#1f7a3f]', t: c.taskAt ? dt(c.taskAt) : '' }
-  const who = c.contact ?? 'без контакта'
+  const who = (c.contact && !CALL_NAME.test(c.contact) ? c.contact : null) ?? (sig?.n && !CALL_NAME.test(sig.n) ? sig.n : null) ?? fmtPhone(c.phones[0]) ?? c.contact ?? 'без контакта'
   return (
     <a href={sig ? `/crm/inbox?c=${sig.c}` : c.url} target={sig || app ? undefined : '_blank'} rel="noreferrer"
       draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
@@ -369,7 +374,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         {c.lossReason && <span className="mt-0.5 block truncate text-[12px] text-[#b42318]">{c.lossReason}</span>}
         <span className="mt-[5px] flex flex-wrap items-center gap-1 text-[12px]">
           {c.price ? <span className="mr-0.5 tabular-nums text-[#9a9a95]">{rub(c.price)}</span> : null}
-          {c.tags.map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
+          {c.tags.filter(t => !TECH_TAG.test(t)).map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
           {task && task.t && <span className={`ml-auto inline-flex items-center gap-[3px] whitespace-nowrap text-[11.5px] ${task.cls}`}>{task.t}<i className="h-1.5 w-1.5 rounded-full bg-current" /></span>}
         </span>
         {kind === 'open' && sig && <SignalTag sig={sig} now={now} />}
