@@ -36,7 +36,7 @@ type Item = {
 }
 type Feed = {
   contact: { id: number; name: string | null; owner_user_id: string | null; owner: { name: string | null } | null }
-  channels: Channel[]; items: Item[]; hasMore: boolean
+  channels: Channel[]; items: Item[]; hasMore: boolean; replyEnabled?: boolean
 }
 type Staff = { id: string; name: string }
 type AmoDeal = { id: number; name: string; price: number | null; stage: string; pipeline: string; closed: boolean; won: boolean; responsible: string | null; updatedAt: string; url: string }
@@ -337,9 +337,7 @@ export default function InboxClient() {
               )}
             </div>
 
-            <footer className="border-t border-[#e4e4e0] bg-white px-4 py-2.5 text-[12px] text-[#9a9a95]">
-              Ответ из приложения появится в следующем шаге. Сейчас отвечайте как обычно — в amoCRM.
-            </footer>
+            {selected && <Composer key={selected} id={selected} enabled={feed?.contact.id === selected && !!feed.replyEnabled} onSent={() => setTick(t => t + 1)} />}
           </>
         )}
       </section>
@@ -422,6 +420,53 @@ function AmoDeals({ info }: { info: AmoInfo | null }) {
       ))}
       {info.deals.length > 3 && <div className="text-[11px] text-[#9a9a95]">и ещё {info.deals.length - 3} в amoCRM</div>}
     </div>
+  )
+}
+
+// Ответ клиенту в его последний мессенджер через Wazzup. Пока владелец не включил отправку
+// (CRM_REPLY_ENABLED), поле видно, но кнопки нет — отвечать в amoCRM, как раньше.
+function Composer({ id, enabled, onSent }: { id: number; enabled: boolean; onSent: () => void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  if (!enabled) {
+    return (
+      <footer className="border-t border-[#e4e4e0] bg-white px-4 py-2.5 text-[12px] text-[#9a9a95]">
+        Отправка из приложения выключена — отвечайте как обычно, в amoCRM.
+      </footer>
+    )
+  }
+  const send = () => {
+    const t = text.trim()
+    if (!t || busy) return
+    setBusy(true); setErr(null)
+    fetch(`/api/crm/inbox/${id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) })
+      .then(async r => {
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(j.error ?? r.statusText)
+        setText(''); onSent()
+      })
+      .catch(e => setErr(errText(e)))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <footer className="border-t border-[#e4e4e0] bg-white px-3 py-2">
+      {err && <p className="mb-1 text-[12px] text-red-700">Не отправлено: {err}</p>}
+      <div className="flex items-end gap-2">
+        <textarea
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }}
+          rows={2}
+          maxLength={4000}
+          placeholder="Ответ клиенту — уйдёт в его последний мессенджер (⌘+Enter)"
+          className="min-h-[44px] flex-1 resize-y rounded-md border border-[#e4e4e0] px-2.5 py-1.5 text-[14px] outline-none focus:border-[#9a9a95]"
+        />
+        <button onClick={send} disabled={busy || !text.trim()} className="rounded-md bg-[#111110] px-3 py-2 text-[13px] text-white disabled:opacity-40">
+          {busy ? 'Отправляю…' : 'Отправить'}
+        </button>
+      </div>
+    </footer>
   )
 }
 
