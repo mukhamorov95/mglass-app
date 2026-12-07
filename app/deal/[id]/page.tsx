@@ -12,6 +12,7 @@ import { kpItemsFromCalcs } from '@/lib/kp/fromQuick'
 import { toast, sendOrToast, responseError, NETWORK_ERROR } from '@/lib/toast'
 import { confirmDialog } from '@/lib/dialog'
 import { PAYMENT_LABEL } from '@/lib/measure/money'
+import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 
 // Карточка Сделки (B2C). Паттерн — как /b2b-deal, но модель своя (deals — тонкая
 // группировка по объекту). Этаж и деньги приходят с сервера тем же кодом, что
@@ -27,8 +28,6 @@ type Deal = {
   price?: number | string | null; product?: string | null; tags?: string[] | null; won_at?: string | null
 }
 type Note = { id: number; text: string; author_name: string | null; created_at: string }
-// Причины отказа — короткий закрытый список: свободный текст не сложится в отчёт.
-const LOST_REASONS = ['Дорого', 'Выбрал другого', 'Отложил покупку', 'Не отвечает', 'Не наш профиль', 'Другое']
 type SiteLead = { id: number; created_at: string; line: string | null }
 type Sibling = { id: number; client_name: string | null; address: string | null; created_at: string; archived_at: string | null }
 type KpCandidate = {
@@ -315,9 +314,11 @@ export default function DealPage() {
 
   // Отказ — исход, а не удаление: причина остаётся в сделке.
   async function markLost(reason: string) {
-    const r = await sendOrToast('Отказ не записан', `/api/deals/${id}`, {
+    // Сделка приложения — через смену этапа: так отказ попадает в историю этапов.
+    const app = deal?.system_of_record === 'app'
+    const r = await sendOrToast('Отказ не записан', app ? `/api/crm/deals/${id}/stage` : `/api/deals/${id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lost: true, lost_reason: reason }),
+      body: JSON.stringify(app ? { lost: true, reason } : { lost: true, lost_reason: reason }),
     }, 'Выберите причину ещё раз')
     if (r) { setLostOpen(false); await load() }
   }
@@ -662,7 +663,7 @@ export default function DealPage() {
         <div className="bg-white border border-[#111110] rounded-2xl px-5 py-4">
           <p className="text-[13px] font-semibold text-[#111110] mb-2">Почему отказ?</p>
           <div className="flex flex-wrap gap-1.5">
-            {LOST_REASONS.map(r => (
+            {LOSS_REASONS.map(r => (
               <button key={r} onClick={() => markLost(r)}
                 className="text-[12.5px] px-3 py-1.5 rounded-lg border border-[#e4e4e0] text-[#111110] hover:border-[#111110] transition-colors">
                 {r}

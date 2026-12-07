@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
 import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from './NextStepPicker'
+import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 
 type Board = {
   columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
@@ -257,7 +258,7 @@ export default function PipelineClient() {
         <NewDealModal board={board} all={all} onClose={() => setCreating(false)} />
       )}
       {losing && board && (
-        <LossModal reasons={board.lossReasons} onClose={() => setLosing(null)}
+        <LossModal reasons={[...LOSS_REASONS]} onClose={() => setLosing(null)}
           onPick={reason => {
             const col = board.columns.find(c => c.kind === 'lost')
             const card = all.find(x => x.origin === 'app' && x.id === losing.id)

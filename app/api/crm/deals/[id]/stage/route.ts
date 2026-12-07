@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { canSeeDeal, requireDealActor } from '@/lib/b2c/dealScope'
 import { WON_STAGE } from '@/lib/crm/appDeals'
 import { appStages, salesStatuses } from '@/lib/crm/pipelineFetch'
+import { parseLossReason } from '@/lib/crm/lossReasons'
 
 // CRM Р4а: смена этапа сделки приложения — перенос карточки в воронке.
 // { stage } — открытый этап или «Успешно реализовано»; { lost: true, reason } — проиграна.
@@ -25,8 +26,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   let patch: Record<string, unknown>
   let toStage: string
   if (b.lost === true) {
-    const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, 200) : ''
-    if (!reason) return NextResponse.json({ error: 'Укажите причину отказа' }, { status: 400 })
+    const reason = parseLossReason(b.reason)
+    if (!reason) return NextResponse.json({ error: 'Выберите причину отказа из списка' }, { status: 400 })
     patch = { lost_at: now, lost_reason: reason, won_at: null }
     toStage = `Не реализовано: ${reason}`
   } else {
