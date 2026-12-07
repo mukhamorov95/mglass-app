@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BLOCKS, Faq, Gallery, Highlights, LandingCard, LeadSection, Proof, SectionsView } from "@/components/blocks";
+import { BLOCKS, Faq, Gallery, Highlights, LandingCard, LeadSection, PriceFrom, Proof, SectionsView } from "@/components/blocks";
 import { Breadcrumbs, ButtonLink, Container, JsonLd } from "@/components/ui";
 import { LANDINGS, getLanding } from "@/content/landings";
 import { ObjectCard, objectGridClass } from "@/components/ObjectCard";
@@ -11,6 +11,7 @@ import { questionsForLanding } from "@/content/questions";
 import { CLUSTERS } from "@/content/types";
 import { breadcrumbSchema, faqSchema, pageMetadata, serviceSchema } from "@/lib/seo";
 import { SITE } from "@/lib/site";
+import { lowPrice } from "@/lib/prices";
 
 export const dynamicParams = false;
 
@@ -44,7 +45,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
     <>
       <JsonLd
         data={[
-          serviceSchema({ name: l.h1, serviceType: l.serviceType, description: l.description, path, image: photo.img.src }),
+          serviceSchema({ name: l.h1, serviceType: l.serviceType, description: l.description, path, image: photo.img.src, lowPrice: lowPrice(l.prices) }),
           breadcrumbSchema(crumbs),
           faqSchema(l.faq),
         ]}
@@ -59,6 +60,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
             <div className="text-xs font-semibold uppercase tracking-wider text-brass">{CLUSTERS[l.cluster].title}</div>
             <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight sm:text-5xl">{l.h1}</h1>
             <p className="mt-4 text-lg text-muted">{l.lead}</p>
+            <PriceFrom keys={l.prices} className="mt-5" />
             <Proof className="mt-6" />
             <div className="mt-7 flex flex-wrap gap-3">
               <ButtonLink href="#zayavka">Рассчитать стоимость</ButtonLink>

@@ -1,4 +1,5 @@
 import type { PhotoKey } from "./photos";
+import type { PriceKey } from "./prices.generated";
 
 export type ClusterKey = "ispolnenie" | "pomeshchenie" | "forma" | "biznes" | "uslugi";
 
@@ -37,4 +38,5 @@ export type Landing = {
   faq: { q: string; a: string }[];
   related: string[];
   serviceType: string;
+  prices?: PriceKey[];
 };

@@ -4,6 +4,7 @@ import { FRAMES, LIGHT_MODES, LIGHT_TECH, MATERIALS, PRICE_FACTORS, PROOF, STEPS
 import { PHOTOS, type PhotoKey } from "@/content/photos";
 import type { BlockKey, Landing, Section } from "@/content/types";
 import { SITE } from "@/lib/site";
+import { PRICE_TERMS, pricesFor, rub, type PriceKey } from "@/lib/prices";
 import { AmoForm } from "./AmoForm";
 import { LeadForm } from "./LeadForm";
 import { Container, SectionTitle } from "./ui";
@@ -227,6 +228,24 @@ export function SectionsView({ sections }: { sections: Section[] }) {
         </section>
       ))}
     </>
+  );
+}
+
+export function PriceFrom({ keys, className = "" }: { keys?: readonly PriceKey[]; className?: string }) {
+  const list = pricesFor(keys);
+  if (!list.length) return null;
+  return (
+    <div className={`max-w-xl rounded-2xl border border-line bg-card px-4 py-3 ${className}`}>
+      <ul className="space-y-1.5">
+        {list.map((p) => (
+          <li key={p.label} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-xl font-bold tabular-nums">от {rub(p.from)}</span>
+            <span className="text-sm text-muted">{p.label}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-muted">{PRICE_TERMS}. Точную цену посчитаем по вашим размерам.</p>
+    </div>
   );
 }
 
