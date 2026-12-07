@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
 
   const { data: orderRows, error: orderErr } = await svc
     .from('b2b_orders')
-    .select('id, custom_number, client_name, client_order_number, total_sale_inc_vat')
+    .select('id, custom_number, client_name, client_order_number, total_sale_inc_vat, total_after_discount')
     .in('id', orderIds)
   if (orderErr) return NextResponse.json({ error: `Заказы: ${orderErr.message}` }, { status: 500 })
   const orders = (orderRows ?? []) as ShipOrderRow[]
@@ -102,7 +102,8 @@ export async function GET(req: NextRequest) {
     seen.add(key)
     payments.push(p)
   }
-  const orderTotals = new Map(orders.map(o => [o.id, Number(o.total_sale_inc_vat) || 0]))
+  // Доли при раскладке объединённого счёта — тоже по сумме после скидки.
+  const orderTotals = new Map(orders.map(o => [o.id, Number(o.total_after_discount ?? o.total_sale_inc_vat) || 0]))
   const paid = paidByOrder(payments, invoices as unknown as InvoiceRow[], orderTotals)
 
   // Реестр УПД мог быть ещё не создан в базе — тогда колонка «УПД» просто пустая.
