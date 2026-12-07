@@ -283,6 +283,8 @@ function FeedItem({ it }: { it: Item }) {
       <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-[14px] leading-snug shadow-[0_1px_0_rgba(0,0,0,0.04)] ${out ? (it.author_kind === 'bot' ? 'bg-[#eef0fb]' : 'bg-[#e8f3e8]') : 'bg-white'}`}>
         {who && <div className="mb-0.5 text-[11px] font-medium text-[#5f5f5a]">{who}</div>}
         {it.text && <div className="whitespace-pre-wrap break-words">{it.text}</div>}
+        {/* Тексты исходящих Wazzup пишутся в базу с 13.10 (С1); у более ранних есть только факт ответа. */}
+        {!it.text && !it.attachments?.length && <div className="text-[13px] italic text-[#9a9a95]">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
         <Attachments list={it.attachments} />
         <div className="mt-0.5 text-right text-[10px] text-[#9a9a95]">{ch ? `${ch.label} · ` : ''}{fmtTime(it.occurred_at)}</div>
       </div>
