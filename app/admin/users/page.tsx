@@ -17,6 +17,7 @@ type User = {
   can_view_all_clients: boolean
   can_view_all_deals: boolean
   amo_user_id: number | null
+  pbx_ext: string | null
   max_discount_percent: number | null
   can_delete: boolean
   permissions: UserPermissions
@@ -350,6 +351,7 @@ export default function UsersPage() {
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="Видит всех клиентов или только своих">Клиенты</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="Видит все лиды CRM или только свои назначенные">Лиды CRM</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="AmoCRM User ID для раздела Менеджер">AMO ID</th>
+                  <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="Внутренний номер АТС: с него звонит кнопка «Позвонить» в CRM">Внутр. №</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest">Статус</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest">Доступ</th>
                 </tr>
@@ -593,6 +595,16 @@ export default function UsersPage() {
                             placeholder="ID"
                             onChange={e => updateUser(u.id, { amo_user_id: e.target.value ? Number(e.target.value) : null })}
                             className="w-24 text-center border border-[#e4e4e0] rounded-lg px-2 py-1 text-[12px] font-mono outline-none focus:border-[#111110] placeholder-[#c4c4be]"
+                          />
+                        </td>
+
+                        <td className="px-3 py-3 text-center">
+                          <input
+                            defaultValue={u.pbx_ext ?? ''}
+                            placeholder="—"
+                            inputMode="numeric"
+                            onBlur={e => { const v = e.target.value.replace(/\D/g, '') || null; if (v !== (u.pbx_ext ?? null)) updateUser(u.id, { pbx_ext: v }) }}
+                            className="w-16 text-center border border-[#e4e4e0] rounded-lg px-2 py-1 text-[12px] font-mono outline-none focus:border-[#111110] placeholder-[#c4c4be]"
                           />
                         </td>
 

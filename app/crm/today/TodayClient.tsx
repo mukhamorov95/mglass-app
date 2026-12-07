@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import DealTasks from '@/app/deal/[id]/DealTasks'
+import CallButton from '@/app/crm/CallButton'
 import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 
@@ -155,7 +156,7 @@ function Row({ it, now, late, expanded, onToggle, onMove, onChanged }: {
             {deal.manager && <> · {deal.manager}</>}
           </p>
         </div>
-        {deal.phone && <a href={`tel:${deal.phone}`} className="rounded-lg border border-[#e4e4e0] px-2.5 py-1 text-[13px] text-[#6b6b66] hover:border-[#9a9a95]">Позвонить</a>}
+        <CallButton dealId={deal.id} phone={deal.phone} compact />
         {task && (
           <select value="" onChange={e => { if (e.target.value) onMove(task.id, e.target.value) }}
             className="h-8 rounded-lg border border-[#e4e4e0] bg-white px-2 text-[13px]">
