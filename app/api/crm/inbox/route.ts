@@ -16,6 +16,8 @@ export type InboxRow = {
   waiting_since: string | null
   last_in_at: string | null
   missed_only: boolean | null
+  owner_user_id: string | null
+  owner_name: string | null
   state: InboxState
   last_kind: string | null
   last_channel: string | null

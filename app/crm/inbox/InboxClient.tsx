@@ -12,6 +12,8 @@ type Row = {
   last_reply_at: string | null
   waiting_since: string | null
   state: InboxState
+  owner_user_id: string | null
+  owner_name: string | null
   last_kind: string | null
   last_channel: string | null
   last_direction: 'in' | 'out' | null
@@ -32,7 +34,11 @@ type Item = {
   meta: Record<string, unknown> | null
   occurred_at: string
 }
-type Feed = { contact: { id: number; name: string | null }; channels: Channel[]; items: Item[]; hasMore: boolean }
+type Feed = {
+  contact: { id: number; name: string | null; owner_user_id: string | null; owner: { name: string | null } | null }
+  channels: Channel[]; items: Item[]; hasMore: boolean
+}
+type Staff = { id: string; name: string }
 
 const CH: Record<string, { icon: string; label: string }> = {
   whatsapp: { icon: '🟢', label: 'WhatsApp' },
@@ -77,6 +83,7 @@ function callText(direction: string | null, meta: Record<string, unknown> | null
 
 function preview(r: Row) {
   if (r.last_kind === 'call') return callText(r.last_direction, r.last_meta)
+  if (r.last_kind === 'system') return r.last_text ?? 'Отметка'
   const who = r.last_direction === 'out' ? (r.last_author_kind === 'bot' ? 'Бот: ' : 'Вы: ') : ''
   return who + (r.last_text?.replace(/\s+/g, ' ') || 'Вложение')
 }
@@ -104,7 +111,15 @@ export default function InboxClient() {
   const [now, setNow] = useState(() => Date.now())
   const [feed, setFeed] = useState<Feed | null>(null)
   const [feedErr, setFeedErr] = useState<{ id: number; text: string } | null>(null)
+  const [staff, setStaff] = useState<Staff[]>([])
+  const [tick, setTick] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [actErr, setActErr] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    getJson<{ staff: Staff[] }>('/api/crm/inbox/staff').then(j => setStaff(j.staff), () => setStaff([]))
+  }, [])
 
   // Состояние меняется только в колбэке ответа: список и лента обновляются раз в 30 секунд.
   const loadList = useCallback(() => {
@@ -118,7 +133,7 @@ export default function InboxClient() {
     loadList()
     const t = setInterval(loadList, 30_000)
     return () => clearInterval(t)
-  }, [loadList])
+  }, [loadList, tick])
 
   useEffect(() => {
     if (!selected) return
@@ -129,7 +144,18 @@ export default function InboxClient() {
     load()
     const t = setInterval(load, 30_000)
     return () => clearInterval(t)
-  }, [selected])
+  }, [selected, tick])
+
+  // «Взять», «Закрепить», «Закрыть без ответа» — пишут только в нашу базу, в amoCRM ничего не уходит.
+  const act = (body: Record<string, unknown>) => {
+    if (!selected || busy) return
+    setBusy(true)
+    setActErr(null)
+    fetch(`/api/crm/inbox/${selected}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(async res => { if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText) })
+      .then(() => setTick(t => t + 1), e => setActErr(errText(e)))
+      .finally(() => setBusy(false))
+  }
 
   const feedLoading = !!selected && feed?.contact.id !== selected && feedErr?.id !== selected
 
@@ -151,7 +177,7 @@ export default function InboxClient() {
         <div className="border-b border-[#e4e4e0] px-4 pb-2 pt-4">
           <div className="flex items-baseline justify-between">
             <h1 className="text-lg font-semibold">Входящие</h1>
-            <span className="text-[11px] text-[#9a9a95]">пилот · только чтение</span>
+            <span className="text-[11px] text-[#9a9a95]">пилот</span>
           </div>
           <div className="mt-3 flex flex-wrap gap-1 text-sm">
             <button onClick={() => setFilter('missed')} className={`rounded-md px-2.5 py-1 ${filter === 'missed' ? 'bg-red-600 text-white' : missedCount ? 'text-red-700 hover:bg-red-50' : 'text-[#5f5f5a] hover:bg-[#f0f0ed]'}`}>
@@ -190,6 +216,9 @@ export default function InboxClient() {
                   {ch && <span title={ch.label} className="shrink-0 text-[11px]">{ch.icon}</span>}
                   <span className="truncate">{preview(r)}</span>
                 </div>
+                <div className={`mt-0.5 text-[11px] ${r.owner_name ? 'text-[#9a9a95]' : 'text-amber-700'}`}>
+                  {r.owner_name ? `👤 ${r.owner_name}` : 'Без ответственного'}
+                </div>
               </button>
             )
           })}
@@ -221,6 +250,40 @@ export default function InboxClient() {
               </div>
               {current?.waiting_since && <WaitBadge since={current.waiting_since} now={now} />}
             </header>
+
+            {feed?.contact.id === selected && (
+              <div className="flex flex-wrap items-center gap-2 border-b border-[#e4e4e0] bg-white px-4 py-2 text-[13px]">
+                <span className="text-[#9a9a95]">Ответственный:</span>
+                <select
+                  value={feed.contact.owner_user_id ?? ''}
+                  disabled={busy}
+                  onChange={e => act({ action: 'assign', userId: e.target.value || null })}
+                  className="rounded-md border border-[#e4e4e0] bg-white px-2 py-1"
+                >
+                  <option value="">— не закреплён —</option>
+                  {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  {feed.contact.owner_user_id && !staff.some(u => u.id === feed.contact.owner_user_id) && (
+                    <option value={feed.contact.owner_user_id}>{feed.contact.owner?.name ?? 'другой сотрудник'}</option>
+                  )}
+                </select>
+                <button disabled={busy} onClick={() => act({ action: 'take' })} className="rounded-md border border-[#e4e4e0] px-2.5 py-1 hover:bg-[#f5f5f3] disabled:opacity-50">
+                  Взять себе
+                </button>
+                {current?.waiting_since && (
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      const note = window.prompt('Закрыть без ответа. Почему? (необязательно: «спасибо», «спам», «уже договорились по телефону»)')
+                      if (note !== null) act({ action: 'close', note })
+                    }}
+                    className="ml-auto rounded-md border border-[#e4e4e0] px-2.5 py-1 text-[#5f5f5a] hover:bg-[#f5f5f3] disabled:opacity-50"
+                  >
+                    Закрыть без ответа
+                  </button>
+                )}
+                {actErr && <span className="w-full text-red-700">Не сохранилось: {actErr}</span>}
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
               {feedErr?.id === selected && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">Не загрузилось: {feedErr.text}</p>}
@@ -272,6 +335,15 @@ function Attachments({ list }: { list: Item['attachments'] }) {
 }
 
 function FeedItem({ it }: { it: Item }) {
+  if (it.kind === 'system') {
+    return (
+      <div className="my-2 flex justify-center">
+        <span className="rounded-full bg-[#f0f0ed] px-3 py-1 text-[12px] text-[#5f5f5a]">
+          {it.text}{it.author_name ? ` · ${it.author_name}` : ''} · {fmtTime(it.occurred_at)}
+        </span>
+      </div>
+    )
+  }
   if (it.kind === 'call') {
     const missed = it.direction === 'in' && Number(it.meta?.talk_sec ?? 0) === 0
     return (
