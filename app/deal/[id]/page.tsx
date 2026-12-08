@@ -589,8 +589,10 @@ export default function DealPage() {
       <div className="px-4 pt-3.5 pb-3">
         <div className="flex items-center justify-between gap-2">
           <button onClick={() => { setEdit(true); setMTab('deal') }} title="Вписать или исправить № заказа"
-            className={`text-[12px] font-medium tabular-nums ${orderNo ? 'text-[var(--mg-label2)]' : 'text-[var(--mg-orange)]'}`}>
-            {orderNo ? `Заказ № ${orderNo}${extraContracts ? ` · ещё договоров: ${extraContracts}` : ''}` : docs ? '№ заказа появится с договором — или вписать' : '…'}
+            className={orderNo ? 'text-left tabular-nums' : 'text-[12px] text-[var(--mg-orange)]'}>
+            {orderNo
+              ? <><span className="text-[16px] font-bold tracking-[.3px] text-[var(--mg-label)]">{orderNo}</span>{extraContracts ? <span className="ml-1.5 text-[11.5px] text-[var(--mg-label3)]">ещё договоров: {extraContracts}</span> : null}</>
+              : docs ? '№ заказа появится с договором — или вписать' : '…'}
           </button>
           <button onClick={() => { setEdit(v => !v); setMTab('deal') }} className="text-[12px] text-[var(--mg-blue)] hover:underline">{edit ? 'Отмена' : 'Изменить'}</button>
         </div>

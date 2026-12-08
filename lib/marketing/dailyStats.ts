@@ -1,4 +1,5 @@
 import { channelOf, isPaidLead, type AmoLeadLite, type ChannelKey } from './channels'
+import type { Zone } from '@/lib/salesZones'
 import { moscowDate, sourceOf, SOURCES, type MetrikaRow, type SourceKey } from './traffic'
 
 // Снимок дня для утреннего разбора: таблица marketing_daily_stats.
@@ -34,7 +35,11 @@ export function pageRows(slug: string, rows: PageRow[]): StatRow[] {
 }
 
 // Заявки по каналу в день создания; статус — на момент снимка, поэтому окно перезаписывается.
-export function channelRows(leads: AmoLeadLite[]): StatRow[] {
+// Заявки с рекламы (по меткам) дополнительно разложены по тому, докуда дошли: paidMeasure — сейчас на
+// этапе зоны 2 «Продажа» или дальше (замер назначен и позже), paidDeal — зона 3 «Производство»
+// (оплата получена) или «Успешно». Зона — по этапу воронки «Продажи» (zoneOf: id этапа → зона, lib/salesZones).
+// Проваленная после замера заявка уже не видна как дошедшая: статус — на момент сбора.
+export function channelRows(leads: AmoLeadLite[], zoneOf: (statusId: number) => Zone | null = () => null): StatRow[] {
   const map = new Map<string, StatRow>()
   for (const l of leads) {
     const date = moscowDate(l.created_at * 1000)
@@ -42,14 +47,21 @@ export function channelRows(leads: AmoLeadLite[]): StatRow[] {
     const id = `${date}|${key}`
     let row = map.get(id)
     if (!row) {
-      row = { date, kind: 'channel', key, metrics: { total: 0, paid: 0, open: 0, won: 0, lost: 0 } }
+      row = { date, kind: 'channel', key, metrics: { total: 0, paid: 0, open: 0, won: 0, lost: 0, paidMeasure: 0, paidDeal: 0, paidWon: 0, paidLost: 0 } }
       map.set(id, row)
     }
+    const paid = isPaidLead(l)
     row.metrics.total++
-    if (isPaidLead(l)) row.metrics.paid++
+    if (paid) row.metrics.paid++
     if (l.status_id === WON) row.metrics.won++
     else if (l.status_id === LOST) row.metrics.lost++
     else row.metrics.open++
+    if (!paid) continue
+    const zone = l.status_id === WON ? 3 : l.status_id === LOST ? null : zoneOf(l.status_id)
+    if (zone !== null && zone >= 2) row.metrics.paidMeasure++
+    if (zone === 3) row.metrics.paidDeal++
+    if (l.status_id === WON) row.metrics.paidWon++
+    if (l.status_id === LOST) row.metrics.paidLost++
   }
   return [...map.values()]
 }

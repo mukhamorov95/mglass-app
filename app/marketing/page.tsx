@@ -2,14 +2,18 @@ import Link from 'next/link'
 import { amoGetAll } from '@/lib/amocrm'
 import { aggregate, CHANNELS, periodStart, type AmoLeadLite } from '@/lib/marketing/channels'
 import { SITES } from '@/lib/marketing/sites'
+import { getRole, isOwnerRole } from '@/lib/getRole'
 import { MarketingTabs, requireMarketing } from './MarketingTabs'
 
 export const dynamic = 'force-dynamic'
 
 const PERIODS = [7, 30, 90, 365] as const
+const rub = (x: number) => `${Math.round(x).toLocaleString('ru-RU')} ₽`
 
 export default async function MarketingStatsPage({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
   await requireMarketing()
+  // Суммы сделок — только владельцу: у роли seo вкладка есть, денег ей не показываем.
+  const isOwner = isOwnerRole(await getRole())
   const { d } = await searchParams
   const days = PERIODS.find((p) => String(p) === d) ?? 30
   const from = periodStart(days)
@@ -50,11 +54,18 @@ export default async function MarketingStatsPage({ searchParams }: { searchParam
               const r = s.channels.map((k) => byKey[k])
               const total = r.reduce((n, x) => n + x.total, 0)
               const won = r.reduce((n, x) => n + x.won, 0)
+              const sum = r.reduce((n, x) => n + x.wonSum, 0)
+              const noPrice = r.reduce((n, x) => n + x.wonNoPrice, 0)
               return (
                 <div key={s.domain} className="rounded-xl border border-[#e4e4e0] bg-white p-4">
                   <div className="text-sm text-[#9a9a95]">{s.domain}</div>
                   <div className="mt-1 text-3xl font-semibold tabular-nums text-[#111110]">{total}</div>
                   <div className="text-xs text-[#9a9a95]">заявок · успешно {won}</div>
+                  {isOwner && won > 0 && (
+                    <div className="mt-1 text-xs text-[#111110]">
+                      на {rub(sum)}{noPrice > 0 && <span className="text-[#9a9a95]"> · без бюджета {noPrice}</span>}
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -75,6 +86,7 @@ export default async function MarketingStatsPage({ searchParams }: { searchParam
                   <th className="px-3 py-3 text-right font-medium">Заявок</th>
                   <th className="px-3 py-3 text-right font-medium">В работе</th>
                   <th className="px-3 py-3 text-right font-medium">Успешно</th>
+                  {isOwner && <th className="px-3 py-3 text-right font-medium">Сумма успешных</th>}
                   <th className="px-3 py-3 text-right font-medium">Не реализовано</th>
                 </tr>
               </thead>
@@ -88,6 +100,12 @@ export default async function MarketingStatsPage({ searchParams }: { searchParam
                     <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{r.total}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{r.open}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{r.won}</td>
+                    {isOwner && (
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {r.won ? rub(r.wonSum) : '—'}
+                        {r.wonNoPrice > 0 && <div className="text-xs font-normal text-[#9a9a95]">без бюджета {r.wonNoPrice}</div>}
+                      </td>
+                    )}
                     <td className="px-3 py-2.5 text-right tabular-nums">{r.lost}</td>
                   </tr>
                 ))}
@@ -96,6 +114,7 @@ export default async function MarketingStatsPage({ searchParams }: { searchParam
                   <td className="px-3 py-2.5 text-right tabular-nums">{leads.length}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{rows.reduce((n, r) => n + r.open, 0)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{rows.reduce((n, r) => n + r.won, 0)}</td>
+                  {isOwner && <td className="px-3 py-2.5 text-right tabular-nums">{rub(rows.reduce((n, r) => n + r.wonSum, 0))}</td>}
                   <td className="px-3 py-2.5 text-right tabular-nums">{rows.reduce((n, r) => n + r.lost, 0)}</td>
                 </tr>
               </tbody>
@@ -104,6 +123,7 @@ export default async function MarketingStatsPage({ searchParams }: { searchParam
           <p className="mt-2 text-xs text-[#9a9a95]">
             Каналы без заявок за период скрыты, кроме сайтов. Канал — по тегу, полю «Источник сделки» и utm; если менеджер их не поставил,
             сделка попадает в «Без признака».
+            {isOwner && ' Сумма успешных — поле «Бюджет» сделки в amo на сегодня, а не поступившие деньги.'}
           </p>
         </>
       )}
