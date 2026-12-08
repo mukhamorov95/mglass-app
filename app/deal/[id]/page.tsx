@@ -2,6 +2,7 @@
 
 import DealTasks from './DealTasks'
 import DealFeed from './DealFeed'
+import DealAiPanel from './DealAiPanel'
 import DealDocuments, { newContractHref } from './DealDocuments'
 import DealSmeta from './DealSmeta'
 import CallButton from '@/app/crm/CallButton'
@@ -142,6 +143,7 @@ export default function DealPage() {
   const [archiving, setArchiving] = useState(false)
   const [notes, setNotes] = useState<Note[]>([])
   const [noteText, setNoteText] = useState('')
+  const [contactId, setContactId] = useState<number | null | undefined>(undefined)
   const [noteBusy, setNoteBusy] = useState(false)
   const [lostOpen, setLostOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -489,10 +491,11 @@ export default function DealPage() {
 
   const total = money?.value ?? 0
 
-  return (
-    <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
+  const backLink = (
       <div className="text-[13px]"><Link href={backHref} className="text-[var(--mg-label3)] hover:text-[var(--mg-label2)]">{inCrm ? '← Воронка' : '← Сделки'}</Link></div>
-
+  )
+  const partTop = (
+    <>
       <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
@@ -712,7 +715,10 @@ export default function DealPage() {
           <p className="text-[11.5px] text-[var(--mg-label3)] mt-2">Сделка уйдёт с доски в «Отказы» вместе с причиной. Вернуть можно в любой момент.</p>
         </div>
       )}
-
+    </>
+  )
+  const partNext = (
+    <>
       {/* Что дальше: обещание перезвонить + о чём договорились. Доска умеет
           сказать «тишина 12 дней», но не «обещал перезвонить в понедельник». */}
       <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4 space-y-3">
@@ -740,12 +746,10 @@ export default function DealPage() {
           </div>
         )}
       </div>
-
-      {/* 10.4: звонки, переписка и этапы — одной лентой, без похода во «Входящие» и amo. */}
-      <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4">
-        <DealFeed dealId={deal.id} reloadKey={deal.updated_at} />
-      </div>
-
+    </>
+  )
+  const partBottom = (
+    <>
       {/* Ш3: что клиент собрал в 3D-конструкторе на сайте — открывается тем же расчётом. */}
       {siteLeads.length > 0 && (
         <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-3 space-y-1.5">
@@ -1110,6 +1114,56 @@ export default function DealPage() {
         </div>
         </>
       )}
+    </>
+  )
+
+  // В CRM — три колонки, как в amo: слева клиент и сделка (данные, документы, деньги), в середине
+  // вся переписка и звонки с примечаниями и строка ввода внизу, справа — ИИ: что обсудили и что дальше.
+  if (inCrm) return (
+    <div className="space-y-3 p-3 xl:grid xl:h-full xl:grid-cols-[minmax(340px,400px)_minmax(0,1fr)_minmax(260px,320px)] xl:gap-0 xl:space-y-0 xl:p-0">
+      <section className="space-y-3 xl:min-h-0 xl:overflow-y-auto xl:border-r xl:border-[var(--mg-separator)] xl:p-3">
+        {backLink}
+        {partTop}
+        {partBottom}
+      </section>
+      <section className="flex flex-col gap-3 xl:min-h-0 xl:p-3">
+        <div className="flex min-h-[360px] flex-1 flex-col rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] xl:min-h-0">
+          <DealFeed dealId={deal.id} reloadKey={deal.updated_at} notes={notes} fill onContact={setContactId} />
+        </div>
+        <div className="rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] space-y-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
+            <span className="rounded-[7px] bg-[var(--mg-fill)] px-2 py-0.5 font-medium">Примечание</span>
+            <span title="Ответ клиенту из CRM включится при переезде с amo — пока отвечайте из amo или Wazzup" className="cursor-not-allowed rounded-[7px] px-2 py-0.5 text-[var(--mg-label3)]">Сообщение клиенту · WhatsApp / Telegram — при переезде с amo</span>
+          </div>
+          <div className="flex items-start gap-2">
+            <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={2}
+              onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && noteText.trim() && !noteBusy) addNote() }}
+              placeholder="Примечание: о чём договорились, что обещали, что мешает купить (⌘↵ — записать)"
+              className="flex-1 resize-y rounded-lg border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
+              className="rounded-lg bg-[var(--mg-tint)] px-4 py-2 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
+              {noteBusy ? '…' : 'Записать'}
+            </button>
+          </div>
+          {loadErr.notes && <LoadError what="записи по сделке" reason={loadErr.notes} className="" />}
+          <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} />
+        </div>
+      </section>
+      <aside className="xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
+        <DealAiPanel contactId={contactId} stage={deal.won_at ? 'Продано' : deal.lost_at ? 'Отказ' : deal.stage ?? null} />
+      </aside>
+    </div>
+  )
+
+  return (
+    <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
+      {backLink}
+      {partTop}
+      {partNext}
+      <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4">
+        <DealFeed dealId={deal.id} reloadKey={deal.updated_at} />
+      </div>
+      {partBottom}
     </div>
   )
 }
