@@ -11,7 +11,6 @@ export type Funnel = {
   to: string
   // null — звено не собирается (нет токена расхода, у сайта нет такой цели)
   spend: number | null
-  adClicks: number | null
   visits: number
   search: number
   adVisits: number
@@ -70,7 +69,6 @@ export function buildFunnel(rows: DailyRow[], site: Pick<SiteEntry, 'slug' | 'ch
     from,
     to,
     spend: spend === null ? null : Math.round(spend * 100) / 100,
-    adClicks: opt('adClicks'),
     visits,
     search,
     adVisits,

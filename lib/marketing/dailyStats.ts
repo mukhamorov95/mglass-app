@@ -78,21 +78,20 @@ export function withGoals(rows: StatRow[], slug: string, goals: GoalRow[], colle
   return rows
 }
 
-export type SpendRow = { date: string; spend: number; clicks: number }
+export type SpendRow = { date: string; spend: number }
 
-// Расход рекламы по дням — в ту же строку сайта (spend, adClicks).
+// Расход рекламы по дням — в ту же строку сайта (spend).
 export function withSpend(rows: StatRow[], slug: string, spend: SpendRow[]): StatRow[] {
   const byDate = new Map(rows.map((r) => [r.date, r]))
-  for (const r of rows) Object.assign(r.metrics, { spend: 0, adClicks: 0 })
+  for (const r of rows) r.metrics.spend = 0
   for (const s of spend) {
     let row = byDate.get(s.date)
     if (!row) {
-      row = { date: s.date, kind: 'site', key: slug, metrics: { visits: 0, pageviews: 0, spend: 0, adClicks: 0 } }
+      row = { date: s.date, kind: 'site', key: slug, metrics: { visits: 0, pageviews: 0, spend: 0 } }
       byDate.set(s.date, row)
       rows.push(row)
     }
     row.metrics.spend = Math.round((row.metrics.spend + s.spend) * 100) / 100
-    row.metrics.adClicks += s.clicks
   }
   return rows
 }

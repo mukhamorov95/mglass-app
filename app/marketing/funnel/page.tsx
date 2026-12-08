@@ -53,7 +53,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
     {
       title: 'Расход',
       value: f.spend === null ? 'не подключён' : rub(f.spend),
-      lines: [f.adClicks === null ? 'Директ → Метрика' : `кликов по рекламе: ${num(f.adClicks)}`],
+      lines: [unitCost(f.spend, f.adVisits) !== null ? `${rub(unitCost(f.spend, f.adVisits))} за визит с рекламы` : 'Директ → Метрика'],
     },
     {
       title: 'Визиты',
