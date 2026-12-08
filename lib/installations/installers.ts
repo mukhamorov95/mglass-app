@@ -143,3 +143,17 @@ export function installerCanSet(t: Pick<Trip, 'status' | 'scheduled_date'>, next
   if (t.scheduled_date && t.scheduled_date > today) return 'Отметить можно в день выезда'
   return null
 }
+
+// «0829-2+0823-2, #0869-2» → ['0829-2', '0823-2', '0869-2']: один выезд закрывает несколько заказов.
+export const splitOrderNos = (s: string): string[] =>
+  [...new Set(s.split(/[+,;\s]+/).map(x => x.trim().replace(/^#/, '')).filter(Boolean))]
+
+// Сколько выездов уже стоит у каждого из людей в этот день (кроме редактируемого) —
+// подсказка в форме, чтобы не поставить человека в два конца города сразу.
+export function busyThatDay(trips: Pick<Trip, 'id' | 'scheduled_date' | 'status' | 'crew_members' | 'crew_name'>[], date: string, people: string[], exceptId?: number | null): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const p of people) {
+    out[p] = trips.filter(t => t.id !== exceptId && t.scheduled_date === date && t.status !== 'canceled' && tripPeople(t).includes(normName(p))).length
+  }
+  return out
+}

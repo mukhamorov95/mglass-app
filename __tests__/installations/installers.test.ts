@@ -100,3 +100,24 @@ describe('mskToday', () => {
     expect(mskToday(new Date('2026-12-07T21:30:00Z'))).toBe('2026-12-08')
   })
 })
+
+import { splitOrderNos, busyThatDay } from '@/lib/installations/installers'
+
+describe('splitOrderNos', () => {
+  it('плюс, запятая, пробел, решётка; без повторов', () => {
+    expect(splitOrderNos('0829-2+0823-2, #0869-2 0829-2')).toEqual(['0829-2', '0823-2', '0869-2'])
+    expect(splitOrderNos('  ')).toEqual([])
+  })
+})
+
+describe('busyThatDay', () => {
+  it('считает выезды человека в день, кроме редактируемого и отменённых', () => {
+    const rows = [
+      trip({ id: 901, scheduled_date: '2026-12-10', crew_members: ['Арген', 'Женя'] }),
+      trip({ id: 902, scheduled_date: '2026-12-10', crew_name: 'Женя, Арген' }),
+      trip({ id: 903, scheduled_date: '2026-12-10', crew_members: ['Арген'], status: 'canceled' }),
+      trip({ id: 904, scheduled_date: '2026-12-11', crew_members: ['Арген'] }),
+    ]
+    expect(busyThatDay(rows, '2026-12-10', ['Арген', 'Вова'], 902)).toEqual({ 'Арген': 1, 'Вова': 0 })
+  })
+})

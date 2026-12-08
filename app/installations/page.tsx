@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase-browser'
 import { SkeletonTable } from '@/components/ui/Skeleton'
+import { busyThatDay, splitOrderNos } from '@/lib/installations/installers'
 
 // Монтажи — одно окно отдела реализации: выезд бригады по устоявшейся форме компании,
 // копия в чат монтажной группы одним нажатием, ссылка в Google Календарь, статусы
@@ -84,6 +85,7 @@ const EMPTY_FORM = {
   order_no: '', title: '', client_name: '', phone: '', address: '', entry_note: '',
   scheduled_date: '', time_from: '', time_to: '', contact_before: 'за 30 минут',
   crew_id: '' as string, amount: '', order_total: '', comment: '',
+  kind: 'install' as Kind, people: [] as string[],
 }
 
 // Текст заявки для чата монтажной группы — та же форма, что компания шлёт руками
@@ -95,7 +97,8 @@ function chatText(i: Inst, crewName: string | null): string {
     [dt, window].filter(Boolean).join(' ⋅ '),
     '',
     `Номер заказа: #${i.order_no}`,
-    crewName ? `Бригада: ${crewName}` : null,
+    (i.crew_members?.length ? i.crew_members.join(', ') : crewName) ? `Бригада: ${i.crew_members?.length ? i.crew_members.join(', ') : crewName}` : null,
+    KIND[i.kind] ? `Вид: ${KIND[i.kind]!.label}` : null,
     i.title ? `Изделие: ${i.title}` : null,
     i.client_name ? `ФИО: ${i.client_name}` : null,
     i.address ? `Адрес: ${i.address}` : null,
@@ -139,6 +142,11 @@ export default function InstallationsPage() {
   const [crewsOpen, setCrewsOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [sync, setSync] = useState<SyncState | null>(null)
+  // Люди для выезда — справочник «Монтажники»: по этим именам выезд виден в кабинете монтажника.
+  const [installers, setInstallers] = useState<{ id: number; name: string }[]>([])
+  useEffect(() => {
+    void fetch('/api/installer/names').then(r => r.ok ? r.json() : []).then(d => setInstallers(Array.isArray(d) ? d : [])).catch(() => {})
+  }, [])
 
   // Голосовой ввод заявки: зажал → надиктовал → поля заполнились сами
   // (Whisper → Claude, /api/installations/parse-voice). Заполняются только
@@ -259,16 +267,22 @@ export default function InstallationsPage() {
       time_from: i.time_from ?? '', time_to: i.time_to ?? '', contact_before: i.contact_before ?? '',
       crew_id: i.crew_id != null ? String(i.crew_id) : '', amount: i.amount != null ? String(i.amount) : '',
       order_total: i.order_total != null ? String(i.order_total) : '', comment: i.comment ?? '',
+      kind: i.kind, people: i.crew_members ?? [],
     })
     setEditId(i.id); setFormOpen(true)
   }
 
   async function save() {
-    if (!form.order_no.trim()) { flash('Укажите номер заказа'); return }
+    const orderNos = splitOrderNos(form.order_no)
+    if (!orderNos.length) { flash('Укажите номер заказа'); return }
+    if (!form.people.length && !form.crew_id) { flash('Кто едет? Отметьте людей'); return }
     setSaving(true)
     try {
       const row = {
-        order_no: form.order_no.trim().replace(/^#/, ''),
+        order_no: orderNos.join('+'),
+        order_nos: orderNos,
+        kind: form.kind,
+        crew_members: form.people.length ? form.people : null,
         title: form.title.trim() || null,
         client_name: form.client_name.trim() || null,
         phone: form.phone.trim() || null,
@@ -412,10 +426,35 @@ export default function InstallationsPage() {
               </button>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div><span className={lbl}>№ заказа *</span><input className={inputCls} value={form.order_no} onChange={e => setForm({ ...form, order_no: e.target.value })} placeholder="0715-2" /></div>
+              <div><span className={lbl}>№ заказа *</span><input className={inputCls} value={form.order_no} onChange={e => setForm({ ...form, order_no: e.target.value })} placeholder="0715-2 или 0829-2+0823-2" /></div>
               <div><span className={lbl}>Дата</span><input type="date" className={inputCls} value={form.scheduled_date} onChange={e => setForm({ ...form, scheduled_date: e.target.value })} /></div>
               <div><span className={lbl}>Ждут с</span><input type="time" className={inputCls} value={form.time_from} onChange={e => setForm({ ...form, time_from: e.target.value })} /></div>
               <div><span className={lbl}>до</span><input type="time" className={inputCls} value={form.time_to} onChange={e => setForm({ ...form, time_to: e.target.value })} /></div>
+            </div>
+            <div>
+              <span className={lbl}>Кто едет *</span>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {installers.map(m => {
+                  const on = form.people.includes(m.name)
+                  const busy = form.scheduled_date ? busyThatDay(insts.map(x => ({ ...x, crew_name: crewName(x.crew_id) })), form.scheduled_date, [m.name], editId)[m.name] : 0
+                  return (
+                    <button key={m.id} type="button" onClick={() => setForm({ ...form, people: on ? form.people.filter(p => p !== m.name) : [...form.people, m.name] })}
+                      className={`px-3 py-1.5 rounded-lg text-[12px] border ${on ? 'bg-[#111110] text-white border-[#111110]' : 'border-[#e4e4e0] text-[#111110]'}`}>
+                      {m.name}{busy > 0 && <span className={on ? 'text-amber-300' : 'text-amber-700'}> · уже {busy} в этот день</span>}
+                    </button>
+                  )
+                })}
+                {!installers.length && <span className="text-[11px] text-[#9a9a95]">Справочник «Монтажники» пуст</span>}
+              </div>
+            </div>
+            <div>
+              <span className={lbl}>Вид выезда</span>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {([['install', 'Монтаж'], ['rework', 'Доделка'], ['claim', 'Рекламация'], ['stage', 'Этап']] as const).map(([v, l]) => (
+                  <button key={v} type="button" onClick={() => setForm({ ...form, kind: v })}
+                    className={`px-3 py-1.5 rounded-lg text-[12px] border ${form.kind === v ? 'bg-[#111110] text-white border-[#111110]' : 'border-[#e4e4e0] text-[#111110]'}`}>{l}</button>
+                ))}
+              </div>
             </div>
             <div><span className={lbl}>Изделие / что монтируем</span><input className={inputCls} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Душевая (заменить дверь)…" /></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -426,7 +465,7 @@ export default function InstallationsPage() {
             <div><span className={lbl}>Пропуск / как попасть</span><input className={inputCls} value={form.entry_note} onChange={e => setForm({ ...form, entry_note: e.target.value })} placeholder="позвонить за час, заказать пропуск" /></div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
-                <span className={lbl}>Бригада</span>
+                <span className={lbl}>Бригада (справочник, если людей не отметили)</span>
                 <select className={inputCls} value={form.crew_id} onChange={e => setForm({ ...form, crew_id: e.target.value })}>
                   <option value="">—</option>
                   {crews.filter(c => c.active).map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
