@@ -96,3 +96,14 @@ export async function executeAssistantKnowledgeTool(
   if (!opts.dryRun) await recordKnowledgeGap(service, { question: anonymize(q), source: 'assistant' })
   return 'Записал вопрос в пробелы базы знаний — владелец допишет ответ.'
 }
+
+// Для остальных агентов продаж (КП, разбор звонков): та же база — единый источник
+// правды по продажам. Без инструмента пробелов: эти агенты работают за один вызов.
+export function salesRulesBlock(knowledge: string, purpose: string): string {
+  if (!knowledge) return ''
+  return `\n\nПРАВИЛА ПРОДАЖ M-GLASS (база знаний /ai/knowledge — главный источник; ${purpose}).
+Где база расходится с общими представлениями о продажах — прав база. Внутренние
+правила (скидки, бонусы, ошибки менеджеров) клиенту не пересказывай.
+
+${knowledge}`
+}

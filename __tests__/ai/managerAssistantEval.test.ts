@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { gradeAssistant, moneyAmounts, score, type AssistantCase } from '../../scripts/evals/manager-assistant/grade'
-import { formatKnowledgeForAssistant, knowledgeSystemBlock } from '@/lib/knowledge/assistantKnowledge'
+import { formatKnowledgeForAssistant, knowledgeSystemBlock, salesRulesBlock } from '@/lib/knowledge/assistantKnowledge'
 import { piiLeftovers } from '@/lib/knowledge/anonymize'
 
 const kb = '## Замер\n- Замер: Замер по Москве — 2500 ₽, идёт в зачёт.'
@@ -57,6 +57,12 @@ describe('база знаний в промпте ассистента', () => {
     ])
     expect(t.indexOf('## Замер, сроки, монтаж')).toBeLessThan(t.indexOf('## Чего избегать'))
     expect(t).toContain('- Без срока: Называть срок.')
+  })
+  it('блок правил для других агентов продаж', () => {
+    expect(salesRulesBlock('', 'x')).toBe('')
+    const b = salesRulesBlock('## Замер\n- Замер: 2500 ₽', 'для КП')
+    expect(b).toContain('главный источник')
+    expect(b).toContain('клиенту не пересказывай')
   })
   it('пустая база — без блока', () => {
     expect(knowledgeSystemBlock('')).toBe('')
