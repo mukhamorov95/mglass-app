@@ -1,7 +1,10 @@
 "use client";
 
+import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { MessengerLinks } from "@/components/Messengers";
+import { KIND_PHOTOS } from "@/content/photos";
 import { PRICES, PRICE_TERMS, type Kind, type Opening, type Tier } from "@/content/prices.generated";
 import { readUtm } from "@/lib/utm";
 import { SITE } from "@/lib/site";
@@ -14,13 +17,38 @@ import { SITE } from "@/lib/site";
 type KindChoice = Kind | "other";
 type Glass = "clear" | "extra" | "matte" | "tinted";
 type Install = "turnkey" | "self";
+type Contact = "call" | "whatsapp" | "telegram" | "max";
+
+const CONTACTS: { v: Contact; label: string }[] = [
+  { v: "whatsapp", label: "WhatsApp" },
+  { v: "telegram", label: "Telegram" },
+  { v: "max", label: "MAX" },
+  { v: "call", label: "Звонок" },
+];
+
+// +7 (999) 123-45-67 по мере ввода: человек видит, что номер набран целиком.
+function formatPhone(raw: string): string {
+  let d = raw.replace(/\D/g, "");
+  if (d.startsWith("8")) d = "7" + d.slice(1);
+  if (!d) return "";
+  if (!d.startsWith("7")) d = "7" + d;
+  d = d.slice(0, 11);
+  const p = [d.slice(1, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)];
+  let out = "+7";
+  if (p[0]) out += ` (${p[0]}`;
+  if (p[0].length === 3 && p[1]) out += ")";
+  if (p[1]) out += ` ${p[1]}`;
+  if (p[2]) out += `-${p[2]}`;
+  if (p[3]) out += `-${p[3]}`;
+  return out;
+}
 
 // Первый шаг — само изделие с ценой «от»: человек сразу видит, сколько стоит каждое.
 const KINDS: { v: KindChoice; label: string; hint: string }[] = [
   { v: "walkin", label: "Стационарное стекло", hint: "Стекло без двери с трубой-стабилизатором (walk-in)" },
   { v: "niche", label: "Душевая в нишу", hint: "Прямая, от стены до стены, с дверью" },
   { v: "corner", label: "Угловая душевая", hint: "Две стеклянные стороны в углу, с дверью" },
-  { v: "other", label: "Другое", hint: "Шторка на ванну, трапеция, по вашему проекту" },
+  { v: "other", label: "Шторка на ванну или другое", hint: "Шторка, трапеция, по вашему проекту" },
 ];
 
 const kindFrom = (k: KindChoice) => (k === "other" ? undefined : Math.min(...PRICES.filter((p) => p.kind === k).map((p) => p.from)));
@@ -53,17 +81,24 @@ function goal(metrikaId: string, name: string, params?: Record<string, string>) 
 
 const rub = (n: number) => `${n.toLocaleString("ru-RU")} ₽`;
 
-function Option({ active, onClick, label, hint, price }: { active: boolean; onClick: () => void; label: string; hint: string; price?: string }) {
+function Option({ active, onClick, label, hint, price, img }: { active: boolean; onClick: () => void; label: string; hint: string; price?: string; img?: StaticImageData }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-2xl border p-4 text-left transition ${active ? "border-ink bg-ink text-white" : "border-line bg-card hover:border-ink"}`}
+      className={`overflow-hidden rounded-2xl border text-left transition ${img ? "" : "p-4"} ${active ? "border-ink bg-ink text-white" : "border-line bg-card hover:border-ink"}`}
     >
+      {img && (
+        <span className="relative block aspect-[4/3]">
+          <Image src={img} alt="" fill sizes="(max-width: 640px) 50vw, 240px" className="object-cover" />
+        </span>
+      )}
+      <span className={img ? "block p-3" : "contents"}>
       <span className="block font-semibold">{label}</span>
       <span className={`mt-1 block text-sm ${active ? "text-white/70" : "text-muted"}`}>{hint}</span>
       {price && <span className={`mt-2 block text-sm font-bold tabular-nums ${active ? "text-white" : "text-ink"}`}>{price}</span>}
+      </span>
     </button>
   );
 }
@@ -92,6 +127,17 @@ export function Quiz({
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [contact, setContact] = useState<Contact>("whatsapp");
+  const [phoneValue, setPhoneValue] = useState("");
+  const boxRef = useRef<HTMLDivElement>(null);
+  const firstRender = useRef(true);
+
+  // Шаг с картинками выше следующего: без подкрутки квиз уезжает вверх, и человек его теряет.
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return; }
+    const el = boxRef.current;
+    if (el && el.getBoundingClientRect().top < 80) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [step]);
 
   const needsOpening = kind === "corner" || kind === "niche";
   const steps = ["kind", ...(needsOpening ? ["opening"] : []), "glass", "tier", "install", "size", "result"] as const;
@@ -111,11 +157,21 @@ export function Quiz({
     (current === "install" && install) ||
     current === "size";
 
-  function next() {
-    const n = Math.min(step + 1, total - 1);
-    if (steps[n] === "result") goal(metrikaId, "quiz_price", { kind: kind ?? "", price: price ? String(price.from) : "none" });
+  // Шаг с одним вариантом переходит дальше сам — лишнее нажатие «Далее» теряет людей.
+  // stepsAfter — список шагов уже с учётом выбора (вид «угловая» добавляет шаг двери).
+  function go(to: number, list: readonly string[] = steps) {
+    const n = Math.min(to, list.length - 1);
+    if (list[n] === "result") goal(metrikaId, "quiz_price", { kind: kind ?? "", price: price ? String(price.from) : "none" });
     if (step === 0) goal(metrikaId, "quiz_start");
+    goal(metrikaId, "quiz_step", { step: String(list[n]) });
     setStep(n);
+  }
+  function next() {
+    go(step + 1);
+  }
+  function pick(apply: () => void, list?: readonly string[]) {
+    apply();
+    setTimeout(() => go(step + 1, list), 180);
   }
 
   function describe() {
@@ -143,7 +199,7 @@ export function Quiz({
           name: form.get("name"),
           phone: form.get("phone"),
           sizes: width || height ? `${width || "?"} × ${height || "?"} мм` : "",
-          comment: [`Стекло: ${g}`, price
+          comment: [`Связаться: ${CONTACTS.find((c) => c.v === contact)?.label}`, `Стекло: ${g}`, price
             ? `На сайте показана цена изделия от ${rub(price.from)}${install === "turnkey" ? `, под ключ от ${rub(price.turnkeyFrom)}` : ""} (${price.model}, ${price.size})`
             : "Цену сайт не показал"].join(". "),
           website: form.get("website"),
@@ -170,13 +226,17 @@ export function Quiz({
     return (
       <div role="status" className="rounded-2xl border border-line bg-card p-6">
         <div className="text-lg font-semibold">Заявка отправлена</div>
-        <p className="mt-2 text-muted">Перезвоним, уточним размеры и назовём точную цену. Если удобнее — напишите нам в мессенджер.</p>
+        <p className="mt-2 text-muted">
+          {contact === "call" ? "Перезвоним" : `Напишем в ${CONTACTS.find((c) => c.v === contact)?.label}`} в рабочее время ({SITE.hours}), уточним размеры и пришлём точную цену.
+          Хотите быстрее — напишите сами, можно сразу с фото ванной:
+        </p>
+        <MessengerLinks place="quiz_sent" className="mt-3" />
       </div>
     );
   }
 
   return (
-    <div>
+    <div ref={boxRef} className="scroll-mt-32">
       <div className="mb-4 flex items-center justify-between text-sm text-muted">
         <span>
           Шаг {step + 1} из {total}
@@ -199,7 +259,14 @@ export function Quiz({
                 <Option
                   key={o.v}
                   active={kind === o.v}
-                  onClick={() => { setKind(o.v); if (o.v !== "corner" && o.v !== "niche") setOpening(null); }}
+                  img={KIND_PHOTOS[o.v]}
+                  onClick={() => {
+                    const withOpening = o.v === "corner" || o.v === "niche";
+                    pick(
+                      () => { setKind(o.v); if (!withOpening) setOpening(null); },
+                      ["kind", ...(withOpening ? ["opening"] : []), "glass", "tier", "install", "size", "result"],
+                    );
+                  }}
                   label={o.label}
                   hint={o.hint}
                   price={f ? `от ${rub(f)}` : "по проекту"}
@@ -214,7 +281,7 @@ export function Quiz({
           <legend className="mb-3 text-lg font-semibold">Как открывается дверь?</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {OPENINGS.map((o) => (
-              <Option key={o.v} active={opening === o.v} onClick={() => setOpening(o.v)} label={o.label} hint={o.hint} />
+              <Option key={o.v} active={opening === o.v} onClick={() => pick(() => setOpening(o.v))} label={o.label} hint={o.hint} />
             ))}
           </div>
         </fieldset>
@@ -224,7 +291,7 @@ export function Quiz({
           <legend className="mb-3 text-lg font-semibold">Вид стекла?</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {GLASSES.map((o) => (
-              <Option key={o.v} active={glass === o.v} onClick={() => setGlass(o.v)} label={o.label} hint={o.hint} />
+              <Option key={o.v} active={glass === o.v} onClick={() => pick(() => setGlass(o.v))} label={o.label} hint={o.hint} />
             ))}
           </div>
         </fieldset>
@@ -234,7 +301,7 @@ export function Quiz({
           <legend className="mb-3 text-lg font-semibold">Класс фурнитуры?</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {TIERS.map((o) => (
-              <Option key={o.v} active={tier === o.v} onClick={() => setTier(o.v)} label={o.label} hint={o.hint} />
+              <Option key={o.v} active={tier === o.v} onClick={() => pick(() => setTier(o.v))} label={o.label} hint={o.hint} />
             ))}
           </div>
         </fieldset>
@@ -247,7 +314,7 @@ export function Quiz({
               <Option
                 key={o.v}
                 active={install === o.v}
-                onClick={() => setInstall(o.v)}
+                onClick={() => pick(() => setInstall(o.v))}
                 label={o.label}
                 hint={o.hint}
                 price={price && o.v === "turnkey" ? `+ ${rub(price.turnkeyFrom - price.from)}` : undefined}
@@ -306,7 +373,26 @@ export function Quiz({
             </div>
           )}
           <form onSubmit={onSubmit} className="mt-5 grid gap-3">
-            <p className="font-semibold">Куда прислать точный расчёт?</p>
+            <ul className="grid gap-1.5 text-sm text-ink/80">
+              <li>✓ Бесплатный 3D-проект душевой</li>
+              <li>✓ Стоимость замера вычитаем из заказа под ключ</li>
+              <li>✓ Гарантия {SITE.warrantyMonths} месяцев по договору</li>
+            </ul>
+            <p className="mt-2 font-semibold">Куда прислать точный расчёт?</p>
+            <div role="radiogroup" aria-label="Как удобнее связаться" className="flex flex-wrap gap-2">
+              {CONTACTS.map((c) => (
+                <button
+                  key={c.v}
+                  type="button"
+                  role="radio"
+                  aria-checked={contact === c.v}
+                  onClick={() => setContact(c.v)}
+                  className={`min-h-10 rounded-full border px-4 text-sm font-semibold transition ${contact === c.v ? "border-ink bg-ink text-white" : "border-line bg-card hover:border-ink"}`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm">
                 <span>Имя</span>
@@ -316,7 +402,20 @@ export function Quiz({
                 <span>
                   Телефон <span className="text-brass">*</span>
                 </span>
-                <input name="phone" type="tel" autoComplete="tel" required minLength={10} maxLength={30} inputMode="tel" placeholder="+7" className={input} />
+                <input
+                  name="phone"
+                  type="tel"
+                  autoComplete="tel"
+                  required
+                  minLength={18}
+                  maxLength={18}
+                  inputMode="tel"
+                  placeholder="+7 (___) ___-__-__"
+                  value={phoneValue}
+                  onChange={(e) => setPhoneValue(e.target.value ? formatPhone(e.target.value) : "")}
+                  title="Номер целиком: +7 и 10 цифр"
+                  className={input}
+                />
               </label>
             </div>
             <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute left-[-9999px] h-0 w-0 opacity-0" />
@@ -334,15 +433,17 @@ export function Quiz({
               disabled={state === "sending"}
               className="mt-1 inline-flex min-h-12 items-center justify-center rounded-full bg-ink px-8 font-semibold text-white transition-colors hover:bg-black disabled:opacity-60"
             >
-              {state === "sending" ? "Отправляем…" : "Получить точный расчёт"}
+              {state === "sending" ? "Отправляем…" : contact === "call" ? "Жду звонка с расчётом" : `Прислать расчёт в ${CONTACTS.find((c) => c.v === contact)?.label}`}
             </button>
             {state === "error" && (
-              <p role="alert" className="text-sm">
+              <div role="alert" className="text-sm">
                 Не получилось отправить заявку. Позвоните нам:{" "}
                 <a href={phone.href} className="font-semibold underline">
                   {phone.display}
-                </a>
-              </p>
+                </a>{" "}
+                или напишите в мессенджер:
+                <MessengerLinks place="quiz_error" size="sm" className="mt-2" />
+              </div>
             )}
           </form>
         </div>
@@ -363,6 +464,11 @@ export function Quiz({
           >
             {current === "size" ? "Показать цену" : "Далее"}
           </button>
+          {current === "size" && !width && !height && (
+            <button type="button" onClick={next} className="text-sm text-muted underline">
+              Не знаю размеры
+            </button>
+          )}
         </div>
       )}
       {current === "result" && (
