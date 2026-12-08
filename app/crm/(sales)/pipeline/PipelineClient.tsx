@@ -8,6 +8,7 @@ import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 import { workMinutesBetween, timerLevel, formatWait } from '@/lib/crm/responseTimer'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 // Клиент из «Входящих» по телефону карточки: куда открыть и что с ним сейчас.
 type Signal = { c: number; n: string | null; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
@@ -126,9 +127,8 @@ export default function PipelineClient() {
 
   // Состояние меняется только в колбэке ответа, не в теле эффекта.
   const load = useCallback((fresh = false) =>
-    fetch(`/api/crm/pipeline${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Board })
-      .then(j => { setBoard(j); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message))
+    loadJson<Board>(`/api/crm/pipeline${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setBoard(r.data); setErr(null); setNow(Date.now()) })
       .finally(() => setLoading(false)), [])
   useEffect(() => { load() }, [load])
   const refresh = () => { setLoading(true); load(true) }
