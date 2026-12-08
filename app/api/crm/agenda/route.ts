@@ -70,7 +70,7 @@ async function amoTasks(): Promise<AgendaTask[]> {
       whoAmoId: t.responsible_user_id,
       whoUuid: null,
       dealName: lead?.name ?? null,
-      url: t.entity_id && t.entity_type ? `https://${domain}/${t.entity_type}/detail/${t.entity_id}` : null,
+      url: t.entity_id && t.entity_type === 'leads' ? `/crm/lead/${t.entity_id}` : t.entity_id && t.entity_type ? `https://${domain}/${t.entity_type}/detail/${t.entity_id}` : null,
     }
   })
 }

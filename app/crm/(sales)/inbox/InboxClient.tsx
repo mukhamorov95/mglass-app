@@ -460,7 +460,7 @@ export default function InboxClient() {
             {loaded && (openApp
               ? <button onClick={() => router.push(`/crm/deal/${openApp.id}`)} className={DARK_BTN}>Сделка</button>
               : openDeal
-                ? <a href={openDeal.url} target="_blank" rel="noreferrer" className={`${DARK_BTN} inline-flex items-center`}>Сделка в amo ↗</a>
+                ? <a href={`/crm/lead/${openDeal.id}`} className={`${DARK_BTN} inline-flex items-center`}>Сделка</a>
                 : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className={DARK_BTN}>В сделку</button>)}
             <a href="/calculator" className={`${DARK_BTN} inline-flex items-center`}>Посчитать</a>
             {otherDeals > 0 && (
@@ -728,8 +728,8 @@ function OrderPanel({ items, amo, openDeal, appDeals, calcs, openAppId }: {
             </a>
           ))}
           {otherAmo.slice(0, 4).map(d => (
-            <a key={d.id} href={d.url} target="_blank" rel="noreferrer" className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
-              <span className="truncate">{d.name}</span><span className="shrink-0 text-[var(--mg-label3)]">{d.stage} ↗</span>
+            <a key={d.id} href={`/crm/lead/${d.id}`} className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
+              <span className="truncate">{d.name}</span><span className="shrink-0 text-[var(--mg-label3)]">{d.stage}</span>
             </a>
           ))}
           {otherAmo.length > 4 && <div className="text-[11px] text-[var(--mg-label3)]">и ещё {otherAmo.length - 4} в amoCRM</div>}
