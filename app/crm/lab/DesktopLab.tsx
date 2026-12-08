@@ -5,6 +5,7 @@ import type { BoardColumn } from '@/lib/crm/pipelineBoard'
 import type { FeedEntry } from '@/lib/crm/dealFeed'
 import { isStuck } from '@/lib/crm/stuckDeals'
 import { loadJson } from '@/lib/toast'
+import AgentsLab from './AgentsLab'
 import { EASE, themeVars, type Theme } from '@/lib/design/tokens'
 import { type Card, ZONES, rub, fmtDue, nextAction, daysSince, TONE, rank, Avatar, IconBoard, IconList, IconSearch, IconSun, IconInbox, IconAlert, IconCal, IconFlag, IconPause, IconPhone, IconOpen, IconX, Spark, I, type IP } from './kit'
 
@@ -28,6 +29,7 @@ export default function DesktopLab({ variant, theme, board, err, now }: { varian
   const ai = variant === 'ai'
   const calm = variant === 'calm'
   const [view, setView] = useState<'board' | 'table'>('board')
+  const [page, setPage] = useState<'deals' | 'agents'>('deals')
   const [zone, setZone] = useState<0 | 1 | 2 | 3 | -1>(0)
   const [quick, setQuick] = useState<Quick>('all')
   const [resp, setResp] = useState<string | null>(null)
@@ -72,12 +74,14 @@ export default function DesktopLab({ variant, theme, board, err, now }: { varian
         <Nav icon={<IconSun s={15} />} label="Сегодня" />
         <Nav icon={<IconCal s={15} />} label="Задачи" />
         <Sect>Записи</Sect>
-        <Nav icon={<IconBoard s={15} />} label="Сделки" active count={all.length} />
+        <Nav icon={<IconBoard s={15} />} label="Сделки" active={page === 'deals'} count={all.length} onClick={() => setPage('deals')} />
         <Nav icon={<IconUser s={15} />} label="Клиенты" />
         <Nav icon={<IconHome s={15} />} label="Объекты" />
+        <Sect>ИИ</Sect>
+        <Nav icon={<Spark s={15} />} label="Командный центр" active={page === 'agents'} onClick={() => setPage('agents')} />
         <Sect>Виды</Sect>
-        <Nav dot="var(--mg-label2)" label="Все открытые" active={quick === 'all' && !resp} onClick={() => { setQuick('all'); setResp(null) }} />
-        {QUICK.map(x => <Nav key={x.id} dot={x.tone} label={x.label} count={count(x.id)} active={quick === x.id} onClick={() => setQuick(quick === x.id ? 'all' : x.id)} />)}
+        <Nav dot="var(--mg-label2)" label="Все открытые" active={quick === 'all' && !resp} onClick={() => { setPage('deals'); setQuick('all'); setResp(null) }} />
+        {QUICK.map(x => <Nav key={x.id} dot={x.tone} label={x.label} count={count(x.id)} active={quick === x.id} onClick={() => { setPage('deals'); setQuick(quick === x.id ? 'all' : x.id) }} />)}
         <div className="flex-1" />
         {ai && (
           <button onClick={() => setAiOpen(true)} className="flex h-9 items-center gap-2 rounded-[10px] p-px" style={{ background: 'linear-gradient(90deg,var(--mg-ai1),var(--mg-ai2),var(--mg-ai3),var(--mg-ai4))' }}>
@@ -87,7 +91,8 @@ export default function DesktopLab({ variant, theme, board, err, now }: { varian
       </aside>
 
       {/* Основная область */}
-      <main className="flex min-w-0 flex-1 flex-col">
+      {page === 'agents' && <main className="relative flex min-w-0 flex-1 flex-col"><AgentsLab calm={calm} now={now} /></main>}
+      <main className={`flex min-w-0 flex-1 flex-col ${page === 'agents' ? 'hidden' : ''}`}>
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--mg-separator)] px-4">
           <span className="text-[13px] text-[var(--mg-label2)]">Сделки</span>
           <span className="text-[var(--mg-label3)]">/</span>
@@ -360,26 +365,29 @@ function FeedList({ c, feed, err, limit }: { c: Card; feed: Feed | null; err: st
 }
 
 function AiPanel({ onClose }: { onClose: () => void }) {
-  const heads = ['Руководитель продаж', 'Финансовый директор', 'Руководитель производства', 'Руководитель реализации']
+  const ask = ['Какие сделки потеряем на этой неделе и почему?', 'Кто из менеджеров не ответил клиентам сегодня?', 'Где деньги: оплачено, ждём, просрочено', 'Что в цехе горит по срокам?']
+  const heads = ['Продажи', 'Финансы', 'Производство', 'Реализация']
   return (
-    <div className="absolute inset-0 z-40" onClick={onClose}>
-      <div className="absolute inset-0 bg-[var(--mg-scrim)]" />
-      <div onClick={e => e.stopPropagation()} className="absolute left-1/2 top-[14%] w-[560px] -translate-x-1/2 overflow-hidden rounded-[18px] border border-[var(--mg-glassBorder)] shadow-[var(--mg-shadowSheet)] backdrop-blur-2xl [background:var(--mg-glass)]">
-        <div className="flex items-center gap-2 border-b border-[var(--mg-separator)] px-4 py-3">
-          <Spark /><input disabled placeholder="Спросите о сделках, деньгах, цехе…" className="flex-1 bg-transparent text-[15px] outline-none placeholder:text-[var(--mg-label3)]" />
-          <kbd className="rounded-[4px] bg-[var(--mg-fill2)] px-1.5 text-[11px] text-[var(--mg-label3)]">esc</kbd>
-        </div>
-        <div className="p-2">
-          {heads.map(h => (
-            <div key={h} className="flex items-center gap-2 rounded-[10px] px-2.5 py-2 text-[13px]">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--mg-fill2)]"><Spark s={12} /></span>ИИ — {h}
-              <span className="ml-auto rounded-full bg-[var(--mg-fill2)] px-2 py-px text-[11px] text-[var(--mg-label2)]">не подключён</span>
-            </div>
-          ))}
-        </div>
-        <p className="border-t border-[var(--mg-separator)] px-4 py-2.5 text-[11px] text-[var(--mg-label3)]">Прототип: вопрос никуда не отправляется. Здесь будут чат, задачи агентов, согласования, история и полномочия.</p>
+    <aside className="absolute bottom-3 right-3 top-3 z-40 flex w-[380px] flex-col overflow-hidden rounded-[16px] border border-[var(--mg-glassBorder)] shadow-[var(--mg-shadowSheet)] backdrop-blur-2xl [background:var(--mg-glass)]" style={{ animation: `mgSlide .35s ${EASE}` }}>
+      <header className="flex items-center gap-2 border-b border-[var(--mg-separator)] px-4 py-3">
+        <Spark /><span className="text-[14px] font-semibold">Спросить ИИ</span>
+        <span className="rounded-full bg-[var(--mg-fill2)] px-2 py-px text-[10px] text-[var(--mg-label2)]">прототип</span>
+        <div className="flex-1" /><button onClick={onClose} aria-label="Закрыть" className="grid h-7 w-7 place-items-center rounded-[7px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]"><IconX /></button>
+      </header>
+      <div className="flex gap-1 border-b border-[var(--mg-separator)] px-3 py-2">
+        {heads.map((h, i) => <span key={h} className={`rounded-full px-2.5 py-1 text-[11px] ${i === 0 ? 'bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]'}`}>{h}</span>)}
       </div>
-    </div>
+      <div className="mg-scroll flex-1 overflow-y-auto px-4 py-4">
+        <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full" style={{ background: 'conic-gradient(from 0deg,var(--mg-ai1),var(--mg-ai2),var(--mg-ai3),var(--mg-ai4),var(--mg-ai1))' }}><span className="grid h-[52px] w-[52px] place-items-center rounded-full bg-[var(--mg-surface)]"><Spark s={22} /></span></div>
+        <p className="mb-4 text-center text-[12px] text-[var(--mg-label2)]">Здесь будет разговор с ИИ-руководителем выбранного направления — из любого раздела, с контекстом открытой сделки.</p>
+        <div className="mb-1.5 text-[11px] font-medium text-[var(--mg-label3)]">Примеры вопросов</div>
+        <div className="grid gap-1.5">{ask.map(q => <span key={q} className="rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2 text-[12px] text-[var(--mg-label2)]">{q}</span>)}</div>
+      </div>
+      <div className="border-t border-[var(--mg-separator)] p-3">
+        <input disabled placeholder="Агент ещё не подключён" className="h-9 w-full rounded-[10px] bg-[var(--mg-fill2)] px-3 text-[13px] outline-none placeholder:text-[var(--mg-label3)]" />
+        <p className="mt-1.5 text-center text-[10px] text-[var(--mg-label3)]">Вопрос никуда не отправляется</p>
+      </div>
+    </aside>
   )
 }
 
