@@ -17,7 +17,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ contact
 
   const id = Number((await params).contactId)
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Неверный клиент' }, { status: 400 })
-  const body = (await req.json().catch(() => null)) as { text?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { text?: unknown; channel?: unknown } | null
+  const only = typeof body?.channel === 'string' ? body.channel : null
   const text = cleanReply(body?.text)
   if (!text) return NextResponse.json({ error: 'Пустое или слишком длинное сообщение' }, { status: 400 })
 
@@ -33,8 +34,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ contact
     .order('created_at', { ascending: false })
     .limit(20)
   if (rErr) return NextResponse.json({ error: rErr.message }, { status: 500 })
-  const target = pickTarget((rows ?? []) as ChatRow[])
-  if (!target) return NextResponse.json({ error: 'Клиент ещё не писал в мессенджер — ответить некуда' }, { status: 400 })
+  const target = pickTarget((rows ?? []) as ChatRow[], only)
+  if (!target) return NextResponse.json({ error: only ? 'В этот мессенджер клиент ещё не писал — выберите другой канал' : 'Клиент ещё не писал в мессенджер — ответить некуда' }, { status: 400 })
 
   let messageId: string | null = null
   try {

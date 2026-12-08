@@ -21,7 +21,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ contact
 
   try {
     const found = await amoDealsByPhones(phones)
-    return NextResponse.json({ noPhone: false, amoContactId: found.amoContactId, amoContactName: found.amoContactName, deals: found.deals })
+    return NextResponse.json({ noPhone: false, amoContactId: found.amoContactId, amoContactName: found.amoContactName, amoEmail: found.amoEmail, deals: found.deals })
   } catch (e) {
     return NextResponse.json({ error: `amoCRM не ответил: ${e instanceof Error ? e.message : String(e)}` }, { status: 502 })
   }

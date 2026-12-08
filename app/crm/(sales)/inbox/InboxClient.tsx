@@ -11,6 +11,7 @@ import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCar
 import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
+import { chatOptions, defaultChat, mailtoHref, type ChatKind } from '@/lib/crm/composer'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -57,7 +58,7 @@ type Health = {
     byManager: { name: string; replied: number; within: number; medianMin: number }[] }
   truncated: boolean
 }
-type AmoInfo = { id: number; noPhone?: boolean; amoContactName?: string | null; deals: AmoDeal[]; error?: string }
+type AmoInfo = { id: number; noPhone?: boolean; amoContactName?: string | null; amoEmail?: string | null; deals: AmoDeal[]; error?: string }
 
 const CH: Record<string, { code: string; label: string; cls: string }> = {
   whatsapp: { code: 'WA', label: 'WhatsApp', cls: 'bg-[#e4f3e8] text-[#227a43]' },
@@ -220,9 +221,9 @@ export default function InboxClient() {
     const ctl = new AbortController()
     const t = setTimeout(() => ctl.abort(), 20_000)
     fetch(`/api/crm/inbox/${selected}/amo`, { cache: 'no-store', signal: ctl.signal })
-      .then(async res => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error ?? res.statusText); return j as { noPhone: boolean; amoContactName: string | null; deals: AmoDeal[] } })
+      .then(async res => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error ?? res.statusText); return j as { noPhone: boolean; amoContactName: string | null; amoEmail?: string | null; deals: AmoDeal[] } })
       .then(
-        j => setAmo({ id: selected, noPhone: j.noPhone, amoContactName: j.amoContactName, deals: j.deals }),
+        j => setAmo({ id: selected, noPhone: j.noPhone, amoContactName: j.amoContactName, amoEmail: j.amoEmail, deals: j.deals }),
         e => setAmo({ id: selected, deals: [], error: ctl.signal.aborted ? 'amoCRM не ответил за 20 секунд — откройте клиента ещё раз' : errText(e) }),
       )
       .finally(() => clearTimeout(t))
@@ -585,7 +586,7 @@ export default function InboxClient() {
           )}
         </div>
 
-        <Composer key={selected} id={selected} enabled={loaded && !!feed.replyEnabled} channel={current?.last_channel ?? null} onSent={() => setTick(t => t + 1)} />
+        <Composer key={selected} id={selected} enabled={loaded && !!feed.replyEnabled} channels={[...(loaded ? feed.channels : current?.channels ?? []), ...(amo?.id === selected && amo.amoEmail ? [{ kind: 'email', value: amo.amoEmail, label: null }] : [])]} lastChannel={current?.last_channel ?? null} onSent={() => setTick(t => t + 1)} />
       </section>
     </div>
   )
@@ -764,6 +765,15 @@ function FeedItem({ it }: { it: Item }) {
       </span>
     )
   }
+  if (it.kind === 'note') {
+    return (
+      <div className="max-w-[92%] self-center whitespace-pre-wrap break-words rounded-[10px] border border-[#ecd9a8] bg-[#fdf8ec] px-2.5 py-[7px] md:max-w-[76%]">
+        <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-[.4px] text-[#a15c07]">Примечание · клиент не видит</div>
+        <div>{it.text}</div>
+        <span className="mt-0.5 block text-right text-[10.5px] text-[#9a9a95]">{fmtTime(it.occurred_at)}{it.author_name ? ` · ${it.author_name}` : ''}</span>
+      </div>
+    )
+  }
   if (it.kind === 'call') {
     const missed = it.direction === 'in' && Number(it.meta?.talk_sec ?? 0) === 0
     return (
@@ -792,58 +802,97 @@ function FeedItem({ it }: { it: Item }) {
 
 const RUB = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 
-// Ответ клиенту в его последний мессенджер через Wazzup. Пока владелец не включил отправку
-// (CRM_REPLY_ENABLED), поле видно, но кнопки нет — отвечать в amoCRM, как раньше.
-function Composer({ id, enabled, channel, onSent }: { id: number; enabled: boolean; channel: string | null; onSent: () => void }) {
+// Поле внизу переписки, как в amo: «Чат» — канал клиента на выбор (WhatsApp, Telegram, MAX, Авито, почта),
+// «Примечание» — запись в карточке для сотрудников, клиенту не уходит. Пока владелец не включил
+// отправку (CRM_REPLY_ENABLED), чат копирует текст — отвечать в amoCRM; почта открывает письмо у сотрудника.
+function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; enabled: boolean; channels: Channel[]; lastChannel: string | null; onSent: () => void }) {
+  const options = chatOptions(channels)
+  const [mode, setMode] = useState<'chat' | 'note'>('chat')
+  const [picked, setChat] = useState<ChatKind | null>(null)
+  // Каналы приходят из строки списка, потом из карточки — выбор по умолчанию считается заново, пока менеджер не выбрал сам.
+  const chat = picked && options.some(o => o.kind === picked) ? picked : defaultChat(options, lastChannel)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-  const chName = CH[channel ?? '']?.label ?? 'мессенджер'
-  const send = () => {
+  const [done, setDone] = useState<string | null>(null)
+  const opt = options.find(o => o.kind === chat) ?? null
+  const flash = (m: string) => { setDone(m); setTimeout(() => setDone(null), 2500) }
+  const canSend = enabled && !!opt?.viaWazzup
+
+  const submit = () => {
     const t = text.trim()
     if (!t || busy) return
-    if (!enabled) {
-      navigator.clipboard?.writeText(t).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500) }, () => setErr('Не скопировалось — выделите текст вручную'))
+    setErr(null)
+    if (mode === 'note') {
+      setBusy(true)
+      fetch(`/api/crm/inbox/${id}/note`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) })
+        .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setText(''); flash('Сохранено'); onSent() })
+        .catch(e => setErr(`Не сохранено: ${errText(e)}`))
+        .finally(() => setBusy(false))
       return
     }
-    setBusy(true); setErr(null)
-    fetch(`/api/crm/inbox/${id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) })
-      .then(async r => {
-        const j = await r.json().catch(() => ({}))
-        if (!r.ok) throw new Error(j.error ?? r.statusText)
-        setText(''); onSent()
-      })
-      .catch(e => setErr(errText(e)))
+    if (opt?.kind === 'email') { window.location.assign(mailtoHref(opt.value, t)); return }
+    if (!canSend) {
+      navigator.clipboard?.writeText(t).then(() => flash('Скопировано'), () => setErr('Не скопировалось — выделите текст вручную'))
+      return
+    }
+    setBusy(true)
+    fetch(`/api/crm/inbox/${id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t, channel: opt?.kind }) })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setText(''); onSent() })
+      .catch(e => setErr(`Не отправлено: ${errText(e)}`))
       .finally(() => setBusy(false))
   }
+
+  const note = mode === 'note'
+  const action = note ? (busy ? 'Сохраняю…' : 'Сохранить')
+    : opt?.kind === 'email' ? 'Открыть письмо'
+    : canSend ? (busy ? 'Отправляю…' : 'Отправить') : 'Скопировать'
+  const hint = note ? 'Примечание видят сотрудники в карточке клиента, клиенту оно не уходит'
+    : !opt ? 'У клиента нет мессенджера или почты — только звонок; можно оставить примечание'
+    : opt.kind === 'email' ? `Письмо откроется в вашей почте на ${opt.value}`
+    : opt.kind === 'avito' ? 'Авито — текст копируется, ответьте в Авито или amoCRM'
+    : canSend ? `Уйдёт в ${opt.label}` : `Отправка из приложения выключена: текст копируется, ответьте в ${opt.label} через amoCRM`
+  const tab = (v: 'chat' | 'note', l: string) => (
+    <button onClick={() => { setMode(v); setErr(null) }} aria-pressed={mode === v}
+      className={`rounded px-2.5 py-0.5 ${mode === v ? 'bg-white font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[#5f5f5a]'}`}>{l}</button>
+  )
+
   return (
     <footer className="border-t border-[#e4e4e0] bg-white px-3 pb-2.5 pt-2">
-      <div className="flex gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none]">
-        {TEMPLATES.map(t => (
-          <button key={t} onClick={() => setText(t)} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl border border-[#e4e4e0] bg-white px-[9px] text-[12px] text-[#5f5f5a] hover:border-[#cfcfca]">{t}</button>
+      <div className="mb-2 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        <span className="inline-flex shrink-0 rounded-md bg-[#efefec] p-0.5 text-[12px]">{tab('chat', 'Чат')}{tab('note', 'Примечание')}</span>
+        {!note && options.map(o => (
+          <button key={o.kind} onClick={() => setChat(o.kind)} aria-pressed={chat === o.kind} title={o.kind === 'email' ? o.value : o.label}
+            className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[12px] ${chat === o.kind ? 'border-[#111110] bg-white font-semibold' : 'border-[#e4e4e0] bg-white text-[#5f5f5a] hover:border-[#cfcfca]'}`}>
+            <ChBadge kind={o.kind} />{o.label}
+          </button>
         ))}
       </div>
-      {err && <p className="mb-1 text-[12px] text-[#b42318]">{enabled ? 'Не отправлено: ' : ''}{err}</p>}
-      <div className="flex items-end gap-2 rounded-lg border border-[#e4e4e0] py-1.5 pl-2.5 pr-1.5 focus-within:border-[#9a9a95]">
+      {!note && (
+        <div className="flex gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none]">
+          {TEMPLATES.map(t => (
+            <button key={t} onClick={() => setText(t)} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl border border-[#e4e4e0] bg-white px-[9px] text-[12px] text-[#5f5f5a] hover:border-[#cfcfca]">{t}</button>
+          ))}
+        </div>
+      )}
+      {err && <p className="mb-1 text-[12px] text-[#b42318]">{err}</p>}
+      <div className={`flex items-end gap-2 rounded-lg border py-1.5 pl-2.5 pr-1.5 ${note ? 'border-[#ecd9a8] bg-[#fdf8ec] focus-within:border-[#a15c07]' : 'border-[#e4e4e0] focus-within:border-[#9a9a95]'}`}>
         <textarea
           value={text}
           onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }}
+          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit() }}
           maxLength={4000}
-          placeholder={`Ответ в ${chName}…`}
+          placeholder={note ? 'Примечание для сотрудников…' : opt ? `Сообщение в ${opt.label}…` : 'Сообщение…'}
           className="h-10 flex-1 resize-none bg-transparent leading-[1.4] outline-none"
         />
-        <button onClick={send} disabled={busy || !text.trim()} title={enabled ? 'Отправить (⌘+Enter)' : 'Скопировать текст — отправка из приложения выключена'}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#111110] bg-[#111110] px-2.5 text-white hover:bg-[#2b2b29] disabled:opacity-40">
-          {enabled
-            ? (busy ? 'Отправляю…' : <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M2 8l12-6-4 13-2.5-5.5L2 8z" /></svg>)
-            : copied ? 'Скопировано' : 'Скопировать'}
+        <button onClick={submit} disabled={busy || !text.trim() || (!note && !opt)}
+          className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#111110] bg-[#111110] px-2.5 text-white hover:bg-[#2b2b29] disabled:opacity-40">
+          {done ?? action}
         </button>
       </div>
       <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#9a9a95]">
-        {enabled ? `Уйдёт в ${chName} — канал, откуда клиент писал последним` : 'Отправка из приложения выключена: текст копируется, отвечайте в amoCRM, как обычно'}
-        <span className="ml-auto hidden md:inline"><Kbd>⌘</Kbd> <Kbd>Enter</Kbd> {enabled ? 'отправить' : 'скопировать'} · <Kbd>Esc</Kbd> к списку</span>
+        <span className="min-w-0">{hint}</span>
+        <span className="ml-auto hidden shrink-0 md:inline"><Kbd>⌘</Kbd> <Kbd>Enter</Kbd> {note ? 'сохранить' : action.toLowerCase()} · <Kbd>Esc</Kbd> к списку</span>
       </div>
     </footer>
   )
