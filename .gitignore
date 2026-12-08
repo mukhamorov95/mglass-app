@@ -66,3 +66,4 @@ scripts/evals/ivan/results/
 scripts/evals/manager-assistant/cases.local.jsonl
 scripts/evals/manager-assistant/results/
 scripts/knowledge/out/
+scripts/voice-samples/out/
