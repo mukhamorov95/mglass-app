@@ -21,12 +21,12 @@ type Board = { columns: BoardColumn[]; seeAll?: boolean }
 const VARIANTS: { id: Variant; name: string; short: string; about: string }[] = [
   { id: 'calm', name: 'A · Тихий', short: 'A', about: 'Ближе всего к iOS «Настройкам» и Linear: сгруппированные списки, графитовый текст, цвет только у проблем. Максимум информации на экране, минимум декора.' },
   { id: 'glass', name: 'B · Стекло', short: 'B', about: 'iOS 26 / Liquid Glass: плитки-фильтры как в «Напоминаниях», карточки-острова, плавающая стеклянная панель снизу и отдельная кнопка поиска под большой палец.' },
-  { id: 'ai', name: 'C · Интеллект', short: 'C', about: 'Тот же стеклянный язык плюс слой Apple Intelligence: сводка сверху, сигналы в карточках, кнопка ✦ «Спросить» из любой точки. ИИ пока не подключён — места помечены.' },
+  { id: 'ai', name: 'B+C · Стекло + ИИ (выбрано)', short: 'B+C', about: 'Тот же стеклянный язык плюс слой Apple Intelligence: сводка сверху, сигналы в карточках, кнопка ✦ «Спросить» из любой точки. ИИ пока не подключён — места помечены.' },
 ]
 
 
 export default function LabClient() {
-  const [variant, setVariant] = useState<Variant>('glass')
+  const [variant, setVariant] = useState<Variant>('ai')
   const [theme, setTheme] = useState<Theme>('light')
   const [device, setDevice] = useState<'phone' | 'desktop'>('phone')
   const [board, setBoard] = useState<Board | null>(null)
@@ -49,7 +49,7 @@ export default function LabClient() {
           <button onClick={() => setDevice('phone')} className="h-7 rounded-full px-3">Телефон</button>
           <span className="h-7 rounded-full bg-white px-3 leading-7 text-black">Компьютер</span>
           <span className="mx-1 h-4 w-px bg-white/30" />
-          {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} title={x.name} className={`h-7 w-8 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
+          {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} title={x.name} className={`h-7 min-w-8 px-1.5 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
           <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label="Тема" className="h-7 w-8 rounded-full">{theme === 'light' ? '☾' : '☀'}</button>
         </div>
       </div>
@@ -86,7 +86,7 @@ export default function LabClient() {
       <div className="relative h-[100dvh] w-full md:h-[min(852px,calc(100dvh-40px))] md:w-[393px] md:shrink-0 md:overflow-hidden md:rounded-[55px] md:border-[10px] md:border-[#1c1c1e] md:shadow-[0_30px_80px_rgba(0,0,0,0.25)]">
         <Proto key={variant} variant={variant} theme={theme} board={board} err={err} now={now} />
         <div className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+6px)] z-[80] flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/70 p-1 text-[12px] font-semibold text-white backdrop-blur md:hidden">
-          {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} className={`h-6 w-7 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
+          {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} className={`h-6 min-w-7 px-1.5 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
           <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label="Тема" className="h-6 w-7 rounded-full">{theme === 'light' ? '☾' : '☀'}</button>
         </div>
       </div>
