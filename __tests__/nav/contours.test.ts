@@ -27,7 +27,7 @@ const CONTOURS_BEFORE_0812 = [
   '/admin/adoption',
   '/admin/agents',
   '/admin/ai-b2b-quote',
-  '/admin/ai-control-center',
+  // '/admin/ai-control-center' — слит с /admin/agents 08.12, адрес перенаправляет (app/admin/ai-control-center/page.tsx)
   '/admin/architecture',
   '/admin/archive',
   '/admin/avito-funnel',

@@ -13,6 +13,7 @@
 //   approval_required   — true, always
 
 import { NextRequest, NextResponse } from 'next/server'
+import { markAgentRun } from '@/lib/agentMemory'
 import { createClient as createServerClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { runCreateCommercialProposalRuntime } from '@/lib/ai-tools/createCommercialProposalRuntime'
@@ -168,6 +169,10 @@ export async function POST(req: NextRequest) {
     console.error('[POST /api/ai/proposals/draft] service client threw:', err)
     return NextResponse.json(SAVE_ERROR_RESPONSE, { status: 500 })
   }
+
+  await markAgentRun('proposal-engineer', runtime.ok ? 'success' : 'error',
+    runtime.ok ? `Черновик КП #${insertedId} ждёт одобрения` : `Черновик КП #${insertedId} не собрался`,
+    { name: 'Инженер КП' })
 
   // ── Normalised response — no raw DB data, no secrets ─────────────────────
   // ok reflects runtime success; id is always present (insert was confirmed above).

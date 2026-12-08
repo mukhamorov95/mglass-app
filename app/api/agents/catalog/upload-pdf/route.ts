@@ -3,6 +3,7 @@ import { requireOwner } from '@/lib/apiAuth'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import Anthropic from '@anthropic-ai/sdk'
 import * as tg from '@/lib/telegram'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
 
   try {
     const resp = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 2000,
       messages: [{
         role: 'user',

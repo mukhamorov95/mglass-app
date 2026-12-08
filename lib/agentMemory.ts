@@ -105,3 +105,34 @@ export async function failRun(agentKey: string, error: string): Promise<void> {
     .eq('agent_key', agentKey)
   await writeLog(agentKey, 'error', error)
 }
+
+/**
+ * Отчёт агента о работе для экрана /admin/agents — одной строкой, для агентов без
+ * startRun/finishRun (по вызову, кроны без модели). Строку agent_settings создаёт сам,
+ * если её нет. Никогда не роняет вызывающий код: отчёт вторичен к работе.
+ * В message — без имён, телефонов и сумм клиентов: экран видят не только владелец.
+ */
+export async function markAgentRun(
+  agentKey: string,
+  level: LogLevel,
+  message: string,
+  opts?: { name?: string; meta?: Record<string, unknown> },
+): Promise<void> {
+  try {
+    const supabase = db()
+    const now = new Date().toISOString()
+    const { data } = await supabase.from('agent_settings').select('total_runs').eq('agent_key', agentKey).maybeSingle()
+    if (data) {
+      await supabase.from('agent_settings').update({
+        last_run_at: now, last_action_text: message.slice(0, 300),
+        total_runs: ((data.total_runs ?? 0) as number) + 1, updated_at: now,
+      }).eq('agent_key', agentKey)
+    } else {
+      await supabase.from('agent_settings').insert({
+        agent_key: agentKey, name: opts?.name ?? agentKey, enabled: true,
+        last_run_at: now, last_action_text: message.slice(0, 300), total_runs: 1, updated_at: now,
+      })
+    }
+    await writeLog(agentKey, level, message.slice(0, 500), opts?.meta)
+  } catch { /* отчёт не должен ломать работу агента */ }
+}

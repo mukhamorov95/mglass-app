@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { requireAnyPageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-opus-4-8',
+      model: AI_MODELS.flagship,
       max_tokens: 1500,
       system: sys,
       tools: [{ name: 'customer', description: 'Реквизиты заказчика', input_schema: CUSTOMER_SCHEMA }],

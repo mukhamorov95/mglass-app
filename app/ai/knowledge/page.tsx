@@ -36,7 +36,8 @@ export default function KnowledgePage() {
   }, [items])
 
   const botCount = items.filter(i => i.for_bot).length
-  const emptyCats = KNOWLEDGE_CATEGORIES.filter(c => !(byCat.get(c.key) ?? []).some(i => i.for_bot))
+  // Командные разделы (опыт менеджеров) боту не нужны — пустыми для бота их не считаем.
+  const emptyCats = KNOWLEDGE_CATEGORIES.filter(c => !('team' in c) && !(byCat.get(c.key) ?? []).some(i => i.for_bot))
 
   async function save() {
     if (!draft) return
@@ -62,6 +63,11 @@ export default function KnowledgePage() {
 
   async function toggleBot(item: KnowledgeItem) {
     await fetch('/api/ai/knowledge', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.id, for_bot: !item.for_bot }) })
+    load()
+  }
+
+  async function toggleAssistant(item: KnowledgeItem) {
+    await fetch('/api/ai/knowledge', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.id, for_assistant: item.for_assistant === false }) })
     load()
   }
 
@@ -105,7 +111,7 @@ export default function KnowledgePage() {
       <div className="bg-white border-b border-[#e4e4e0] px-5 pt-6 pb-4">
         <h1 className="text-[20px] font-bold text-[#111110] tracking-tight">База знаний</h1>
         <p className="text-[12px] text-[#9a9a95] mt-0.5 max-w-2xl">
-          Отсюда бот Иван берёт факты о компании. Чего здесь нет — он не выдумывает, а отвечает «уточню» и записывает вопрос во вкладку «Чего не знает». Правка доходит до бота за минуту.
+          Отсюда бот Иван берёт факты о компании, а Ассистент менеджера — ещё и внутренние правила и опыт менеджеров из переписок. Чего здесь нет — они не выдумывают, а записывают вопрос во вкладку «Чего не знает». Правка доходит до них за минуту.
         </p>
       </div>
 
@@ -157,7 +163,7 @@ export default function KnowledgePage() {
                     <h2 className="text-[13px] font-semibold text-[#111110]">
                       {cat.label} <span className="font-normal text-[#9a9a95]">· {rows.length}</span>
                     </h2>
-                    <button onClick={() => setDraft({ category: cat.key, title: '', content: '', for_bot: true })}
+                    <button onClick={() => setDraft({ category: cat.key, title: '', content: '', for_bot: !('team' in cat) })}
                       className="text-[12px] text-[#6b6b66] hover:text-[#111110]">+ добавить</button>
                   </div>
                   {rows.length === 0 ? (
@@ -171,13 +177,19 @@ export default function KnowledgePage() {
                           <p className="text-[13px] font-semibold text-[#111110]">{item.title}</p>
                           <p className="text-[13px] text-[#4b4b47] leading-relaxed mt-0.5 whitespace-pre-line">{item.content}</p>
                         </div>
-                        <button onClick={() => toggleBot(item)} title="Переключить: знает ли это бот"
-                          className={`shrink-0 text-[11px] font-semibold px-2 py-1 rounded-full ${item.for_bot ? 'bg-emerald-50 text-emerald-700' : 'bg-[#f0f0ec] text-[#9a9a95]'}`}>
-                          {item.for_bot ? 'бот знает' : 'только команде'}
-                        </button>
+                        <div className="shrink-0 flex flex-col items-end gap-1">
+                          <button onClick={() => toggleBot(item)} title="Переключить: знает ли это бот Авито (пишет клиентам)"
+                            className={`text-[11px] font-semibold px-2 py-1 rounded-full ${item.for_bot ? 'bg-emerald-50 text-emerald-700' : 'bg-[#f0f0ec] text-[#9a9a95]'}`}>
+                            {item.for_bot ? 'бот знает' : 'только команде'}
+                          </button>
+                          <button onClick={() => toggleAssistant(item)} title="Переключить: знает ли это Ассистент менеджера"
+                            className={`text-[11px] font-semibold px-2 py-1 rounded-full ${item.for_assistant !== false ? 'bg-sky-50 text-sky-700' : 'bg-[#f0f0ec] text-[#9a9a95]'}`}>
+                            {item.for_assistant !== false ? 'ассистент знает' : 'ассистенту нет'}
+                          </button>
+                        </div>
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-2">
-                        <p className="text-[11px] text-[#b0b0aa]">{fmtDate(item.updated_at)}{item.updated_by ? ` · ${item.updated_by}` : ''}</p>
+                        <p className="text-[11px] text-[#b0b0aa]">{fmtDate(item.updated_at)}{item.updated_by ? ` · ${item.updated_by}` : ''}{item.source ? ` · ${item.source}` : ''}</p>
                         <div className="flex gap-3 text-[12px]">
                           <button onClick={() => setDraft({ id: item.id, category: item.category, title: item.title, content: item.content, for_bot: item.for_bot })}
                             className="text-[#6b6b66] hover:text-[#111110]">Изменить</button>

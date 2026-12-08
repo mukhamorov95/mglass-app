@@ -16,7 +16,7 @@ async function run(req: NextRequest) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const checks = await runLiveChecks(createServiceClient())
-  const text = alertText(checks, appUrl('/admin/ai-control-center'))
+  const text = alertText(checks, appUrl('/admin/health-check'))
   if (text) await notifyAdmins(text)
   return NextResponse.json({ ok: true, alerted: !!text, checks: checks.map(c => ({ id: c.id, status: c.status })) })
 }

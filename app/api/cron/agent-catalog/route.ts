@@ -3,12 +3,47 @@ import { createClient } from '@supabase/supabase-js'
 import Anthropic from '@anthropic-ai/sdk'
 import * as tg from '@/lib/telegram'
 import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from '@/lib/agentMemory'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
 function db() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+}
+
+const CATALOG_SYSTEM = `Ты — наполнитель справочников M-Glass (стекло, зеркала, душевые, перегородки,
+зеркала с подсветкой). Твоя одна функция — найти позиции, которых не хватает в справочниках,
+и предложить их. В базу они попадут только после одобрения владельцем, поэтому лучше меньше,
+но точно нужных. Не предлагай то, что уже есть под другим названием.
+
+Предлагать можно только в две таблицы:
+- services — только название;
+- materials — название и категория: Стекло, Фурнитура, Комплектующие, Химия, Упаковка, Прочее.
+У каждой позиции — причина одной фразой. Ответ — вызовом инструмента suggest.`
+
+const SUGGEST_TOOL = {
+  name: 'suggest',
+  description: 'Предложения новых позиций справочника.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            table: { type: 'string', enum: ['services', 'materials'] },
+            name: { type: 'string' },
+            category: { type: 'string', enum: ['Стекло', 'Фурнитура', 'Комплектующие', 'Химия', 'Упаковка', 'Прочее'] },
+            reason: { type: 'string' },
+          },
+          required: ['table', 'name', 'reason'],
+        },
+      },
+    },
+    required: ['items'],
+  },
 }
 
 export async function GET(req: Request) {
@@ -69,9 +104,7 @@ export async function GET(req: Request) {
     const pendingCount = memory.pending_approvals?.length ?? 0
 
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const prompt = `Ты — наполнитель справочников MGlass. Анализируй пробелы в каталоге и предлагай новые позиции.
-
-ТЕКУЩИЙ КАТАЛОГ:
+    const prompt = `ТЕКУЩИЙ КАТАЛОГ:
 Услуги (services): ${serviceList.slice(0, 400)}
 Материалы (materials): ${materialList.slice(0, 400)}
 Стекло (glass_price_matrix): ${glassTypeList}
@@ -79,31 +112,22 @@ export async function GET(req: Request) {
 АКТИВНОСТЬ (7 дней):
 Популярные продукты: ${topProducts || 'нет данных'}
 
-ЗАДАЧА: Найди ${maxPerDay} позиций которых НЕТ в каталоге но они нужны MGlass (производство: стекло, зеркала, душевые, перегородки, зеркала с подсветкой).
-
-Можешь предлагать только для таблиц "services" или "materials".
-- services: только name (без category)
-- materials: name + category (одна из: Стекло, Фурнитура, Комплектующие, Химия, Упаковка, Прочее)
-
-Формат ответа — строго JSON-массив, без пояснений:
-[
-  {"table": "services", "name": "...", "reason": "..."},
-  {"table": "materials", "name": "...", "category": "Фурнитура", "reason": "..."}
-]
-
-Только реально нужные позиции. Не дублируй существующее.`
+Найди до ${maxPerDay} позиций, которых нет в каталоге, но они нужны.`
 
     const ALLOWED_TABLES = ['services', 'materials']
     let suggestions: Array<{ table: string; name: string; category?: string; reason: string }> = []
     try {
       const resp = await anthropic.messages.create({
-        model: 'claude-haiku-4-5-20251001', max_tokens: 500,
+        model: AI_MODELS.fast, max_tokens: 1000,
+        system: CATALOG_SYSTEM,
+        tools: [SUGGEST_TOOL],
+        // Схема вместо «строго JSON-массив» и регулярки по тексту.
+        tool_choice: { type: 'tool', name: 'suggest' },
         messages: [{ role: 'user', content: prompt }],
       })
-      const text = resp.content.find(b => b.type === 'text')?.text?.trim() ?? '[]'
-      const jsonMatch = text.match(/\[[\s\S]*\]/)
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0])
+      const tu = resp.content.find(b => b.type === 'tool_use')
+      const parsed = tu && tu.type === 'tool_use' ? (tu.input as { items?: unknown }).items : []
+      if (Array.isArray(parsed)) {
         suggestions = parsed.filter((s: { table: string }) => ALLOWED_TABLES.includes(s.table))
       }
     } catch {

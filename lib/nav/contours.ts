@@ -147,8 +147,7 @@ const MONEY: NavEntry[] = [
 
 const AI: NavEntry[] = [
   { groupLabel: 'AI' },
-  { href: '/admin/agents',            label: 'AI-агенты',         icon: '⚡' },
-  { href: '/admin/ai-control-center', label: 'AI Control Center', icon: '🎛️' },
+  { href: '/admin/agents',            label: 'ИИ-агенты',         icon: '⚡' },
 ]
 
 // Справочники и система: открывают редко, но здесь задают цены — поэтому не в «Архиве».

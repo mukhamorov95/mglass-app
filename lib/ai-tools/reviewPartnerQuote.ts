@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // AI-проверка ЛОГИКИ партнёрского просчёта (не цены — цену считает наш движок).
 // Ищет то, что внешний заказчик мог упустить: забытую закалку, нереальные
@@ -50,7 +51,7 @@ export async function reviewPartnerQuote(items: ReviewItem[]): Promise<QuoteRevi
   ).join('\n')
 
   const res = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: AI_MODELS.flagship,
     max_tokens: 800,
     system: SYSTEM,
     tools: [TOOL],

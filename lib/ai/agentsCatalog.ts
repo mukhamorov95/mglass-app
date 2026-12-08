@@ -2,16 +2,27 @@
 // Расписание и полномочия выписаны из кода app/api/cron/agent-*/route.ts и vercel.json, а не из
 // agent_settings.description: там устаревшие тексты («каждые 6 часов» у агента, который ходит раз в день).
 
+import { AGENTS } from '@/lib/agents/registry'
+
 export type Cron = { job: string; last_started_at: string | null; last_ok_at: string | null; last_error: string | null; last_error_at: string | null; last_ms: number | null }
 
-// Время — МСК.
-export const ROLE: Record<string, { role: string; when: string; reads: string[]; does: string; never: string }> = {
-  analyst: { role: 'Аналитик B2B', when: 'ежедневно 11:00', reads: ['просчёты', 'заказы'], does: 'присылает сводку в Telegram', never: 'данные не меняет' },
-  catalog: { role: 'Наполнитель каталога', when: 'ежедневно 11:30', reads: ['прайс стекла', 'материалы', 'услуги'], does: 'предлагает позиции', never: 'в каталог — только после вашего одобрения' },
-  production: { role: 'Наблюдатель цеха', when: 'ежедневно 10:00', reads: ['заказы'], does: 'присылает сводку в Telegram', never: 'данные не меняет' },
-  ceo: { role: 'Сводка руководителя', when: 'ежедневно 11:00', reads: ['просчёты', 'заказы', 'задачи цеха', 'журнал агентов'], does: 'присылает сводку в Telegram', never: 'данные не меняет' },
-  revenue: { role: 'Догонялка', when: 'ежедневно 12:00', reads: ['настройки'], does: 'готовит черновики напоминаний', never: 'клиентам не пишет — отправляет менеджер' },
+// Кто что делает — из реестра lib/agents/registry.ts (единственный список агентов).
+// Здесь только пересказ для лаборатории дизайна; свой текст не заводить.
+const mskTime = (cron: string): string | null => {
+  const [m, h, , , dow] = cron.split(' ')
+  if (!/^\d+$/.test(m) || !/^\d+$/.test(h)) return null
+  const t = `${String((Number(h) + 3) % 24).padStart(2, '0')}:${m.padStart(2, '0')}`
+  return dow === '*' ? t : `${t} (${dow === '1-5' ? 'пн–пт' : dow === '1-6' ? 'пн–сб' : dow})`
 }
+export const ROLE: Record<string, { role: string; when: string; reads: string[]; does: string; never: string }> = Object.fromEntries(
+  AGENTS.filter(a => a.kind === 'background').map(a => [a.key, {
+    role: a.name,
+    when: a.crons?.length ? `ежедневно ${a.crons.map(mskTime).filter(Boolean).join(', ')}` : 'по вызову',
+    reads: [a.formula.tools],
+    does: a.role,
+    never: a.writesOutside ? 'пишет наружу только по правилам владельца' : 'наружу не пишет, данные не меняет без одобрения',
+  }]),
+)
 export const JOB: Record<string, string> = {
   'crm-assign': 'Распределение клиентов', 'crm-amo-link': 'Сверка клиентов с amo', 'crm-project': 'Проекция CRM', 'lead-distribution': 'Распределение заявок (тень)',
   'pbx-calls-sync': 'Звонки из АТС', 'avito-glasmen-sync': 'Авито GLASMEN', 'avito-stats': 'Статистика Авито', 'margin-book-sync': 'Книга маржи',

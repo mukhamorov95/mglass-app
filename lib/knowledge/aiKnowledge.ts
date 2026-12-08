@@ -14,6 +14,10 @@ export const KNOWLEDGE_CATEGORIES = [
   { key: 'objections',  label: 'Возражения',          hint: '«дорого», «подумаю», «у других дешевле»' },
   { key: 'competitors', label: 'Конкуренты',          hint: 'чем мы отличаемся' },
   { key: 'b2b',         label: 'Дизайнерам и B2B',    hint: 'условия для дизайнеров, прорабов, партнёров' },
+  // Разделы для команды (ассистент менеджера), боту Авито не нужны: опыт ведения сделки.
+  { key: 'playbook',    label: 'Как ведём сделку',    hint: 'шаги от заявки до монтажа, что спросить и когда', team: true },
+  { key: 'phrases',     label: 'Удачные формулировки', hint: 'фразы из переписок, которые работают', team: true },
+  { key: 'mistakes',    label: 'Чего избегать',       hint: 'ошибки из переписок, из-за которых были претензии', team: true },
 ] as const
 
 export type KnowledgeCategory = typeof KNOWLEDGE_CATEGORIES[number]['key']
@@ -24,6 +28,8 @@ export type KnowledgeItem = {
   title: string
   content: string
   for_bot: boolean
+  for_assistant?: boolean
+  source?: string | null
   active: boolean
   sort_order: number
   updated_at: string
@@ -44,7 +50,7 @@ export function isKnowledgeCategory(v: unknown): v is KnowledgeCategory {
 }
 
 // Потолок блока в промпте: база растёт, а каждый символ едет в каждый ответ бота.
-const BOT_BLOCK_LIMIT = 12000
+const BOT_BLOCK_LIMIT = 32000
 
 export function formatKnowledgeForBot(items: Pick<KnowledgeItem, 'category' | 'title' | 'content'>[]): string {
   if (!items.length) return ''

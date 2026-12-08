@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -26,7 +27,7 @@ async function processConfigTask(taskId: string, prompt: string): Promise<string
   const currentKnowledge = setting?.value ?? ''
 
   const msg = await anthropic.messages.create({
-    model: 'claude-sonnet-5',
+    model: AI_MODELS.smart,
     max_tokens: 600,
     messages: [{
       role: 'user',

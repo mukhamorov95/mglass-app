@@ -83,6 +83,7 @@ export async function PATCH(req: NextRequest) {
     patch.content = c
   }
   if (typeof body.for_bot === 'boolean') patch.for_bot = body.for_bot
+  if (typeof body.for_assistant === 'boolean') patch.for_assistant = body.for_assistant
   if (!Object.keys(patch).length) return NextResponse.json({ error: 'Нечего сохранять' }, { status: 400 })
 
   patch.updated_at = new Date().toISOString()

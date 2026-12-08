@@ -1,5 +1,6 @@
 import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Разбор надиктовки владельца: свободная речь → структурированные элементы.
 // Каждый элемент — задача/решение/обдумать/обязательство, с ролью, сроком,
@@ -44,7 +45,7 @@ const SYSTEM = `Ты — личный ассистент Владислава, �
 export async function parseNote(transcript: string, todayISO: string): Promise<ParsedItem[]> {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const msg = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: AI_MODELS.flagship,
     max_tokens: 4000,
     system: SYSTEM.replace('{TODAY}', todayISO),
     messages: [{ role: 'user', content: transcript }],
@@ -75,7 +76,7 @@ export async function parseNote(transcript: string, todayISO: string): Promise<P
 export async function resummarize(title: string, details: string): Promise<string> {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const msg = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: AI_MODELS.flagship,
     max_tokens: 200,
     messages: [{
       role: 'user',
