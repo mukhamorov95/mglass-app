@@ -66,7 +66,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
 
       {current && mode === 'view' && (
         <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[var(--mg-redBg)] bg-[var(--mg-redBg)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface2)]'}`}>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[170px] flex-1">
             <p className="text-[14px] font-medium text-[var(--mg-label)]">{current.title}</p>
             <p className={`text-[12px] ${late ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>
               {late ? 'просрочено · ' : ''}{fmtDue(current.due_at, now)}{current.assignee_name ? ` · ${current.assignee_name}` : ''}

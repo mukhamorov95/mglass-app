@@ -917,10 +917,10 @@ export default function DealPage() {
       )}
 
       {/* Вкладки */}
-      <div className="flex gap-0.5 overflow-x-auto border-b border-[var(--mg-separator)]">
+      <div className={`border-b border-[var(--mg-separator)] ${inCrm ? 'grid grid-cols-4' : 'flex gap-0.5'}`}>
         {([['calcs', `Расчёты (${calcs.length})`], ['docs', `Документы${docs ? ` (${docs.kps.length + docs.contracts.length})` : ''}`], ['money', 'Деньги'], ...(inCrm ? [['orders', `Заказы (${siblings.length + 1})`] as const] : [])] as const).map(([k, label]) => (
           <button key={k} onClick={() => openTab(k)}
-            className={`whitespace-nowrap text-[13px] ${inCrm ? "px-2.5" : "px-4"} py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[var(--mg-tint)] text-[var(--mg-label)] font-semibold' : 'border-transparent text-[var(--mg-label3)] hover:text-[var(--mg-label2)]'}`}>
+            className={`whitespace-nowrap ${inCrm ? "px-1 text-[12.5px]" : "px-4 text-[13px]"} py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[var(--mg-tint)] text-[var(--mg-label)] font-semibold' : 'border-transparent text-[var(--mg-label3)] hover:text-[var(--mg-label2)]'}`}>
             {label}
           </button>
         ))}
