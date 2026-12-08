@@ -76,3 +76,15 @@ describe('смета сметчика по сделке — цену счита�
     expect(() => priceDealLines([...lines, { item: SHOWER, label: 'Петли', amount: 0 }], IP_RATES)).toThrow(SmetaInputError)
   })
 })
+
+describe('смета по фото с габаритами', () => {
+  it('есть фото в сделке — размеры не блокируют: сметчик снимет их с картинки', () => {
+    const m = briefMissing(brief({ deal: { ...brief().deal, product: null }, files: [{ name: 'эскиз.jpg', url: 'https://x/e.jpg', kind: 'drawing' }] }))
+    expect(m.some(x => x.blocking)).toBe(false)
+    expect(m.find(x => x.key === 'sizes')?.label).toContain('по фото')
+  })
+  it('фото замера тоже считается картинкой', () => {
+    const m = briefMissing(brief({ measures: [{ status: 'scheduled', scheduled_at: null, scope: null, result_note: null, measurer: null, photos: ['https://x/p.jpg'] }] }))
+    expect(m.find(x => x.key === 'sizes')?.blocking).toBe(false)
+  })
+})

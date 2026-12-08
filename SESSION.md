@@ -52,7 +52,9 @@
 - PR 1 (этот): меню «Документы» — `app/deal/[id]/DealDocuments.tsx`, статусы чистой функцией `lib/b2c/dealDocuments.ts` (тест `__tests__/b2c/dealDocuments.test.ts`); короткая строка «Документы» во «Входящих» (OrderPanel); `/contracts?deal=&kp=&fio=&phone=` — договор из КП сделки той же `applyKp`, `?edit=<id>` — правка, «← Вернуться в сделку». Печать договора/счёта/акта и разбивка сумм не менялись.
 - PR 1 смержен (#1342).
 - PR 2: передача сметчику — `lib/deals/smetaHandoff.ts` (пакет, проверка агента продаж, цена позиций КП от ИП 40%/30%), `lib/deals/smetaServer.ts`, `/api/deals/[id]/smeta` (GET/POST), блок «Сметчик» `app/deal/[id]/DealSmeta.tsx`, MCP: `smeta_queue`, `deal_brief`, `smeta_request`, `smeta_estimate`. Миграция `20261216_deal_estimates` (только сервер, в SENSITIVE_TABLES). Описание — docs/smetchik/PLAN.md «Передача сделки сметчику».
-Следующий шаг: после мержа PR 2 — проверить на живой сделке (Передать → смета через коннектор → черновик КП).
+- PR 2 смержен (#1346), таблица `deal_estimates` применена.
+- PR 3: смета по фото — `deal_images`, `smeta_ask`, ответы в карточке (PATCH `/api/deals/[id]/smeta`), кнопка «Фото с размерами». Миграция `20261217_deal_estimates_questions` применена. Решение владельца 08.12: через коннектор в подписке, без API-ключа.
+Следующий шаг: живая сделка — фото → «Передать сметчику» → в Claude «посчитай очередь».
 
 ## Задача (08.12): финпланирование Ф4б — заявки сотрудников
 

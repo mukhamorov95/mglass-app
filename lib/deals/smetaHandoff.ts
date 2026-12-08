@@ -43,8 +43,11 @@ export function briefMissing(b: DealBrief): MissingItem[] {
     || b.calculations.some(c => c.input && Object.keys(c.input).length > 0)
     || b.site_configs.length > 0
   if (!(b.deal.address ?? '').trim()) out.push({ key: 'address', label: 'Адрес объекта (доставка, замер, монтаж)', blocking: true })
-  if (!hasSizes) out.push({ key: 'sizes', label: 'Размеры: замер, расчёт в калькуляторе или конфигурация с сайта', blocking: true })
-  if (!(b.deal.product ?? '').trim() && b.calculations.length === 0 && b.site_configs.length === 0) {
+  // Фото или эскиз с габаритами — размеры снимет сметчик по картинке и спросит, что неясно.
+  const hasPicture = b.files.length > 0 || b.measures.some(m => m.photos.length > 0)
+  if (!hasSizes && hasPicture) out.push({ key: 'sizes', label: 'Размеры — по фото: сметчик снимет их с картинки и задаст вопросы', blocking: false })
+  else if (!hasSizes) out.push({ key: 'sizes', label: 'Размеры: фото или эскиз с габаритами, замер, расчёт в калькуляторе или конфигурация с сайта', blocking: true })
+  if (!(b.deal.product ?? '').trim() && b.calculations.length === 0 && b.site_configs.length === 0 && !hasPicture) {
     out.push({ key: 'product', label: 'Что делаем: изделие, стекло, фурнитура', blocking: true })
   }
   if (done.length === 0) out.push({ key: 'measure', label: 'Замер не проведён — смета по размерам клиента', blocking: false })

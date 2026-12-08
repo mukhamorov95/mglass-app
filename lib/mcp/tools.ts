@@ -11,7 +11,7 @@ import { measurerStats, type StatRow } from '@/lib/measure/stats'
 import { addDays as addDaysMsk, mskToIso } from '@/lib/measure/slots'
 import { buildMeasureMessage } from '@/lib/measure/message'
 import { isStatPeriod, periodRange, type StatPeriod } from '@/lib/team-stats/period'
-import { loadDealBrief, requestSmeta, saveDealSmeta, smetaQueue, type ItemMeta } from '@/lib/deals/smetaServer'
+import { askSmetaQuestions, dealImages, loadDealBrief, requestSmeta, saveDealSmeta, smetaQueue, type ItemMeta } from '@/lib/deals/smetaServer'
 import { briefMissing, SmetaInputError, type SmetaLineInput } from '@/lib/deals/smetaHandoff'
 import type { McpPrincipal } from './oauth'
 import { ToolInputError } from './errors'
@@ -429,7 +429,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'smeta_queue',
     title: 'Очередь сметчика',
-    description: 'Сделки, которые менеджер или агент продаж передал сметчику и которые ждут сметы: клиент, адрес, изделие, заметка менеджера и чего не хватает в данных. Дальше — deal_brief по deal_id.',
+    description: 'Сделки, которые менеджер или агент продаж передал сметчику и которые ждут сметы (в том числе с ответами менеджера на вопросы сметчика): клиент, адрес, изделие, заметка менеджера и чего не хватает в данных. Дальше — deal_brief по deal_id.',
     inputSchema: { type: 'object', properties: { limit: { type: 'number', description: 'до 50, по умолчанию 20' } } },
     readOnly: true,
     async run(a) {
@@ -445,9 +445,13 @@ export const TOOLS: ToolDef[] = [
     async run(a) {
       const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
       if (!dealId) throw new ToolInputError('Нужен deal_id')
-      const brief = await loadDealBrief(svc(), dealId)
+      const db = svc()
+      const brief = await loadDealBrief(db, dealId)
       if (!brief) throw new ToolInputError('Сделка не найдена')
-      return { brief, missing: briefMissing(brief) }
+      // Вопросы сметчика и ответы менеджера по открытой заявке — часть пакета.
+      const { data: open } = await db.from('deal_estimates').select('id, status, request_note, questions')
+        .eq('deal_id', dealId).in('status', ['requested', 'questions']).order('created_at', { ascending: false }).limit(1).maybeSingle()
+      return { brief, missing: briefMissing(brief), request: open ?? null }
     },
   },
   {
@@ -462,6 +466,43 @@ export const TOOLS: ToolDef[] = [
       try {
         const r = await requestSmeta(svc(who.userId), dealId, { id: who.userId, name: who.name ? `${who.name} (Claude)` : 'Claude' }, str(a.note, 1000))
         return { ok: true, estimate_id: (r.estimate as { id: number }).id, missing: r.missing }
+      } catch (e) {
+        if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
+        throw e
+      }
+    },
+  },
+  {
+    name: 'deal_images',
+    title: 'Фото и чертежи сделки',
+    description: 'Картинки сделки для сметы: файлы из «Чертёж и файлы» и фото замеров (до 4 за вызов, сжатые). Сними с них габариты; что не читается или неоднозначно (размер, стекло, тип открывания, крепление, куда упирается) — не угадывай, а спроси менеджера через smeta_ask. PDF возвращается ссылкой. file_id — конкретный файл.',
+    inputSchema: { type: 'object', properties: { deal_id: { type: 'number' }, file_id: { type: 'number' }, limit: { type: 'number', description: '1–6, по умолчанию 4' } }, required: ['deal_id'] },
+    readOnly: true,
+    async run(a) {
+      const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
+      if (!dealId) throw new ToolInputError('Нужен deal_id')
+      try {
+        const r = await dealImages(svc(), dealId, { fileId: a.file_id != null ? int(a.file_id, 0, 0, Number.MAX_SAFE_INTEGER) || null : null, limit: int(a.limit, 4, 1, 6) })
+        return { shown: r.shown, skipped: r.skipped, _images: r.images }
+      } catch (e) {
+        if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
+        throw e
+      }
+    },
+  },
+  {
+    name: 'smeta_ask',
+    title: 'Спросить менеджера',
+    description: 'Уточняющие вопросы менеджеру по сделке, когда по фото или пакету чего-то не понять. Вопросы появятся в карточке сделки в блоке «Сметчик»; ответ вернёт заявку в smeta_queue, ответы — в deal_brief (request.questions). Один вопрос — одна вещь, коротко и с вариантами, если они есть.',
+    inputSchema: { type: 'object', properties: { deal_id: { type: 'number' }, questions: { type: 'array', items: { type: 'string' } } }, required: ['deal_id', 'questions'] },
+    readOnly: false,
+    async run(a, who) {
+      const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
+      if (!dealId) throw new ToolInputError('Нужен deal_id')
+      const qs = Array.isArray(a.questions) ? (a.questions as unknown[]).map(q => str(q, 500)).filter((q): q is string => !!q) : []
+      try {
+        const r = await askSmetaQuestions(svc(who.userId), dealId, qs, who.name ? `${who.name} (Claude)` : 'Claude')
+        return { ok: true, estimate_id: (r as { id: number }).id, status: 'questions' }
       } catch (e) {
         if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
         throw e
