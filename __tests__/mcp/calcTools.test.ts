@@ -31,6 +31,7 @@ describe('MCP: расчёты и эскизы', () => {
 
   it('draw_product: зеркало и лофт отдают картинку', async () => {
     for (const args of [
+      { product_type: 'shower', model: 'М2', width: 1200, height: 2000, door_width: 600 },
       { product_type: 'mirror', width: 800, height: 1000, has_lighting: true, button: 'sensor' },
       { product_type: 'loft', width: 2400, height: 2700, sections: 4, divisions: 2, system: 'sliding' },
     ]) {

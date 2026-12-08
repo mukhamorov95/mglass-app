@@ -70,6 +70,9 @@ export async function middleware(request: NextRequest) {
                     // ICS-фид календаря владельца: календарь не умеет логиниться,
                     // аутентификация — секрет в URL (проверяется в самом роуте)
                     pathname.startsWith('/api/vlad/calendar/') ||
+                    // Коннектор базы продаж для проекта claude.ai «Менеджер по продажам»:
+                    // секрет в URL проверяет сам роут (lib/knowledge/salesMcp.ts)
+                    pathname.startsWith('/api/mcp/sales/') ||
                     // Коннектор Claude (MCP): вход по OAuth-токену, проверяет сам роут.
                     // /mcp/authorize сюда НЕ входит — там нужна сессия владельца.
                     pathname === '/api/mcp' ||

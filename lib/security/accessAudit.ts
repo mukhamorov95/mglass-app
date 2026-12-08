@@ -52,6 +52,7 @@ export const SENSITIVE_TABLES = new Set([
   'manager_schedules', 'wazzup_outgoing_messages', 'manager_coaching',
   'b2b_rates',        // закалка, кромка, мин. цены — себестоимость B2B
   'smeta_rates', 'smeta_rates_log',  // налоги, проценты чека, цели маржи сметчика — финдеталь CFO
+  'deal_estimates',                  // себестоимость и цена сметчика по сделке
   'coaching_effect',  // результат человека по дням
   'installers',       // монтажники: телефоны и привязка к учёткам (кому видны адреса клиентов)
   'montage_media',    // подписи бригадиров: адрес, квартира, телефон клиента

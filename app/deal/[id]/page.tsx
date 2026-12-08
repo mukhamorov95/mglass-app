@@ -3,6 +3,7 @@
 import DealTasks from './DealTasks'
 import DealFeed from './DealFeed'
 import DealDocuments, { newContractHref } from './DealDocuments'
+import DealSmeta from './DealSmeta'
 import CallButton from '@/app/crm/CallButton'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -873,6 +874,8 @@ export default function DealPage() {
               onIssueInvoice={() => { setTab('money'); setInvOpen(true) }}
             />
           )}
+          {/* Передача сметчику: пакет из CRM → смета от ИП (40% / 30%) → черновик КП в этой сделке. */}
+          <DealSmeta dealId={id} onKp={loadDocs} />
           {docs && (docs.kps.length + docs.contracts.length) > 0 && (
             <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider px-1">Все версии</p>
           )}

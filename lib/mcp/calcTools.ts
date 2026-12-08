@@ -2,8 +2,9 @@
 // те же, что у визуализатора (/api/configurator/quote) и быстрого калькулятора;
 // модель только передаёт параметры и показывает результат. Ничего не сохраняют.
 
-import { M_MODELS } from '@/lib/configurator/arrangement'
-import { computeShowerQuote } from '@/lib/configurator/quoteServer'
+import { M_MODELS, getModel } from '@/lib/configurator/arrangement'
+import { serverQuote } from '@/lib/configurator/serverQuote'
+import { buildWithVariant } from '@/lib/configurator/quoteContract'
 import { runQuickCalcTool, type QuickCalcProductType } from '@/lib/ai-tools/quickCalcTool'
 import { generateMirrorSVG } from '@/lib/svg/generateMirrorSVG'
 import { generateLoftSVG } from '@/lib/svg/generateLoftSVG'
@@ -66,9 +67,12 @@ async function showerQuote(a: Record<string, unknown>) {
     ...(num(a.width2) ? { width2: mm(a.width2, 'width2') } : {}),
     ...(num(a.door_width) ? { doorWidth: mm(a.door_width, 'door_width') } : {}),
   }
-  const r = await computeShowerQuote({
-    model, dims,
-    thickness: num(a.thickness) === 10 ? 10 : 8,
+  const thickness = num(a.thickness) === 10 ? 10 : 8
+  const assembly = buildWithVariant(getModel(model), dims, thickness)
+  const panes = assembly.glass.map(g => ({ role: g.role, w: Math.round(g.size[0] * 1000), h: Math.round(g.size[1] * 1000) }))
+  if (a.price === false) return { r: null, panes, model, dims }
+  const r = await serverQuote({
+    model, dims, thickness,
     tier: a.tier === 'premium' ? 'premium' : 'budget',
     glassType: typeof a.glass_type === 'string' ? a.glass_type : undefined,
     withDelivery: a.with_delivery === true,
@@ -76,7 +80,6 @@ async function showerQuote(a: Record<string, unknown>) {
     km: num(a.km),
     orderItems: num(a.order_items),
   })
-  const panes = r.assembly.glass.map(g => ({ role: g.role, w: Math.round(g.size[0] * 1000), h: Math.round(g.size[1] * 1000) }))
   return { r, panes, model, dims }
 }
 
@@ -106,6 +109,7 @@ export const CALC_TOOLS: ToolDef[] = [
     readOnly: true,
     async run(a) {
       const { r, panes } = await showerQuote(a)
+      if (!r) throw new Error('расчёт не выполнен')
       {
         return {
           price_for_client: r.smeta.priceTarget, price_at_min_margin: r.smeta.priceMin,
@@ -173,7 +177,7 @@ export const CALC_TOOLS: ToolDef[] = [
       {
         let svg: string, summary: unknown
         if (a.product_type === 'shower') {
-          const { panes, model, dims } = await showerQuote({ ...a, model: a.model ?? 'М2' })
+          const { panes, model, dims } = await showerQuote({ ...a, model: a.model ?? 'М2', price: false })
           svg = showerPanesSvg(`Душевая ${model} · ${dims.width}${dims.width2 ? `×${dims.width2}` : ''}×${dims.height} мм`, panes)
           summary = { model, glass_panes_mm: panes }
         } else if (a.product_type === 'mirror') {

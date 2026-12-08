@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -53,7 +54,7 @@ ${tpl.body}${tpl.cta ? `\n\n${tpl.cta}` : ''}
 6. Отвечай ТОЛЬКО текстом сообщения, без пояснений`
 
   const message = await anthropic.messages.create({
-    model:      'claude-haiku-4-5-20251001',
+    model:      AI_MODELS.fast,
     max_tokens: 600,
     messages:   [{ role: 'user', content: prompt }],
   })

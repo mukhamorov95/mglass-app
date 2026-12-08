@@ -26,10 +26,11 @@ import { scoreLead } from '@/lib/avito/scoreLead'
 import { readSpecFromText, nextSpecQuestion, SPEC_KEYS } from '@/lib/b2b/specQuestions'
 import { type ManagerExample } from '@/lib/avito/managerExamples'
 import { knowledgeAmounts } from '@/lib/knowledge/aiKnowledge'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export type { DialogMsg }
 
-const MODEL = 'claude-opus-4-8'
+const MODEL = AI_MODELS.flagship
 
 export type LeadKnown = {
   name?: string | null
@@ -192,6 +193,14 @@ export function turnBrief(flags: LeadFlags, known: LeadKnown, budget: number, sp
   ].filter(Boolean).join('\n')
 }
 
+// База продаж — общая для всех агентов (опыт менеджеров, правила, ошибки). Ивану она
+// задаёт поведение; часть разделов — внутренняя кухня, которую клиенту не цитируют.
+const KNOWLEDGE_USE = `Как пользоваться базой: факты об изделиях, замере, сроках и условиях — можно говорить клиенту.
+Разделы «Как ведём сделку», «Удачные формулировки», «Чего избегать», «Возражения» — правила твоего поведения: следуй им, но не пересказывай.
+Скидки, бонусы дизайнерам и всё, где написано «НУЖНА ЦИФРА / НУЖНО РЕШЕНИЕ ВЛАДЕЛЬЦА» — сам не предлагай и не обещай: передай менеджеру.
+
+`
+
 export async function runAvitoManager(
   history: DialogMsg[],
   known: LeadKnown,
@@ -206,7 +215,7 @@ export async function runAvitoManager(
   const knowledge = opts.knowledge?.trim() ?? ''
   const systemBlocks: Anthropic.TextBlockParam[] = [
     { type: 'text', text: PERSONA },
-    { type: 'text', text: `БАЗА ЗНАНИЙ M-GLASS:\n${knowledge || '(пусто — никаких фактов о компании не называй, на всё отвечай «уточню у менеджера»)'}`, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: `БАЗА ЗНАНИЙ M-GLASS:\n${knowledge ? KNOWLEDGE_USE + knowledge : '(пусто — никаких фактов о компании не называй, на всё отвечай «уточню у менеджера»)'}`, cache_control: { type: 'ephemeral' } },
   ]
   const examples = opts.examples ?? []
   if (examples.length) {

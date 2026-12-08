@@ -9,6 +9,7 @@ import { pickEvidence, unverifiedNumbers } from './recEvidence'
 import { DEFAULT_OWNER_DECISIONS, DEFAULT_SYSTEM_FACTS, OWNER_DECISIONS_KEY, SYSTEM_FACTS_KEY } from './systemFacts'
 
 import { PERSPECTIVES, factLine, type RecEvidence, type RecStatus, type RecPriority, type Recommendation } from './recommendationTypes'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export type { RecStatus, RecPriority, Recommendation }
 
@@ -116,7 +117,7 @@ ${byStatus(['new'])}
 
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const res = await anthropic.messages.create({
-    model: 'claude-opus-5',
+    model: AI_MODELS.flagship5,
     max_tokens: 3000,
     messages: [{ role: 'user', content: prompt }],
   })

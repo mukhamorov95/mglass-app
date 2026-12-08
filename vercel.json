@@ -86,10 +86,6 @@
       "schedule": "0 9 * * *"
     },
     {
-      "path": "/api/cron/agent-analyst",
-      "schedule": "0 8 * * *"
-    },
-    {
       "path": "/api/cron/agent-production",
       "schedule": "0 7 * * *"
     },

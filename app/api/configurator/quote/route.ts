@@ -2,20 +2,21 @@ import { type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { M_MODELS } from '@/lib/configurator/arrangement'
 import { clientPriceFrom } from '@/lib/configurator/pricing'
-import { computeShowerQuote } from '@/lib/configurator/quoteServer'
 import type { QuoteRequest, QuoteResponse } from '@/lib/configurator/quoteContract'
+import { serverQuote } from '@/lib/configurator/serverQuote'
 import { withCors, corsPreflight } from '@/lib/configurator/cors'
 import { canSeeKitCost } from '@/lib/configurator/costAccess'
 
-// Серверный расчёт цены визуализатора по КОМПЛЕКТУ модели. Себестоимость и ставки не
-// уходят в браузер: неавторизованному (публичный embed) — только сумма «от N ₽»,
+// Серверный расчёт цены визуализатора: материалы по КОМПЛЕКТУ модели, цена — сметчиком
+// от ИП (lib/configurator/serverQuote). Себестоимость и ставки не уходят в браузер:
+// неавторизованному (публичный embed) — только сумма «от N ₽» и подсказки,
 // авторизованному менеджеру/владельцу — полная разбивка.
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null) as QuoteRequest | null
   if (!body?.model || !body.dims || !M_MODELS.some(m => m.code === body.model)) {
     return withCors({ error: 'model + dims обязательны' }, { status: 400 })
   }
-  const { price, smeta: smetaOut, advice, provenance, clientTotal, complete } = await computeShowerQuote(body)
+  const { price, smeta, advice, clientTotal, complete, provenance } = await serverQuote(body)
 
   // Полная разбивка (себестоимость стекла и фурнитуры, маржа, налог, строки
   // комплекта) — только внутренним ролям. Раньше развилка стояла на «вошёл или
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
     full = canSeeKitCost(prof?.role as string | null | undefined)
   }
   const res: QuoteResponse = full
-    ? { full: true, price, smeta: smetaOut, advice, provenance }
+    ? { full: true, price, smeta, advice, provenance }
     : { full: false, total: clientTotal, clientFrom: clientPriceFrom(clientTotal), complete, advice, provenance }
   return withCors(res)
 }

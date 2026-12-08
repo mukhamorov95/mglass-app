@@ -50,7 +50,7 @@ export function recKeyboard(r: Pick<Recommendation, 'id' | 'status'>): InlineKey
       { text: '✖ Убрать', callback_data: `rec:removed:${r.id}` },
     ]]
   }
-  const page = { text: r.status === 'in_work' ? '✅ Отметить сделанным' : 'Открыть', url: appUrl('/admin/ai-control-center') }
+  const page = { text: r.status === 'in_work' ? '✅ Отметить сделанным' : 'Открыть', url: appUrl('/admin/agents/recommendations') }
   return r.status === 'done' ? [[page]] : [[{ text: '↩ Вернуть', callback_data: `rec:new:${r.id}` }, page]]
 }
 

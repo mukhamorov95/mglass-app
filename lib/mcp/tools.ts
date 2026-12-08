@@ -11,6 +11,8 @@ import { measurerStats, type StatRow } from '@/lib/measure/stats'
 import { addDays as addDaysMsk, mskToIso } from '@/lib/measure/slots'
 import { buildMeasureMessage } from '@/lib/measure/message'
 import { isStatPeriod, periodRange, type StatPeriod } from '@/lib/team-stats/period'
+import { loadDealBrief, requestSmeta, saveDealSmeta, smetaQueue, type ItemMeta } from '@/lib/deals/smetaServer'
+import { briefMissing, SmetaInputError, type SmetaLineInput } from '@/lib/deals/smetaHandoff'
 import type { McpPrincipal } from './oauth'
 import { ToolInputError } from './errors'
 import { CALC_TOOLS } from './calcTools'
@@ -422,6 +424,95 @@ export const TOOLS: ToolDef[] = [
       }).select('id, title, category, priority, status').single()
       if (error) throw new Error(error.message)
       return { ok: true, task: data }
+    },
+  },
+  {
+    name: 'smeta_queue',
+    title: 'Очередь сметчика',
+    description: 'Сделки, которые менеджер или агент продаж передал сметчику и которые ждут сметы: клиент, адрес, изделие, заметка менеджера и чего не хватает в данных. Дальше — deal_brief по deal_id.',
+    inputSchema: { type: 'object', properties: { limit: { type: 'number', description: 'до 50, по умолчанию 20' } } },
+    readOnly: true,
+    async run(a) {
+      return { queue: await smetaQueue(svc(), int(a.limit, 20, 1, 50)) }
+    },
+  },
+  {
+    name: 'deal_brief',
+    title: 'Пакет сделки для сметы',
+    description: 'Всё, что CRM знает о розничной сделке для сметы: клиент, адрес, изделие, этап, замеры (что мерили, итог, фото), чертежи и файлы, расчёты калькулятора с входными данными, конфигурация с сайта, договорённости из заметок, уже выпущенные КП и договоры. И проверка агента продаж — чего не хватает (blocking: без этого смету не давать, а вернуть менеджеру вопросом).',
+    inputSchema: { type: 'object', properties: { deal_id: { type: 'number' } }, required: ['deal_id'] },
+    readOnly: true,
+    async run(a) {
+      const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
+      if (!dealId) throw new ToolInputError('Нужен deal_id')
+      const brief = await loadDealBrief(svc(), dealId)
+      if (!brief) throw new ToolInputError('Сделка не найдена')
+      return { brief, missing: briefMissing(brief) }
+    },
+  },
+  {
+    name: 'smeta_request',
+    title: 'Передать сделку сметчику',
+    description: 'То же, что кнопка «Передать сметчику» в карточке сделки: снимок пакета сделки и проверка, чего не хватает. Для агента продаж.',
+    inputSchema: { type: 'object', properties: { deal_id: { type: 'number' }, note: { type: 'string', description: 'что важно сметчику' } }, required: ['deal_id'] },
+    readOnly: false,
+    async run(a, who) {
+      const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
+      if (!dealId) throw new ToolInputError('Нужен deal_id')
+      try {
+        const r = await requestSmeta(svc(who.userId), dealId, { id: who.userId, name: who.name ? `${who.name} (Claude)` : 'Claude' }, str(a.note, 1000))
+        return { ok: true, estimate_id: (r.estimate as { id: number }).id, missing: r.missing }
+      } catch (e) {
+        if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
+        throw e
+      }
+    },
+  },
+  {
+    name: 'smeta_estimate',
+    title: 'Смета по сделке → черновик КП',
+    description: 'Сметчик отдаёт себестоимость по строкам, цену считает приложение формулой сметчика от ИП (розница): цена = себестоимость / (1 − маржа − налог − проценты чека), цель 40%, минимум 30%, брак по ставке. Цену не называй сам — бери из ответа. lines: позиция КП (item) + статья (label) + сумма как платим (amount) + группа (product | install | delivery). Монтаж и доставка — отдельные позиции с названиями «Монтаж…» и «Доставка…»: договор делит сумму по названиям. own: true — своя операция цеха на окладе (видна, в цену не идёт). items_meta: описание, размеры, количество для позиций КП. make_kp: true — создать черновик КП в сделке на менеджера сделки; менеджер проверяет и отправляет.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        deal_id: { type: 'number' },
+        lines: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              item: { type: 'string' }, label: { type: 'string' }, amount: { type: 'number' },
+              group: { type: 'string', enum: ['product', 'install', 'delivery'] }, own: { type: 'boolean' }, how: { type: 'string' },
+            },
+            required: ['item', 'label', 'amount'],
+          },
+        },
+        items_meta: { type: 'object', description: '{ "<позиция>": { desc, dimensions, qty } }' },
+        note: { type: 'string', description: 'допущения сметчика' },
+        make_kp: { type: 'boolean' },
+      },
+      required: ['deal_id', 'lines'],
+    },
+    readOnly: false,
+    async run(a, who) {
+      const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
+      if (!dealId) throw new ToolInputError('Нужен deal_id')
+      if (!Array.isArray(a.lines) || a.lines.length === 0 || a.lines.length > 200) throw new ToolInputError('lines: от 1 до 200 строк')
+      const lines: SmetaLineInput[] = (a.lines as Record<string, unknown>[]).map(l => ({
+        item: String(l.item ?? ''), label: String(l.label ?? ''), amount: Number(l.amount),
+        group: (['product', 'install', 'delivery'] as const).find(g => g === l.group),
+        own: l.own === true, how: str(l.how, 300) ?? undefined,
+      }))
+      const meta = (a.items_meta && typeof a.items_meta === 'object' ? a.items_meta : {}) as ItemMeta
+      try {
+        const r = await saveDealSmeta(svc(who.userId), dealId, {
+          lines, meta, note: str(a.note, 2000), makeKp: a.make_kp === true, by: who.name ? `${who.name} (Claude)` : 'Claude',
+        })
+        return { ok: true, estimate_id: (r.estimate as { id: number }).id, smeta: r.smeta, kp: r.kp ? { ...r.kp, url: `/kp?edit=${r.kp.id}` } : null }
+      } catch (e) {
+        if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
+        throw e
+      }
     },
   },
   {

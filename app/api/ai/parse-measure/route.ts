@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { buildMeasureMessage } from '@/lib/measure/message'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Диктовка/вставка менеджера → структурированная заявка на замер.
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-5', max_tokens: 700,
+      model: AI_MODELS.smart, max_tokens: 700,
       system: SYSTEM,
       messages: [{ role: 'user', content: text }],
     })
