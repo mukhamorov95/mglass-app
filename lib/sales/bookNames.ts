@@ -23,3 +23,9 @@ export function bookNames(userName: string): string[] {
   if (!name) return []
   return [...new Set([name, ...(ALIASES[key(name)] ?? [])])]
 }
+
+// Одно имя для записи новой строки в реестр продаж — как в книге («Администратор» → «Влад»).
+export function bookName(userName: string): string {
+  const name = userName.trim()
+  return ALIASES[key(name)]?.[0] ?? name
+}

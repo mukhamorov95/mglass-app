@@ -1,6 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { pickRetailProductType, type CalcLike } from '@/lib/sales/retailProductType.mjs'
 import { storedCostWithVat } from '@/lib/economics/orderCost'
+import { bookName } from '@/lib/sales/bookNames'
+
+const toBook = (n: string | null) => (n ? bookName(n) : null)
 
 // Ведомость продаж наполняется САМА (docs/ERP_MONEY_ARCHITECTURE.md §3):
 // факт оплаты — единственное событие, рождающее строку crm_sales.
@@ -153,7 +156,7 @@ export async function upsertSaleFromContract(
     client: contractClientName(contract.customer),
     amount: Number(contract.total ?? 0),
     // Менеджера, поправленного в продаже руками, следующая оплата не перетирает.
-    manager: prev?.manager || (contract.manager_name ?? opts.manager ?? opts.actorName ?? null),
+    manager: prev?.manager || toBook(contract.manager_name ?? opts.manager ?? opts.actorName ?? null),
     source: 'auto_contract_payment',
     needs_review: true,
     voided: false,
