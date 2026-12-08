@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     const dispatch = decideNextAction(merged)
     const handoff = dispatch.action === 'handoff' || dispatch.action === 'close_measure' || turn.needs_human
     const hasPhone = !!(turn.extracted.phone ?? known?.phone)
-    const reply = handoff ? handoffReply(turn.reply, hasPhone) : turn.reply
+    const reply = handoff ? handoffReply(turn.reply, hasPhone, dispatch.action === 'close_measure') : turn.reply
 
     return NextResponse.json({
       ...turn, reply, flags: merged, handoff,
