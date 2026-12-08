@@ -19,6 +19,7 @@ type Board = {
   columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
   lossReasons: string[]; fetchedAt: string; closedDays: number
   me?: { uuid: string | null; amoId: number | null }
+  seeAll?: boolean
 }
 
 const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
@@ -63,6 +64,7 @@ const CHANNEL_SOURCE: Record<string, string> = { phone: 'Входящий зво
 const TASK_LABEL = { any: 'Задачи: все', none: 'Без задач', late: 'Просроченные задачи', today: 'Задачи на сегодня' } as const
 const TASK_SHORT = { any: 'Все', none: 'Без задач', late: 'Просрочено', today: 'Сегодня' } as const
 
+const WHO_KEY = 'crm-pipeline-who'
 const PRESETS: Preset[] = [
   { key: 'all', label: 'Все сделки', f: {} },
   { key: 'mine', label: 'Только мои сделки', short: 'Мои', f: {} },
@@ -88,6 +90,17 @@ export default function PipelineClient() {
     const pr = urlParams.get('preset')
     return pr && PRESETS.some(p => p.key === pr) ? pr : 'all'
   })
+  // Выбор «Мои / Все» помнит браузер; ?preset= в адресе главнее.
+  const pickWho = (k: 'all' | 'mine') => {
+    setPreset(k)
+    try { localStorage.setItem(WHO_KEY, k) } catch {}
+  }
+  useEffect(() => {
+    if (urlParams.get('preset')) return
+    let saved: string | null = null
+    try { saved = localStorage.getItem(WHO_KEY) } catch {}
+    if (saved === 'mine') Promise.resolve().then(() => setPreset(p => p === 'all' ? 'mine' : p))
+  }, [urlParams])
   const [extra, setExtra] = useState<BoardFilter>(() => {
     const task = urlParams.get('task'), resp = urlParams.get('resp')
     const f: BoardFilter = {}
@@ -273,7 +286,7 @@ export default function PipelineClient() {
                     </button>
                   ))}
                 </div>
-                <div className="grid content-start grid-cols-[110px_1fr] items-start gap-x-2.5 gap-y-2.5 p-3 text-[12.5px] md:overflow-y-auto">
+                <div className="grid auto-rows-min content-start grid-cols-[110px_1fr] items-start gap-x-2.5 gap-y-2.5 p-3 text-[12.5px] md:overflow-y-auto">
                   <span className="pt-1 text-[var(--mg-label3)]">Ответственный</span>
                   <Chips values={board.people} counts={respCounts} on={extra.responsibles ?? []}
                     onToggle={v => setExtra(x => { const cur = x.responsibles ?? []; return { ...x, responsibles: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
@@ -333,6 +346,17 @@ export default function PipelineClient() {
             </div>
           )}
         </div>
+        {board?.seeAll && (
+          <div role="group" aria-label="Чьи сделки" className="flex h-8 flex-none items-center rounded-[9px] bg-[var(--mg-fill2)] p-0.5 text-[13px]">
+            {([['all', 'Все'], ['mine', 'Мои']] as const).map(([k, l]) => {
+              const on = k === 'mine' ? preset === 'mine' : preset !== 'mine'
+              return (
+                <button key={k} onClick={() => pickWho(k)} aria-pressed={on}
+                  className={`h-7 rounded-[7px] px-3 ${on ? 'bg-[var(--mg-surface)] font-medium shadow-[0_1px_2px_rgba(0,0,0,.12)]' : 'text-[var(--mg-label2)] hover:text-[var(--mg-label)]'}`}>{l}</button>
+              )
+            })}
+          </div>
+        )}
         {board && (
           <span className="ml-auto hidden items-center gap-1.5 whitespace-nowrap tabular-nums text-[var(--mg-label2)] lg:flex">
             {shownOpen} {plural(shownOpen)}: {rub(openCols.reduce((a, c) => a + columnTotal(c.cards), 0))}
@@ -436,7 +460,7 @@ function BoardSkeleton() {
 function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[]; onToggle: (v: string) => void; counts?: Map<string, number> }) {
   if (values.length === 0) return <span className="pt-1 text-[var(--mg-label3)]">нет</span>
   return (
-    <div className="flex max-h-[84px] flex-wrap gap-1 overflow-y-auto">
+    <div className="flex flex-wrap gap-1">
       {values.map(v => (
         <button key={v} onClick={() => onToggle(v)}
           className={`rounded px-1.5 text-[11.5px] leading-5 ${TAG_TONES[hash(v) % TAG_TONES.length]} ${on.includes(v) ? 'font-semibold ring-[1.5px] ring-current' : 'hover:ring-1 hover:ring-current/40'}`}>{v}{counts?.get(v) != null && <span className="ml-1 opacity-70">{counts.get(v)}</span>}</button>
