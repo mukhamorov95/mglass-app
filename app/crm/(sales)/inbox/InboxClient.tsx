@@ -10,6 +10,7 @@ import CallButton from '@/app/crm/CallButton'
 import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCard'
 import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
+import { fillTemplate, type ReplyTemplate } from '@/lib/crm/templates'
 import { loadJson } from '@/lib/toast'
 import { chatOptions, defaultChat, mailtoHref, type ChatKind } from '@/lib/crm/composer'
 import { MAX_NOTE_FILES, type NoteFile } from '@/lib/crm/noteFiles'
@@ -23,6 +24,8 @@ type Row = {
   last_reply_at: string | null
   waiting_since: string | null
   state: InboxState
+  has_history?: boolean
+  last_in_at?: string | null
   owner_user_id: string | null
   owner_name: string | null
   last_kind: string | null
@@ -88,6 +91,7 @@ function ChBadge({ kind, missed }: { kind: string | null; missed?: boolean }) {
 }
 
 // Шаблоны ответа — как на макете; нажатие подставляет текст в поле.
+// Запасные шаблоны, если общие не загрузились (основные — /api/crm/templates, правятся в списке).
 const TEMPLATES = ['Здравствуйте! Подскажите размеры проёма — посчитаю сегодня', 'Пришлите фото места установки', 'Замер бесплатный, когда удобно?', 'Перезвоню в течение 10 минут', 'Срок изготовления 10 рабочих дней']
 const isBall = (r: Row, now: number) => r.state === 'none' && r.last_direction === 'out' && r.last_author_kind !== 'bot' && isBallText(r.last_kind, r.last_text) && now - Date.parse(r.last_activity_at) >= BALL_DAYS * 86_400_000
 
@@ -159,7 +163,9 @@ export default function InboxClient() {
 
   const [rows, setRows] = useState<Row[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [filter, setFilter] = useState<'missed' | 'waiting' | 'ball' | 'all'>('waiting')
+  const [filter, setFilter] = useState<'missed' | 'waiting' | 'ball' | 'all' | 'archive'>('waiting')
+  const [archived, setArchived] = useState<Row[] | null>(null)
+  const [archErr, setArchErr] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [feed, setFeed] = useState<Feed | null>(null)
   const [feedErr, setFeedErr] = useState<{ id: number; text: string } | null>(null)
@@ -257,8 +263,15 @@ export default function InboxClient() {
   const missedCount = useMemo(() => (rows ?? []).filter(r => r.state === 'missed').length, [rows])
   const waitingCount = useMemo(() => (rows ?? []).filter(r => r.waiting_since).length, [rows])
   const ballCount = useMemo(() => (rows ?? []).filter(r => isBall(r, now)).length, [rows, now])
-  const shown = useMemo(() => (rows ?? []).filter(r =>
-    filter === 'all' || (filter === 'missed' ? r.state === 'missed' : filter === 'ball' ? isBall(r, now) : !!r.waiting_since)), [rows, filter, now])
+  const shown = useMemo(() => filter === 'archive' ? (archived ?? []) : (rows ?? []).filter(r =>
+    filter === 'all' || (filter === 'missed' ? r.state === 'missed' : filter === 'ball' ? isBall(r, now) : !!r.waiting_since)), [rows, archived, filter, now])
+  // Архив — клиенты без событий дольше 14 дней: вопрос решён или уже не актуален. Грузится по нажатию.
+  const pickFilter = (k: typeof filter) => {
+    setFilter(k)
+    if (k === 'archive' && !archived) {
+      getJson<{ rows: Row[] }>('/api/crm/inbox?archive=1').then(j => { setArchived(j.rows); setArchErr(null) }, e => setArchErr(errText(e)))
+    }
+  }
 
   const open = useCallback((id: number | null) => {
     setPane('chat'); setCloseOpen(false)
@@ -312,16 +325,16 @@ export default function InboxClient() {
 
   // ---------- Список клиентов: отдельный экран, как список сделок ----------
   if (!selected) {
-    const tabs = [['missed', 'Перезвонить', missedCount], ['waiting', 'Ждут ответа', waitingCount], ['ball', 'Мяч у клиента', ballCount], ['all', 'Все', rows?.length ?? 0]] as const
+    const tabs = [['missed', 'Перезвонить', missedCount], ['waiting', 'Ждут ответа', waitingCount], ['ball', 'Мяч у клиента', ballCount], ['all', 'Все', rows?.length ?? 0], ['archive', 'Архив', archived?.length ?? null]] as const
     return (
       <div className="flex h-full justify-center bg-[var(--mg-fill2)] text-[var(--mg-label)]">
         <div className="flex w-full max-w-[880px] flex-col border-x border-[var(--mg-separator)] bg-[var(--mg-surface)]">
           <div className="flex flex-wrap gap-1 border-b border-[var(--mg-separator)] px-2.5 pb-2 pt-2.5">
             {tabs.map(([k, label, n]) => (
-              <button key={k} onClick={() => setFilter(k)}
+              <button key={k} onClick={() => pickFilter(k)}
                 className={`inline-flex h-6 items-center gap-[5px] whitespace-nowrap rounded-xl border px-[9px] text-[12px] ${filter === k ? 'border-[var(--mg-label)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface)] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]'}`}>
                 {label}
-                {rows && <span className={`min-w-[18px] rounded-[9px] px-[5px] text-center text-[11px] font-medium tabular-nums ${filter === k ? 'bg-[var(--mg-label2)] text-[var(--mg-separator)]' : k === 'missed' && n ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-separator)] text-[var(--mg-label2)]'}`}>{n}</span>}
+                {rows && n != null && <span className={`min-w-[18px] rounded-[9px] px-[5px] text-center text-[11px] font-medium tabular-nums ${filter === k ? 'bg-[var(--mg-onTint)]/25 text-[var(--mg-onTint)]' : k === 'missed' && n ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-separator)] text-[var(--mg-label2)]'}`}>{n}</span>}
               </button>
             ))}
           </div>
@@ -342,11 +355,14 @@ export default function InboxClient() {
           <div className="flex-1 overflow-y-auto">
             {err && <LoadFail title={rows ? 'Не обновилось' : 'Не загрузилось'} reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="m-3" />}
             {!rows && !err && <SkeletonRows n={8} />}
-            {rows && shown.length === 0 && (
-              <p className="p-6 text-center text-[var(--mg-label3)]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : filter === 'ball' ? 'Никто не молчит после вашего ответа.' : 'За 14 дней обращений нет.'}</p>
+            {filter === 'archive' && archErr && <LoadFail title="Архив не загрузился" reason={archErr} onRetry={() => { setArchErr(null); setArchived(null); pickFilter('archive') }} className="m-3" />}
+            {filter === 'archive' && !archived && !archErr && <SkeletonRows n={8} />}
+            {filter === 'archive' && archived && archived.length > 0 && <p className="border-b border-[var(--mg-separator)] px-3 py-1.5 text-[12px] text-[var(--mg-label3)]">Клиенты без событий дольше 14 дней (до 90): вопрос решён или уже не актуален. Напишет снова — вернётся во «Входящие» сам.</p>}
+            {rows && shown.length === 0 && (filter !== 'archive' || archived) && (
+              <p className="p-6 text-center text-[var(--mg-label3)]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : filter === 'ball' ? 'Никто не молчит после вашего ответа.' : filter === 'archive' ? 'В архиве пусто.' : 'За 14 дней обращений нет.'}</p>
             )}
             {shown.map(r => {
-              const isNew = r.waiting_since && waitKind(r) === 'new'
+              const isNew = r.waiting_since && waitKind(r) === 'new' && !r.has_history
               const ballDays = Math.floor((now - Date.parse(r.last_activity_at)) / 86_400_000)
               return (
                 <button
@@ -405,6 +421,8 @@ export default function InboxClient() {
   const firstAt = [firstItem?.occurred_at, loaded ? feed.contact.created_at : undefined].filter((x): x is string => !!x).sort()[0]
   const firstSeen = firstAt ? [`${loaded && feed.hasMore ? 'не позже ' : ''}${fmtDay(firstAt)}`, firstItem?.channel ? CH[firstItem.channel]?.label : null].filter(Boolean).join(' · ') : ''
   const amoWon = amo?.id === selected ? amo.deals.filter(d => d.won).length : 0
+  const otherDeals = (amo?.id === selected ? amo.deals.filter(d => d.id !== openDeal?.id).length : 0)
+    + (loaded ? (feed.deals ?? []).filter(d => d.system_of_record === 'app').length : 0)
   const appWon = loaded ? (feed.deals ?? []).filter(d => d.won_at).length : 0
   const pastOrders = amo?.id !== selected && !appWon ? '…' : amoWon + appWon > 0 ? `${amoWon + appWon} оплаченн${amoWon + appWon === 1 ? 'ый' : 'ых'}` : 'нет'
   const passportSeen = loaded && feed.items.some(i => hasPassport(i.text))
@@ -444,6 +462,9 @@ export default function InboxClient() {
                 ? <a href={openDeal.url} target="_blank" rel="noreferrer" className={`${DARK_BTN} inline-flex items-center`}>Сделка в amo ↗</a>
                 : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className={DARK_BTN}>В сделку</button>)}
             <a href="/calculator" className={`${DARK_BTN} inline-flex items-center`}>Посчитать</a>
+            {otherDeals > 0 && (
+              <button onClick={() => document.getElementById('other-deals')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className={DARK_BTN}>Другие сделки · {otherDeals}</button>
+            )}
             {loaded && !feed.contact.owner_user_id && (
               <button disabled={busy} onClick={() => act({ action: 'take' })} className={`${DARK_BTN} disabled:opacity-50`}>Взять себе</button>
             )}
@@ -472,7 +493,7 @@ export default function InboxClient() {
             line={nowLine({
               state: current?.state ?? null,
               paidStage,
-              waitingNew: !!current?.waiting_since && waitKind(current) === 'new',
+              waitingNew: !!current?.waiting_since && waitKind(current) === 'new' && !current.has_history,
               waitText: current?.waiting_since ? [...feed.items].reverse().find(i => i.direction === 'in' && i.kind === 'message' && i.text)?.text ?? null : null,
               ballDays: current && isBall(current, now) ? Math.floor((now - Date.parse(current.last_activity_at)) / 86_400_000) : null,
               task: task ? { title: task.title, due: fmtDue(task.due_at, now), late: dueState(task.due_at, now) === 'late' } : null,
@@ -588,7 +609,7 @@ export default function InboxClient() {
           )}
         </div>
 
-        <Composer key={selected} id={selected} enabled={loaded && !!feed.replyEnabled} channels={[...(loaded ? feed.channels : current?.channels ?? []), ...(amo?.id === selected && amo.amoEmail ? [{ kind: 'email', value: amo.amoEmail, label: null }] : [])]} lastChannel={current?.last_channel ?? null} onSent={() => setTick(t => t + 1)} />
+        <Composer key={selected} id={selected} enabled={loaded && !!feed.replyEnabled} channels={[...(loaded ? feed.channels : current?.channels ?? []), ...(amo?.id === selected && amo.amoEmail ? [{ kind: 'email', value: amo.amoEmail, label: null }] : [])]} lastChannel={current?.last_channel ?? null} clientName={loaded ? feed.contact.name : current?.name ?? null} onSent={() => setTick(t => t + 1)} />
       </section>
     </div>
   )
@@ -693,7 +714,7 @@ function OrderPanel({ items, amo, openDeal, appDeals, calcs }: {
       {amo?.error && <p className="mt-2 text-[12px] text-[var(--mg-red)]">Сделки amo не загрузились: {amo.error}</p>}
       {!amo && <p className="mt-2 text-[12px] text-[var(--mg-label3)]">Ищу сделки в amoCRM…</p>}
       {(otherAmo.length > 0 || app.length > 0) && (
-        <div className="mt-2.5 border-t border-[var(--mg-separator)] pt-2">
+        <div id="other-deals" className="mt-2.5 scroll-mt-4 border-t border-[var(--mg-separator)] pt-2">
           <div className="mb-1 text-[11px] text-[var(--mg-label3)]">Другие сделки</div>
           {app.map(d => (
             <a key={`a${d.id}`} href={`/deal/${d.id}`} className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
@@ -820,7 +841,16 @@ async function toJpeg(file: File): Promise<Blob> {
 // Поле внизу переписки, как в amo: «Чат» — канал клиента на выбор (WhatsApp, Telegram, MAX, Авито, почта),
 // «Примечание» — запись в карточке для сотрудников, клиенту не уходит. Пока владелец не включил
 // отправку (CRM_REPLY_ENABLED), чат копирует текст — отвечать в amoCRM; почта открывает письмо у сотрудника.
-function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; enabled: boolean; channels: Channel[]; lastChannel: string | null; onSent: () => void }) {
+function Composer({ id, enabled, channels, lastChannel, clientName, onSent }: { id: number; enabled: boolean; channels: Channel[]; lastChannel: string | null; clientName: string | null; onSent: () => void }) {
+  const [tpl, setTpl] = useState<{ list: ReplyTemplate[]; canShared: boolean; me: string | null } | null>(null)
+  const [tplEdit, setTplEdit] = useState(false)
+  useEffect(() => {
+    let live = true
+    getJson<{ templates: ReplyTemplate[]; canShared: boolean; me: string | null }>('/api/crm/templates')
+      .then(j => { if (live) setTpl({ list: j.templates, canShared: j.canShared, me: j.me }) }, () => {})
+    return () => { live = false }
+  }, [])
+  const tplTexts = tpl?.list.length ? tpl.list.map(t => t.text) : TEMPLATES
   const options = chatOptions(channels)
   const [mode, setMode] = useState<'chat' | 'note'>('chat')
   const [picked, setChat] = useState<ChatKind | null>(null)
@@ -916,11 +946,14 @@ function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; 
       </div>
       {!note && (
         <div className="flex gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none]">
-          {TEMPLATES.map(t => (
-            <button key={t} onClick={() => setText(t)} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-[9px] text-[12px] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]">{t}</button>
-          ))}
+          {tplTexts.map(t => {
+            const filled = fillTemplate(t, { client: clientName, manager: tpl?.me })
+            return <button key={t} onClick={() => setText(filled)} title={t} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-[9px] text-[12px] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]">{filled}</button>
+          })}
+          {tpl && <button onClick={() => setTplEdit(true)} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl px-[9px] text-[12px] text-[var(--mg-blue)] hover:underline">Шаблоны…</button>}
         </div>
       )}
+      {tplEdit && tpl && <TemplatesEditor init={tpl} onClose={list => { setTpl(t => t && list ? { ...t, list } : t); setTplEdit(false) }} />}
       {err && <p className="mb-1 text-[12px] text-[var(--mg-red)]">{err}</p>}
       {note && (files.length > 0 || uploading > 0) && (
         <div className="mb-1.5 flex flex-wrap gap-1.5">
@@ -1030,3 +1063,55 @@ function FeedSkeleton() {
     </div>
   )
 }
+
+// Правка шаблонов: свои — каждый, общие — владелец и РОП. {имя} и {менеджер} подставляются сами.
+function TemplatesEditor({ init, onClose }: { init: { list: ReplyTemplate[]; canShared: boolean }; onClose: (list: ReplyTemplate[] | null) => void }) {
+  const [list, setList] = useState(init.list)
+  const [draft, setDraft] = useState('')
+  const [shared, setShared] = useState(false)
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const call = (method: string, body?: object, q = '') => {
+    setBusy(true); setErr(null)
+    fetch(`/api/crm/templates${q}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setList(j.templates); setDraft(''); setEditing(null) })
+      .catch(e => setErr(errText(e))).finally(() => setBusy(false))
+  }
+  return (
+    <div className="fixed inset-0 z-[70] grid place-items-center bg-black/30 p-4" onClick={() => onClose(list)}>
+      <div role="dialog" aria-label="Шаблоны ответов" onClick={e => e.stopPropagation()} className="max-h-[80vh] w-full max-w-[560px] overflow-y-auto rounded-[16px] bg-[var(--mg-surface)] p-4 shadow-[var(--mg-shadowCard)]">
+        <div className="mb-1 flex items-center"><h2 className="flex-1 text-[16px] font-semibold">Шаблоны ответов</h2><button onClick={() => onClose(list)} className="text-[13px] text-[var(--mg-label2)]">Готово</button></div>
+        <p className="mb-3 text-[12px] text-[var(--mg-label3)]">{'{имя}'} — имя клиента (нет имени — обращение убирается), {'{менеджер}'} — ваше имя. Общие видит вся команда{init.canShared ? '' : ', правит РОП'}.</p>
+        {err && <p className="mb-2 text-[12px] text-[var(--mg-red)]">{err}</p>}
+        <ul className="divide-y divide-[var(--mg-separator)]">
+          {list.map(t => {
+            const can = t.mine || (t.shared && init.canShared)
+            return (
+              <li key={t.id} className="flex items-start gap-2 py-2 text-[13px]">
+                {editing?.id === t.id
+                  ? <textarea value={editing.text} onChange={e => setEditing({ id: t.id, text: e.target.value })} rows={2} className="min-w-0 flex-1 rounded-[8px] border border-[var(--mg-separator)] bg-transparent px-2 py-1" />
+                  : <span className="min-w-0 flex-1">{t.text}</span>}
+                <span className="shrink-0 text-[11px] text-[var(--mg-label3)]">{t.shared ? 'общий' : 'мой'}</span>
+                {can && (editing?.id === t.id
+                  ? <button disabled={busy} onClick={() => call('PATCH', editing)} className="shrink-0 text-[12px] text-[var(--mg-blue)]">Сохранить</button>
+                  : <>
+                      <button onClick={() => setEditing({ id: t.id, text: t.text })} className="shrink-0 text-[12px] text-[var(--mg-blue)]">Изменить</button>
+                      <button disabled={busy} onClick={() => call('DELETE', undefined, `?id=${t.id}`)} className="shrink-0 text-[12px] text-[var(--mg-red)]">Удалить</button>
+                    </>)}
+              </li>
+            )
+          })}
+        </ul>
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--mg-separator)] pt-3">
+          <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2} placeholder="Новый шаблон, например: Здравствуйте, {имя}! Отправляю КП" className="rounded-[8px] border border-[var(--mg-separator)] bg-transparent px-2 py-1.5 text-[13px]" />
+          <div className="flex items-center gap-3">
+            {init.canShared && <label className="flex items-center gap-1.5 text-[12.5px] text-[var(--mg-label2)]"><input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />для всей команды</label>}
+            <button disabled={busy || !draft.trim()} onClick={() => call('POST', { text: draft, shared })} className="ml-auto rounded-[8px] bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] text-[var(--mg-onTint)] disabled:opacity-40">Добавить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
