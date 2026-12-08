@@ -5,6 +5,7 @@ import { avitoSendMessage, isAvitoConfigured } from '@/lib/avito'
 import { notifyAdmins } from '@/lib/telegram'
 import { isBotEnabled } from '@/lib/aiKillSwitch'
 import { decideNextAction } from '@/lib/avito/dispatcher'
+import { dealAmount, isBigDeal } from '@/lib/avito/bigDeal'
 import { FLAG_BY_KEY, type LeadFlags, type FlagKey } from '@/lib/avito/flags'
 import { getRelevantExamples } from '@/lib/avito/managerExamples'
 import { loadBotKnowledge, recordKnowledgeGap } from '@/lib/knowledge/aiKnowledge'
@@ -296,6 +297,14 @@ export async function POST(req: NextRequest) {
   for (const [k, v] of Object.entries(turn.flags)) {
     if (v && !prevFlags[k as FlagKey]) { mergedFlags[k as FlagKey] = true; newlySet.push(k as FlagKey) }
   }
+  // Крупная сделка (от 100 000 ₽): Иван ведёт дальше, менеджер сразу видит её в карточке
+  // и в Telegram и может подключиться (решение владельца 07.12.2026).
+  const amount = dealAmount(
+    (patch.est_amount as number | undefined) ?? (lead.est_amount as number | null),
+    (turn.extracted.budget ?? lead.budget) as string | null,
+  )
+  const becameBig = isBigDeal(amount) && !prevFlags.big_deal
+  if (becameBig) { mergedFlags.big_deal = true; newlySet.push('big_deal') }
   // Диспетчер: детерминированное решение по флагам (робот ведёт зону «Квалификация»).
   const dispatch = decideNextAction(mergedFlags)
   const sc = dispatch.score
@@ -312,7 +321,8 @@ export async function POST(req: NextRequest) {
   const handoff = dispatch.action === 'handoff' || dispatch.action === 'close_measure' || turn.needs_human
   const measureClosed = dispatch.action === 'close_measure'
   if (measureClosed) {
-    patch.stage = dispatch.stage
+    // Этап «Замер назначен» ставит менеджер, когда подтвердит время (решение 07.12).
+    if (dispatch.stage) patch.stage = dispatch.stage
     patch.qualified = true
   } else if (dispatch.action === 'disqualify') {
     patch.status = 'lost'
@@ -372,7 +382,7 @@ export async function POST(req: NextRequest) {
 
   // Клиенту, которого отдаём менеджеру, бот вопросов больше не задаёт.
   const hasPhone = !!(turn.extracted.phone ?? lead.phone)
-  const reply = handoff ? handoffReply(turn.reply, hasPhone) : turn.reply
+  const reply = handoff ? handoffReply(turn.reply, hasPhone, measureClosed) : turn.reply
 
   await service.from('crm_lead_events').insert({ lead_id: leadId, kind: 'message', text: `БОТ: ${reply}`, author: 'AI' })
   if (isAvitoConfigured() && v.user_id != null) {
@@ -397,8 +407,17 @@ export async function POST(req: NextRequest) {
     }).eq('id', leadId)
   }
 
+  if (becameBig && !handoff && dispatch.action !== 'disqualify') {
+    await notifyAdmins([
+      '💎 <b>Авито: крупная сделка</b>',
+      `Около ${Math.round(amount!).toLocaleString('ru-RU')} ₽. Иван продолжает подготовку, можно подключиться.`,
+      [turn.extracted.name ?? lead.name, turn.extracted.product ?? lead.product, turn.extracted.sizes ?? lead.sizes].filter(Boolean).join(' · '),
+      `Карточка: ${appUrl(`/crm/${leadId}`)}`,
+    ].filter(Boolean).join('\n')).catch(() => {})
+  }
+
   if (handoff || (becameQualified && dispatch.action !== 'disqualify')) {
-    const title = measureClosed ? '🎯 <b>Авито: клиент готов на замер</b>'
+    const title = measureClosed ? '🎯 <b>Авито: клиент готов на замер — подтвердите время</b>'
       : handoff ? '🤝 <b>Авито: клиент передан менеджеру</b>'
       : '⭐ <b>Авито: новый целевой клиент</b>'
     const setFlags = Object.keys(mergedFlags)
@@ -409,7 +428,8 @@ export async function POST(req: NextRequest) {
       handoff ? `Почему: ${turn.needs_human && dispatch.action !== 'handoff' && !measureClosed ? 'нужен человек' : sc.reason}` : '',
       [turn.extracted.name ?? lead.name, turn.extracted.phone ?? lead.phone].filter(Boolean).join(' · '),
       [turn.extracted.product ?? lead.product, turn.extracted.sizes ?? lead.sizes].filter(Boolean).join(' · '),
-      `Портрет: ${sc.coreDone}/${sc.coreTotal}`,
+      `${mergedFlags.b2b ? 'Заказ' : 'Портрет'}: ${sc.coreDone}/${sc.coreTotal}`,
+      mergedFlags.big_deal ? '💎 Крупная сделка (от 100 000 ₽)' : '',
       setFlags.length ? `Флаги: ${setFlags.join(', ')}` : '',
       '',
       `Карточка: ${appUrl(`/crm/${leadId}`)}`,

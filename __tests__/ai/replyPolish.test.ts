@@ -55,3 +55,26 @@ describe('polishReply', () => {
     expect(polishReply('<parameter name="x">').text).toBe('')
   })
 })
+
+import { handoffReply, turnBrief } from '@/lib/ai-tools/avitoManagerRuntime'
+
+describe('профиль продажника: передача и брифинг', () => {
+  it('при замере Иван не обещает время — подтверждает менеджер', () => {
+    const r = handoffReply('Отлично, замер назначен на среду. До встречи!', true, true)
+    expect(r).not.toMatch(/назначен/)
+    expect(r).toContain('подтвердит время замера')
+  })
+
+  it('B2C: после размеров — сверка стекла и фурнитуры', () => {
+    const b = turnBrief({ product: true, sizes: true }, {}, 120)
+    expect(b).toContain('Иван B2C')
+    expect(b).toMatch(/Для уточнения/)
+  })
+
+  it('B2B: спрашивает следующий неясный параметр, найденное в тексте не спрашивает', () => {
+    const b = turnBrief({ b2b: true, spec_kind: true }, {}, 120, ['стекло'])
+    expect(b).toContain('Иван B2B')
+    expect(b).toContain('какая толщина')
+    expect(b).toContain('уже ясно (не спрашивай): стекло')
+  })
+})
