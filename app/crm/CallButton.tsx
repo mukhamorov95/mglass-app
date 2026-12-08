@@ -27,9 +27,9 @@ export default function CallButton({ dealId, phone, compact, primary, noMobile, 
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <button onClick={call} disabled={state.kind === 'busy'}
         className={dark
-          ? `h-6 rounded-[8px] border px-2 text-[12px] disabled:opacity-50 ${dark === 'pri' ? 'border-[var(--mg-fill2)] bg-[var(--mg-fill2)] text-[var(--mg-label)]' : 'border-[var(--mg-label2)] bg-[var(--mg-label)] text-[var(--mg-fill2)]'}`
+          ? `h-6 rounded-[8px] border px-2 text-[12px] disabled:opacity-50 ${dark === 'pri' ? 'border-[var(--mg-fill2)] bg-[var(--mg-fill2)] text-[var(--mg-label)]' : 'border-[var(--mg-label2)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]'}`
           : primary
-          ? 'h-6 rounded-[8px] border border-[var(--mg-label)] bg-[var(--mg-label)] px-2 text-[12px] text-white hover:bg-[var(--mg-label)] disabled:opacity-50'
+          ? 'h-6 rounded-[8px] border border-[var(--mg-tint)] bg-[var(--mg-tint)] px-2 text-[12px] text-[var(--mg-onTint)] hover:bg-[var(--mg-tint)] disabled:opacity-50'
           : `rounded-lg border border-[var(--mg-separator)] px-2.5 py-1 text-[13px] hover:border-[var(--mg-label3)] disabled:opacity-50 ${compact ? 'text-[var(--mg-label2)]' : 'font-medium text-[var(--mg-label)]'}`}>
         {state.kind === 'busy' ? 'Соединяю…' : 'Позвонить'}
       </button>
