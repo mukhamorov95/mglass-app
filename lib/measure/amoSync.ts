@@ -10,7 +10,8 @@
 // Правила:
 //  · «Замер назначен» — новая заявка, если у сделки нет открытой (new/scheduled/issue).
 //    Был проведённый замер по этой сделке — новая заявка повторная.
-//  · «Замер проведён» — открытая заявка закрывается как проведённая; открытой нет
+//  · «Замер проведён» или любой этап дальше (см. measureStageIds) — открытая заявка
+//    закрывается как проведённая; открытой нет
 //    (сделку двинули мимо «назначен» или до запуска синхронизации) — создаётся сразу
 //    проведённой, чтобы замер попал в статистику.
 //  · «Закрыто и не реализовано» — открытая заявка отменяется.
@@ -22,6 +23,7 @@ import { normalizeStageName } from '@/lib/salesZones'
 
 export const OPEN_STATUSES = new Set(['new', 'scheduled', 'issue'])
 export const AMO_LOST = 143
+export const AMO_WON = 142
 
 export type LeadStatusValue = { lead_status?: { id: number; pipeline_id: number } }[]
 
@@ -40,7 +42,10 @@ export type ExistingRequest = {
   status: string
 }
 
-export type StageIds = { pipelineId: number; assigned: Set<number>; done: Set<number> }
+// done — этапы, на которых замер считается проведённым; measured — сам «Замер проведён»:
+// только он создаёт проведённую заявку, если открытой не было (иначе любая сделка,
+// ушедшая в КП без замера, родила бы замер).
+export type StageIds = { pipelineId: number; assigned: Set<number>; done: Set<number>; measured: Set<number> }
 
 export type CreateAction = {
   kind: 'create'
@@ -56,16 +61,22 @@ export type CloseAction = { kind: 'close'; requestId: number; leadId: number; do
 export type CancelAction = { kind: 'cancel'; requestId: number; leadId: number; at: number }
 export type Action = CreateAction | CloseAction | CancelAction
 
-/** id этапов «Замер назначен» и «Замер проведён» в воронке «Продажи» — по имени, как в SYSTEM.md. */
-export function measureStageIds(pipeline: { id: number; _embedded?: { statuses?: { id: number; name: string }[] } }): StageIds {
-  const assigned = new Set<number>(), done = new Set<number>()
+/** «Замер назначен» — по имени, как в SYSTEM.md. «Проведён» — любой этап воронки дальше
+ * него по порядку amo, и «Успешно реализовано»: менеджеры часто переводят сделку сразу в
+ * «Согласование после замера» или «КП отправлено», минуя «Замер проведён» (первый прогон
+ * 08.12: 41 из 42 заявок за 30 дней остались открытыми). */
+export function measureStageIds(pipeline: { id: number; _embedded?: { statuses?: { id: number; name: string; sort?: number }[] } }): StageIds {
+  const assigned = new Set<number>(), done = new Set<number>(), measured = new Set<number>()
   const A = normalizeStageName('Замер назначен'), D = normalizeStageName('Замер проведён')
-  for (const s of pipeline._embedded?.statuses ?? []) {
-    const n = normalizeStageName(s.name)
-    if (n === A) assigned.add(s.id)
-    else if (n === D) done.add(s.id)
+  const statuses = pipeline._embedded?.statuses ?? []
+  const at = statuses.filter(s => normalizeStageName(s.name) === A)
+  for (const s of at) assigned.add(s.id)
+  if (at.length) {
+    const edge = Math.max(...at.map(s => s.sort ?? 0))
+    for (const s of statuses) if (s.id !== AMO_LOST && !assigned.has(s.id) && (s.id === AMO_WON || (s.sort ?? 0) > edge)) done.add(s.id)
   }
-  return { pipelineId: pipeline.id, assigned, done }
+  for (const s of statuses) if (normalizeStageName(s.name) === D) { measured.add(s.id); done.add(s.id) }
+  return { pipelineId: pipeline.id, assigned, done, measured }
 }
 
 type LeadReq = { ref: ExistingRequest | CreateAction; open: boolean; done: boolean }
@@ -112,8 +123,9 @@ export function planMeasureSync(events: AmoStatusEvent[], existing: ExistingRequ
         open.done = true
         if ('kind' in open.ref) { open.ref.doneEventId = e.id; open.ref.doneAt = e.created_at }
         else actions.push({ kind: 'close', requestId: open.ref.id, leadId: e.entity_id, doneEventId: e.id, doneAt: e.created_at })
-      } else if (list.length && list[list.length - 1].done) {
-        // Последнюю заявку уже отметил проведённой сам замерщик — второй замер не рождаем.
+      } else if (!stages.measured.has(ls.id) || (list.length && list[list.length - 1].done)) {
+        // Сделку двинули дальше без заявки — замера могло не быть. Или последнюю заявку
+        // уже отметил проведённой сам замерщик — второй замер не рождаем.
         continue
       } else {
         const c: CreateAction = {

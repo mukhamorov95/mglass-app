@@ -66,6 +66,28 @@ export async function syncMeasuresFromAmo(svc: SupabaseClient, opts: { days: num
   if (!stages.assigned.size) throw new Error('В воронке «Продажи» нет этапа «Замер назначен»')
 
   const events = await statusEvents(from, now)
+
+  // Открытые заявки старше окна: их сделку могли двинуть дальше давно — догружаем
+  // события именно этих сделок с момента заявки (amo фильтрует по 10 сделок за запрос).
+  const { data: openRows, error: openErr } = await svc.from('measure_requests')
+    .select('amo_lead_id, created_at').not('amo_lead_id', 'is', null).in('status', [...OPEN_STATUSES])
+  if (openErr) throw new Error(`Открытые заявки не прочитаны: ${openErr.message}`)
+  const inWindow = new Set(events.map(e => e.entity_id))
+  const stale = (openRows ?? []).filter(r => !inWindow.has(Number(r.amo_lead_id)))
+  if (stale.length) {
+    const since = Math.min(...stale.map(r => Math.floor(Date.parse(r.created_at as string) / 1000))) - 3600
+    const seen = new Set(events.map(e => e.id))
+    for (const part of chunks([...new Set(stale.map(r => Number(r.amo_lead_id)))], 10)) {
+      const got = await amoGetAll<AmoStatusEvent>('/events', {
+        'filter[entity]': 'lead',
+        'filter[entity_id][]': part.map(String),
+        'filter[type][]': ['lead_status_changed'],
+        'filter[created_at][from]': String(since),
+        'filter[created_at][to]': String(now),
+      }, 'events')
+      for (const e of got) if (!seen.has(e.id)) { seen.add(e.id); events.push(e) }
+    }
+  }
   const leadIds = [...new Set(events.map(e => e.entity_id))]
 
   const existing: ExistingRequest[] = []
