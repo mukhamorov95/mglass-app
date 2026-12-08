@@ -140,8 +140,10 @@ export async function upsertSaleFromContract(
   opts: { paidAt: string; manager?: string | null; actorName?: string | null },
 ): Promise<number | null> {
   const { data: existing } = await svc.from('crm_sales')
-    .select('id, sale_date, calculation_id').eq('contract_id', contract.id).maybeSingle()
-  const prev = existing as { id: number; sale_date: string; calculation_id: number | null } | null
+    .select('id, sale_date, calculation_id, import_batch').eq('contract_id', contract.id).maybeSingle()
+  const prev = existing as { id: number; sale_date: string; calculation_id: number | null; import_batch: string | null } | null
+  // Строку уже приняла книга владельца — она источник правды, поля не переписываем.
+  if (prev?.import_batch) return prev.id
 
   const row = {
     contract_id: contract.id,
