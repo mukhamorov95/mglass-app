@@ -250,13 +250,13 @@ export default function PipelineClient() {
     <div className="flex h-full flex-col bg-[#f5f5f3] text-[#111110]">
       <div className="flex flex-wrap items-center gap-2.5 border-b border-[#e4e4e0] bg-white px-3 py-2.5 md:px-4">
         <div ref={boxRef} className="relative min-w-0 max-w-[520px] flex-1">
-          <div className="flex h-8 cursor-text items-center gap-2 rounded-md border border-[#e4e4e0] bg-white px-2.5" onClick={() => setOpen(true)}>
+          <div className="flex h-8 cursor-text items-center gap-2 overflow-hidden rounded-md border border-[#e4e4e0] bg-white px-2.5" onClick={() => setOpen(true)}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#9a9a95" strokeWidth="1.6" className="flex-none"><circle cx="7" cy="7" r="5" /><path d="M11 11l3.5 3.5" /></svg>
-            {chips.map(c => <span key={c} className="whitespace-nowrap rounded bg-[#ecece8] px-1.5 text-[12px]">{c}</span>)}
+            {chips.map(c => <span key={c} title={c} className="min-w-0 shrink truncate whitespace-nowrap rounded bg-[#ecece8] px-1.5 text-[12px]">{c}</span>)}
             <input value={q} onChange={e => setQ(e.target.value)} onFocus={() => setOpen(true)}
               placeholder={chips.length ? '' : 'Поиск и фильтр'}
-              className="min-w-[80px] flex-1 bg-transparent text-[13px] outline-none placeholder:text-[#9a9a95]" />
-            {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">сбросить</button>}
+              className="min-w-[40px] flex-1 bg-transparent text-[13px] outline-none placeholder:text-[#9a9a95]" />
+            {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="flex-none text-[12px] text-[#9a9a95] hover:text-[#111110]">сбросить</button>}
           </div>
           {open && board && (
             <div className="crm-in absolute left-0 top-10 z-40 flex max-h-[calc(100vh-130px)] w-[1040px] max-w-[96vw] flex-col rounded-lg border border-[#e4e4e0] bg-white shadow-[0_12px_32px_rgba(0,0,0,.12)]">
