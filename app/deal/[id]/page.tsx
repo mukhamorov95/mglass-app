@@ -159,13 +159,13 @@ export default function DealPage() {
     setLoading(true)
     try {
       const r = await fetch(`/api/deals/${id}`)
-      const j = await r.json().catch(() => ({}))
       if (!r.ok) {
         setError(r.status === 403 ? 'Нет доступа к этой сделке'
           : r.status === 404 ? 'Сделка не найдена'
-          : `Не удалось загрузить сделку: ${await responseError(r)}. Обновите страницу.`)
+          : `Не удалось загрузить сделку: ${await responseError(r)}`)
         return
       }
+      const j = await r.json()
       setDeal(j.deal); setCalcs(j.calculations ?? []); setSiblings(j.siblings ?? []); setSiteLeads(j.siteLeads ?? [])
       setStage(j.stage ?? null); setMoney(j.money ?? null); setFunnelStages(j.funnelStages ?? null)
       setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '', product: j.deal.product ?? '', price: j.deal.price != null ? String(j.deal.price) : '' })

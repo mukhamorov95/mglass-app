@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { fmtDue, kindLabel, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 import { defaultNextStep, NextStepPicker, type NextStepValue } from '@/app/crm/NextStepPicker'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 // CRM 10.1: «Следующий шаг» сделки. У открытой сделки всегда есть дело с датой;
 // выполнил — записал результат и сразу назначил, что дальше.
@@ -20,9 +21,8 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
   const [now, setNow] = useState(() => Date.now())
 
   const load = useCallback(() =>
-    fetch(`/api/crm/deals/${dealId}/tasks`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j.tasks as DealTask[] })
-      .then(t => { setTasks(t); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message)), [dealId])
+    loadJson<{ tasks: DealTask[] }>(`/api/crm/deals/${dealId}/tasks`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setTasks(r.data.tasks); setErr(null); setNow(Date.now()) }), [dealId])
   useEffect(() => { load() }, [load])
 
   const call = async (url: string, method: string, body: unknown) => {

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import type { FeedActivity, FeedEntry, FeedStage } from '@/lib/crm/dealFeed'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 // CRM 10.4: вся история клиента в карточке сделки — звонки, переписка, смены этапа.
 // Раньше за этим надо было идти во «Входящие» или в amo.
@@ -32,9 +33,8 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
   const [all, setAll] = useState(false)
 
   const load = useCallback(() =>
-    fetch(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Data })
-      .then(d => { setData(d); setErr(null) }, e => setErr((e as Error).message)), [dealId])
+    loadJson<Data>(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null) }), [dealId])
   useEffect(() => { load() }, [load, reloadKey])
 
   const head = (
