@@ -47,14 +47,14 @@ export function parseListings(md: string): ListingCard[] {
   if (!tailBlock) throw new Error('LISTINGS.md: не найден «Общий хвост описания»')
   const tail = unwrap(tailBlock[1])
 
-  const rows = [...md.matchAll(/^\| (\d) \| ([^|]+)\| ([^|]+)\| ([^|]+)\|$/gm)]
+  const rows = [...md.matchAll(/^\| (\d{1,2}) \| ([^|]+)\| ([^|]+)\| ([^|]+)\|$/gm)]
   if (!rows.length) throw new Error('LISTINGS.md: не найдена сетка объявлений')
 
   // Текст объявления — первый блок кода в его разделе. У некоторых объявлений между
   // заголовком и текстом стоит абзац про категорию, поэтому до блока пропускаем что угодно,
   // но не выходим за пределы раздела: следующий «### » принадлежит уже другому объявлению.
   const bodies = new Map<string, string>()
-  for (const m of md.matchAll(/^### (\d)\. (?:(?!^### )[\s\S])*?```\n([\s\S]*?)```/gm)) {
+  for (const m of md.matchAll(/^### (\d{1,2})\. (?:(?!^### )[\s\S])*?```\n([\s\S]*?)```/gm)) {
     if (!bodies.has(m[1])) bodies.set(m[1], m[2])
   }
 
