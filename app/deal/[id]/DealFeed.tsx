@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import type { FeedActivity, FeedEntry, FeedStage } from '@/lib/crm/dealFeed'
+import { Bar, LoadFail } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 // CRM 10.4: вся история клиента в карточке сделки — звонки, переписка, смены этапа.
 // Раньше за этим надо было идти во «Входящие» или в amo.
@@ -31,9 +33,8 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
   const [all, setAll] = useState(false)
 
   const load = useCallback(() =>
-    fetch(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Data })
-      .then(d => { setData(d); setErr(null) }, e => setErr((e as Error).message)), [dealId])
+    loadJson<Data>(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null) }), [dealId])
   useEffect(() => { load() }, [load, reloadKey])
 
   const head = (
@@ -49,8 +50,8 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
     </div>
   )
 
-  if (err) return <div className="space-y-2">{head}<p className="text-[13px] text-[#a3322a]">Не загрузилась: {err}</p></div>
-  if (!data) return <div className="space-y-2">{head}<p className="text-[13px] text-[#9a9a95]">Загружаю…</p></div>
+  if (err) return <div className="space-y-2">{head}<LoadFail title="История не загрузилась" reason={err} onRetry={() => { setErr(null); load() }} /></div>
+  if (!data) return <div className="space-y-2">{head}<div role="status" aria-label="Загружаю" className="space-y-2 py-1">{[70, 50, 62].map((w, i) => <Bar key={i} w={`${w}%`} h={11} />)}</div></div>
 
   const shown = all ? data.entries : data.entries.slice(-SHOW)
   const hidden = data.entries.length - shown.length
@@ -68,9 +69,11 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
         </button>
       )}
       {all && data.truncated && <p className="text-center text-[11.5px] text-[#9a9a95]">Показаны последние 200 событий; всё — во «Входящих».</p>}
-      <div className="max-h-[520px] overflow-y-auto rounded-xl bg-[#f5f5f3] px-3 py-2">
-        {shown.map(e => e.type === 'stage' ? <StageRow key={e.key} s={e.item} /> : <ActivityRow key={e.key} a={e.item} />)}
-      </div>
+      {shown.length > 0 && (
+        <div className="max-h-[520px] overflow-y-auto rounded-lg bg-[#f5f5f3] px-3 py-2">
+          {shown.map(e => e.type === 'stage' ? <StageRow key={e.key} s={e.item} /> : <ActivityRow key={e.key} a={e.item} />)}
+        </div>
+      )}
     </div>
   )
 }
@@ -78,7 +81,7 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
 function Pill({ children, red }: { children: React.ReactNode; red?: boolean }) {
   return (
     <div className="my-1.5 flex justify-center">
-      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-red-50 text-red-700' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>{children}</span>
+      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-[#fdecea] text-[#b42318]' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>{children}</span>
     </div>
   )
 }

@@ -55,7 +55,7 @@ export type TierConfig = {
   hwMultiplier: number    // коэффициент к hardwareBase
   expensesPercent: number // процент расходов
   colors: string[]        // доступные цвета
-  mountingPerElement?: number // цена монтажа за элемент; если задана — вместо услуги (бюджет = 4000)
+  mountingPerElement?: number // цена монтажа за элемент; если задана — вместо услуги
 }
 
 export const TIER_CONFIGS: TierConfig[] = [
@@ -67,7 +67,6 @@ export const TIER_CONFIGS: TierConfig[] = [
     hwMultiplier: 0.60,
     expensesPercent: 33,
     colors: ['chrome', 'black', 'white'],
-    mountingPerElement: 4000,
   },
   {
     value: 'standard',
@@ -190,7 +189,9 @@ export function calculateShower(
 
   if (withMounting && mountingSvc) {
     const tierCfg = TIER_CONFIGS.find(t => t.value === inputs.tier)
-    // Бюджетный класс — монтаж по фиксированной цене за элемент; стандарт — по услуге.
+    // Монтаж — по услуге за каждое стекло (решение владельца 08.12.2026: клиенту 6500 ₽
+    // за стекло в любом классе, монтажникам 4500 ₽). Бюджетные 4000 ₽ в коде сняты.
+    // mountingPerElement оставлен для класса, которому владелец задаст свою цену.
     const price = tierCfg?.mountingPerElement ?? (mountingSvc.sale_price ?? mountingSvc.cost_price)
     serviceLines.push({
       name: 'Монтаж',

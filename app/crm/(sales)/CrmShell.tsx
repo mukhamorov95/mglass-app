@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SEARCH_OPEN_EVENT } from '@/lib/search'
 import { SOFT_LIMIT_MIN, workMinutesBetween } from '@/lib/crm/responseTimer'
 
@@ -37,13 +37,25 @@ export default function CrmShell({ userName, children }: { userName: string; chi
     return () => { alive = false; clearInterval(t) }
   }, [])
 
+  // Меню приложения лежит под слоем CRM и не видно, но ловило Tab и скринридер (34 пункта до вкладок CRM).
+  // Закрываем его, пока открыт /crm/*; при уходе со страницы атрибут снимается. Палитра ⌘K — после <main>, не трогается.
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const main = rootRef.current?.closest('main')
+    const hidden: Element[] = []
+    for (let el = main?.previousElementSibling; el; el = el.previousElementSibling) {
+      if (!el.hasAttribute('inert')) { el.setAttribute('inert', ''); hidden.push(el) }
+    }
+    return () => hidden.forEach(el => el.removeAttribute('inert'))
+  }, [])
+
   const active = VIEWS.find(v => path === v.href || path.startsWith(v.href + '/'))?.href
   const when = now.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
   const initial = (userName[0] ?? '·').toUpperCase()
   const cnt = urgent ? <span className="min-w-[18px] rounded-full bg-[#fdecea] px-[5px] text-center text-[11px] font-medium tabular-nums text-[#b42318]">{urgent}</span> : null
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-[#f5f5f3] text-[13px] leading-[1.45] text-[#111110]">
+    <div ref={rootRef} className="fixed inset-0 z-[60] flex flex-col bg-[#f5f5f3] text-[13px] leading-[1.45] text-[#111110] [&_button:not(:disabled)]:cursor-pointer [&_:is(a,button,summary,[role=button]):focus-visible]:outline-2 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-offset-1 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-[#111110]">
       <header className="flex h-12 flex-none items-center gap-4 border-b border-[#e4e4e0] bg-white px-3.5 md:px-4">
         <div className="flex items-center gap-2 whitespace-nowrap font-semibold">
           <Link href="/" title="Вернуться в приложение" className="-ml-1 grid h-7 w-6 place-items-center rounded-md text-[#9a9a95] hover:bg-[#f5f5f3] hover:text-[#111110]">

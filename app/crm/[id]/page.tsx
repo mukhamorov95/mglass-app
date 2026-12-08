@@ -398,13 +398,13 @@ export default function LeadDetailPage() {
   if (loading) return <div className="min-h-screen bg-[#f8f8f7] p-6 text-[13px] text-[#9a9a95]">Загрузка…</div>
   if (denied) return (
     <div className="min-h-screen bg-[#f8f8f7] p-6">
-      <Link href="/crm" className="text-[13px] text-[#0071e3]">← Воронка</Link>
+      <Link href="/crm/leads" className="text-[13px] text-[#0071e3]">← Воронка</Link>
       <p className="mt-4 text-[14px] text-[#111110]">Этот лид назначен другому менеджеру — доступа нет.</p>
     </div>
   )
   if (!lead) return (
     <div className="min-h-screen bg-[#f8f8f7] p-6">
-      <Link href="/crm" className="text-[13px] text-[#0071e3]">← Воронка</Link>
+      <Link href="/crm/leads" className="text-[13px] text-[#0071e3]">← Воронка</Link>
       <p className="mt-4 text-[14px] text-[#111110]">Лид не найден.</p>
     </div>
   )
@@ -418,7 +418,7 @@ export default function LeadDetailPage() {
         {/* Шапка */}
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <div className="flex items-center gap-3">
-            <Link href="/crm" className="text-[13px] text-[#0071e3] hover:underline">← Воронка</Link>
+            <Link href="/crm/leads" className="text-[13px] text-[#0071e3] hover:underline">← Воронка</Link>
             <h1 className="text-[18px] font-semibold text-[#111110]">{lead.qualified && '⭐ '}{lead.name || lead.order_no || `Лид #${lead.id}`}</h1>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#f0f0ec] text-[#6b6b66]">{SOURCE_LABEL[lead.source]}</span>
             {lead.status === 'won' && <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Сделка</span>}

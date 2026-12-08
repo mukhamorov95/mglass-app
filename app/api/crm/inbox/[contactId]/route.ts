@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server'
-import { requireOwner } from '@/lib/apiAuth'
+import { requireCrmActor, guardContact } from '@/lib/crm/crmActor'
 import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
 import { replyEnabled } from '@/lib/crm/reply'
+import { NOTE_BUCKET } from '@/lib/crm/noteFiles'
+import { viaSupabaseProxy } from '@/lib/supabaseProxy'
 
 // Вся переписка и звонки одного клиента — правая часть «Входящих». Ответить клиенту отсюда
 // пока нельзя, менеджеры отвечают из amoCRM (решение 07.12). Действия (POST) меняют только
@@ -11,11 +13,13 @@ import { replyEnabled } from '@/lib/crm/reply'
 const PAGE = 300
 
 export async function GET(req: Request, { params }: { params: Promise<{ contactId: string }> }) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
 
   const id = Number((await params).contactId)
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Неверный клиент' }, { status: 400 })
+  const hidden = await guardContact(actor, id)
+  if (hidden) return hidden
   const before = new URL(req.url).searchParams.get('before')
 
   const sb = createServiceClient()
@@ -36,6 +40,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ contactI
   const { data: items, error } = await q
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
+  // Вложения примечаний лежат в закрытом хранилище: ссылка на час, через прокси приложения.
+  type Att = { path?: string; uri?: string }
+  const paths = (items ?? []).flatMap(i => (Array.isArray(i.attachments) ? (i.attachments as Att[]) : []).map(a => a.path).filter((p): p is string => !!p))
+  if (paths.length) {
+    const { data: signed } = await sb.storage.from(NOTE_BUCKET).createSignedUrls(paths, 3600)
+    const url = new Map((signed ?? []).flatMap(s => (s.signedUrl && s.path ? [[s.path, viaSupabaseProxy(s.signedUrl)] as const] : [])))
+    for (const i of items ?? []) if (Array.isArray(i.attachments)) i.attachments = (i.attachments as Att[]).map(a => (a.path ? { ...a, uri: url.get(a.path) } : a))
+  }
+
   return NextResponse.json({
     contact: contact.data,
     channels: channels.data ?? [],
@@ -54,8 +67,8 @@ type Action = { action: 'take' } | { action: 'assign'; userId: string | null } |
 // «Закрыто без ответа» пишется как исходящее от человека (direction='out', author_kind='manager'),
 // поэтому сбрасывает ожидание тем же правилом crm_inbox, что и настоящий ответ.
 export async function POST(req: Request, { params }: { params: Promise<{ contactId: string }> }) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
   const user = await getSessionUser()
   if (!user) return NextResponse.json({ error: 'Нужно войти' }, { status: 401 })
 
@@ -65,6 +78,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ contact
   if (!body || !['take', 'assign', 'close'].includes(body.action)) {
     return NextResponse.json({ error: 'Неизвестное действие' }, { status: 400 })
   }
+  const hidden = await guardContact(actor, id)
+  if (hidden) return hidden
+  // Закреплять и передавать клиентов — руководитель; менеджер свой клиент может только закрыть без ответа.
+  if (body.action !== 'close' && !actor.seeAll) return NextResponse.json({ error: 'Передать клиента может руководитель' }, { status: 403 })
 
   const sb = createServiceClient()
   const { data: me } = await sb.from('users').select('name').eq('id', user.id).maybeSingle()

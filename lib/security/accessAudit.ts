@@ -71,6 +71,8 @@ export const SENSITIVE_TABLES = new Set([
   'pbx_calls',        // все звонки АТС: телефоны клиентов, кто и сколько говорил
   'inbound_events',   // сырые вебхуки Wazzup/АТС: тексты клиентов, телефоны, имена
   'contacts',         // клиенты розничной CRM: имена, закреплённый менеджер
+  'contact_assignments', // журнал автораспределения клиентов по менеджерам
+  'contact_reminders', // напоминания менеджера по клиенту без сделки в приложении
   'contact_channels', // телефоны, WhatsApp, Telegram клиентов
   'activities',       // лента клиента: переписка и звонки
   'crm_projector_state', // служебный курсор разбора — только сервер
@@ -95,6 +97,7 @@ export const SENSITIVE_TABLES = new Set([
 export const NOT_SENSITIVE_TABLES = new Set<string>([
   'content_objects', 'content_publications', 'content_metrics', // реестр публикаций маркетинга: ЖК, ссылки, UTM, просмотры — без людей и денег
   'avito_items', 'avito_item_stats', // наши же объявления Авито и их просмотры/контакты по дням — ни клиентов, ни денег
+  'marketing_daily_stats', // визиты сайтов и счётчики заявок по каналам — агрегаты, без клиентов и денег
 ])
 
 // Таблицы витрины: их публичность — замысел, а не упущение.

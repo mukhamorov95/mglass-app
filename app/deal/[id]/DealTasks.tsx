@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fmtDue, kindLabel, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 import { defaultNextStep, NextStepPicker, type NextStepValue } from '@/app/crm/NextStepPicker'
+import { Bar, LoadFail } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 // CRM 10.1: «Следующий шаг» сделки. У открытой сделки всегда есть дело с датой;
 // выполнил — записал результат и сразу назначил, что дальше.
@@ -19,9 +21,8 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
   const [now, setNow] = useState(() => Date.now())
 
   const load = useCallback(() =>
-    fetch(`/api/crm/deals/${dealId}/tasks`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j.tasks as DealTask[] })
-      .then(t => { setTasks(t); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message)), [dealId])
+    loadJson<{ tasks: DealTask[] }>(`/api/crm/deals/${dealId}/tasks`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setTasks(r.data.tasks); setErr(null); setNow(Date.now()) }), [dealId])
   useEffect(() => { load() }, [load])
 
   const call = async (url: string, method: string, body: unknown) => {
@@ -53,20 +54,21 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
         )}
       </div>
 
-      {tasks === null && !err && <p className="text-[13px] text-[#9a9a95]">Загружаю…</p>}
+      {tasks === null && !err && <div role="status" aria-label="Загружаю" className="space-y-2 py-1"><Bar w="55%" h={12} /><Bar w="35%" h={9} /></div>}
+      {tasks === null && err && <LoadFail title="Дела не загрузились" reason={err} onRetry={() => { setErr(null); load() }} />}
 
       {tasks && !current && mode === 'view' && !closed && (
-        <div className="rounded-lg border border-[#f0c9c4] bg-[#fdf0ee] px-3 py-2 text-[13px] text-[#a3322a]">
+        <div className="rounded-lg border border-[#f4c9c4] bg-[#fdecea] px-3 py-2 text-[13px] text-[#b42318]">
           У сделки нет следующего шага — она «заснёт».{' '}
           <button onClick={() => setMode('plan')} className="font-semibold underline">Запланировать</button>
         </div>
       )}
 
       {current && mode === 'view' && (
-        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[#f0c9c4] bg-[#fdf0ee]' : 'border-[#e4e4e0] bg-[#fafaf8]'}`}>
+        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[#f4c9c4] bg-[#fdecea]' : 'border-[#e4e4e0] bg-[#fafaf8]'}`}>
           <div className="min-w-0 flex-1">
             <p className="text-[14px] font-medium text-[#111110]">{current.title}</p>
-            <p className={`text-[12px] ${late ? 'text-[#a3322a]' : 'text-[#6b6b66]'}`}>
+            <p className={`text-[12px] ${late ? 'text-[#b42318]' : 'text-[#6b6b66]'}`}>
               {late ? 'просрочено · ' : ''}{fmtDue(current.due_at, now)}{current.assignee_name ? ` · ${current.assignee_name}` : ''}
             </p>
           </div>
@@ -107,7 +109,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
         </div>
       )}
 
-      {err && <p className="text-[12.5px] text-[#a3322a]">{err}</p>}
+      {err && tasks !== null && <p className="text-[12.5px] text-[#b42318]">{err}</p>}
 
       {done.length > 0 && (
         <div className="divide-y divide-[#f0f0ec]">
