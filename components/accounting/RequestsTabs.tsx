@@ -15,7 +15,8 @@ import { sumsOf, proposalLimits, paymentCheck, type PayLike } from '@/lib/finpla
 type Fund = { id: number; unit: string; flow: string; fund_class: string; name: string; percent: number | null; sort: number }
 type Subfund = { id: number; fund_id: number; name: string }
 type Req = {
-  id: number; unit: string; fund_id: number; subfund_id: number | null
+  id: number; unit: string; fund_id: number | null; subfund_id: number | null
+  approver_name?: string | null; manager_by?: string | null; manager_comment?: string | null
   amount: number; approved_amount: number | null; counterparty: string | null; method: string
   invoice_path: string | null; comment: string | null; desired_date: string | null
   justification: string | null; delay_impact: string | null
@@ -30,6 +31,8 @@ const RUB = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 
 const DD = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`
 const num = (v: string) => Number(v.replace(/\s/g, '').replace(',', '.'))
 const mskToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' })
+// Ф4б: автору заявки — сообщение о решении (текст сервер берёт из базы).
+const notifyAuthor = (id: number) => { fetch('/api/finplan/my-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'notify', id }) }).catch(() => null) }
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10)
 // Неделя, куда попадает заявка, поданная сегодня (её среда), и неделя совещания:
 // в среду готовим текущую, с четверга по вторник — разбираем ту, что закончилась.
@@ -37,6 +40,8 @@ const intakeWeek = (today: string) => finWeekOf(today).end
 const meetingWeek = (today: string) => (new Date(today + 'T00:00:00Z').getUTCDay() === 3 ? today : addDays(finWeekOf(today).start, -1))
 
 const STATUS_META: Record<string, { label: string; cls: string }> = {
+  manager:   { label: 'у руководителя', cls: 'bg-[#f0f0ec] text-[#6b6b66]' },
+  rejected:  { label: 'отказ руководителя', cls: 'bg-red-100 text-red-700' },
   pending:   { label: 'на комитет',  cls: 'bg-amber-100 text-amber-800' },
   approved:  { label: 'одобрена',    cls: 'bg-blue-100 text-blue-800' },
   rework:    { label: 'на доработке', cls: 'bg-purple-100 text-purple-800' },
@@ -98,6 +103,7 @@ export function RequestsTab({ unit, funds, subfunds, isFin, myName }: Shared) {
   const [msg, setMsg] = useState<string | null>(null)
   const [payFor, setPayFor] = useState<number | null>(null)
   const [pay, setPay] = useState({ amount: '', date: '', account: '' })
+  const [assign, setAssign] = useState<Record<number, { fund: number; sub: number }>>({})
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 3500) }
 
   const outFunds = funds.filter(f => f.unit === unit && f.fund_class !== 'income')
@@ -160,7 +166,8 @@ export function RequestsTab({ unit, funds, subfunds, isFin, myName }: Shared) {
       request_id: r.id, entry_id: entryId, amount: amt, paid_on: day, account, paid_by_name: myName,
     })
     if (e2) { flash(`Расход в ДДС записан (операция ${entryId}), но к заявке не привязан: ${e2.message}`); await reload(); return }
-    await update(r, { entry_id: entryId, ...(chk.closes ? { status: 'paid' } : {}) }, chk.closes ? 'Оплачено полностью ✓' : 'Оплата записана — остаток ждёт ✓')
+    const done = await update(r, { entry_id: entryId, ...(chk.closes ? { status: 'paid' } : {}) }, chk.closes ? 'Оплачено полностью ✓' : 'Оплата записана — остаток ждёт ✓')
+    if (done && chk.closes) notifyAuthor(r.id)
     setPayFor(null); setPay({ amount: '', date: '', account: '' })
   }
 
@@ -243,13 +250,15 @@ export function RequestsTab({ unit, funds, subfunds, isFin, myName }: Shared) {
                   <p className="text-[#111110]">
                     <span className="font-mono font-semibold">{RUB(Number(r.amount))}</span>
                     {r.counterparty && <> → {r.counterparty}</>}
-                    <span className="text-[#9a9a95]"> · {f?.name}{s ? ` → ${s.name}` : ''}</span>
+                    <span className="text-[#9a9a95]"> · {f ? f.name : 'фонд не назначен'}{s ? ` → ${s.name}` : ''}</span>
                   </p>
                   <SumsLine r={r} pays={pays} reserved={reserved} />
                   <p className="text-[12px] text-[#9a9a95] mt-0.5">
                     #{r.id} · {r.created_by_name ?? '—'} · {r.method}
                     {r.week_end && ` · неделя до ср ${DD(r.week_end)}${reserved ? ' (утверждена)' : ''}`}
                     {r.desired_date && ` · оплатить до ${DD(r.desired_date)}`}
+                    {r.approver_name && ` · руководитель: ${r.approver_name}${r.manager_by ? ' ✓' : ''}`}
+                    {r.manager_comment && ` («${r.manager_comment}»)`}
                     {r.decision_by && ` · решение: ${r.decision_by}`}
                     {r.prev_request_id && ` · перенос заявки #${r.prev_request_id}`}
                     {r.closed_at && ' · закрыта'}
@@ -277,6 +286,24 @@ export function RequestsTab({ unit, funds, subfunds, isFin, myName }: Shared) {
                     <button onClick={() => update(r, { status: 'cancelled' }, 'Отменена')} className="text-[11px] px-2 py-1 rounded-md border border-red-200 text-red-600">Отменить</button>}
                 </div>
               )}
+              {isFin && r.status === 'pending' && r.fund_id == null && (() => {
+                const a = assign[r.id] ?? { fund: 0, sub: 0 }
+                return (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+                    <span className="text-[11px] text-amber-800">Разнести:</span>
+                    <select value={a.fund} onChange={e => setAssign({ ...assign, [r.id]: { fund: Number(e.target.value), sub: 0 } })} className="border border-[#e4e4e0] rounded-lg px-2 py-1 text-[12px] bg-white">
+                      <option value={0}>фонд</option>
+                      {outFunds.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                    <select value={a.sub} onChange={e => setAssign({ ...assign, [r.id]: { ...a, sub: Number(e.target.value) } })} className="border border-[#e4e4e0] rounded-lg px-2 py-1 text-[12px] bg-white">
+                      <option value={0}>подфонд</option>
+                      {subfunds.filter(x => x.fund_id === a.fund).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                    <button disabled={!a.fund} onClick={() => update(r, { fund_id: a.fund, subfund_id: a.sub || null }, 'Разнесено — заявка на комитете')}
+                      className="text-[11px] px-2 py-1 rounded-md bg-[#111110] text-white disabled:opacity-40">Разнести</button>
+                  </div>
+                )
+              })()}
               {payFor === r.id && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <input value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} inputMode="decimal" className="w-[130px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] font-mono" />
@@ -325,10 +352,11 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
   useEffect(() => { loadDir() }, [loadDir])
 
   const final = dir.status === 'final'
-  const weekReqs = useMemo(() => reqs.filter(r => r.week_end === week && ['pending', 'approved', 'rework', 'postponed'].includes(r.status)), [reqs, week])
+  const weekReqs = useMemo(() => reqs.filter(r => r.week_end === week && r.fund_id != null && ['pending', 'approved', 'rework', 'postponed'].includes(r.status)), [reqs, week])
+  const unassigned = useMemo(() => reqs.filter(r => r.week_end === week && r.fund_id == null && r.status === 'pending').length, [reqs, week])
   const byFund = useMemo(() => {
     const m = new Map<number, Req[]>()
-    for (const r of [...weekReqs].sort((a, b) => a.id - b.id)) m.set(r.fund_id, [...(m.get(r.fund_id) ?? []), r])
+    for (const r of [...weekReqs].sort((a, b) => a.id - b.id)) m.set(r.fund_id as number, [...(m.get(r.fund_id as number) ?? []), r])
     return m
   }, [weekReqs])
   const freeBy = useMemo(() => new Map(free.map(f => [f.fund_id, f])), [free])
@@ -340,6 +368,7 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
       .eq('id', r.id).select('id')
     if (error || !data?.length) { flash('Не сохранилось' + (error ? ': ' + error.message : ' — нет прав')); return }
     flash(ok)
+    notifyAuthor(r.id)
     await reload()
   }
 
@@ -387,6 +416,7 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
           <div>
             <p className="text-[11px] uppercase tracking-widest text-[#9a9a95]">Комитет · ждут решения</p>
             <p className="text-[22px] font-bold">{weekReqs.filter(r => r.status === 'pending').length} на {RUB(totalAsk)}</p>
+            {unassigned > 0 && <p className="text-[12px] text-amber-300">ещё {unassigned} без фонда — финотдел разносит во вкладке «Заявки»</p>}
           </div>
           <p className="text-[12px] text-[#c9c9c4]">
             {dir.status === 'open' && 'директива не утверждена'}
