@@ -72,7 +72,14 @@ export async function middleware(request: NextRequest) {
                     pathname.startsWith('/api/vlad/calendar/') ||
                     // Коннектор базы продаж для проекта claude.ai «Менеджер по продажам»:
                     // секрет в URL проверяет сам роут (lib/knowledge/salesMcp.ts)
-                    pathname.startsWith('/api/mcp/sales/')
+                    pathname.startsWith('/api/mcp/sales/') ||
+                    // Коннектор Claude (MCP): вход по OAuth-токену, проверяет сам роут.
+                    // /mcp/authorize сюда НЕ входит — там нужна сессия владельца.
+                    pathname === '/api/mcp' ||
+                    pathname.startsWith('/api/mcp/oauth/register') ||
+                    pathname.startsWith('/api/mcp/oauth/token') ||
+                    pathname.startsWith('/api/mcp/meta/') ||
+                    pathname.startsWith('/.well-known/oauth-')
   // А5: КП по ссылке для клиента — логина нет, доступ даёт токен в URL
   // (проверяется в самом роуте, наружу уходит whitelist полей без себестоимости).
   const isPublicKp = pathname.startsWith('/p/kp/') || pathname.startsWith('/api/public/kp/')
@@ -98,6 +105,8 @@ export async function middleware(request: NextRequest) {
     // (параллельные запросы с планшета) проигравший нёс бы сюда ОЧИЩЕННЫЕ куки
     // и затирал свежую сессию, которую только что записал победитель
     url.pathname = '/login'
+    // Вход ради подключения Claude — после логина вернуть на экран согласия.
+    url.search = pathname === '/mcp/authorize' ? `?next=${encodeURIComponent(pathname + request.nextUrl.search)}` : ''
     const res = NextResponse.redirect(url)
     // Разлогинились — гасим кэш роли/скоупа, чтобы следующий вход перечитал БД.
     for (const c of ROLE_COOKIES) res.cookies.delete(c)

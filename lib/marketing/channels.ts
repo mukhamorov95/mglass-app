@@ -61,6 +61,14 @@ export function channelOf(l: AmoLeadLite): ChannelKey {
   return 'other'
 }
 
+// Заявка с платной рекламы — по меткам формы amo: utm_medium платного канала или клик-id Директа/Google.
+const PAID_MEDIUM = /^(cpc|cpm|cpa|ppc|cpv|paid)$/
+export function isPaidLead(l: AmoLeadLite): boolean {
+  const field = (name: string) =>
+    (l.custom_fields_values ?? []).filter((f) => f.field_name.toLowerCase() === name).flatMap((f) => f.values.map((v) => String(v.value ?? '').trim().toLowerCase())).filter(Boolean)
+  return field('utm_medium').some((m) => PAID_MEDIUM.test(m)) || field('yclid').length > 0 || field('gclid').length > 0
+}
+
 // Начало периода в секундах unix — для фильтра amo filter[created_at][from].
 export function periodStart(days: number, now = Date.now()): number {
   return Math.floor(now / 1000) - days * 86400

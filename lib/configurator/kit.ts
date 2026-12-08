@@ -572,6 +572,7 @@ export type KitOptions = {
   // второй реализации в конфигураторе не заводим. Не передано → плоская ставка за м²,
   // как на сайте, где габаритов стёкол вводить некому.
   glassCostOverride?: number
+  hingesPerDoor?: number   // петель на дверь не меньше этого (выбор клиента по подсказке); паспорт главнее
 }
 
 const priceOf = (it: LibraryItem, finishId: string) => it.prices?.[finishId] ?? it.prices?.chrome ?? 0
@@ -586,7 +587,21 @@ const lineMeta = (ref: CatalogRef | undefined, chromeFallback: boolean): Pick<Ki
 function hingeQty(it: LibraryItem, rule: QtyRule, q: KitQuantities, opts: KitOptions): number {
   const kgPer2 = rule.mode === 'role' ? partForItem(`${it.name} ${it.ref?.base ?? ''}`, 'hinge')?.load?.kgPer2 : undefined
   if (!kgPer2 || !q.hingeDoors?.length) return resolveQty(rule, 'hinge', q, opts)
-  return q.hingeDoors.reduce((s, d) => s + hingeCount(d.w / 1000, d.h / 1000, q.thickness, kgPer2), 0)
+  // Клиент добавил петлю по подсказке (третья при подходе к пределу паспорта): меньше паспорта не ставим.
+  const want = Math.max(0, Math.floor(opts.hingesPerDoor ?? 0))
+  return q.hingeDoors.reduce((s, d) => s + Math.max(hingeCount(d.w / 1000, d.h / 1000, q.thickness, kgPer2), want), 0)
+}
+
+// Паспорт выбранной в комплекте петли: кг на две петли. Нет паспорта — null.
+export function chosenHingeKgPer2(lib: Library, kit: ModelKit, opts: KitOptions = {}): number | null {
+  const slot = kit.slots.find(s => s.role === 'hinge')
+  if (!slot) return null
+  const byId = new Map(lib.items.map(i => [i.id, i]))
+  const entries = slot.entries.filter(e => byId.has(e.itemId))
+  const e = entries.find(x => x.itemId === opts.choice?.hinge) ?? entries.find(x => x.primary) ?? entries[0]
+  if (!e || e.qty.mode !== 'role') return null
+  const it = byId.get(e.itemId)!
+  return partForItem(`${it.name} ${it.ref?.base ?? ''}`, 'hinge')?.load?.kgPer2 ?? null
 }
 
 export function resolveQty(rule: QtyRule, role: RoleId, q: KitQuantities, opts: KitOptions): number {

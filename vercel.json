@@ -168,10 +168,6 @@
     {
       "path": "/api/cron/avito-stats",
       "schedule": "0 5 * * *"
-    },
-    {
-      "path": "/api/cron/gcal-installations",
-      "schedule": "0 */2 * * *"
     }
   ]
 }
