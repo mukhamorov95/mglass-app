@@ -2,7 +2,7 @@
 
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessengerLinks } from "@/components/Messengers";
 import { KIND_PHOTOS } from "@/content/photos";
 import { PRICES, PRICE_TERMS, type Kind, type Opening, type Tier } from "@/content/prices.generated";
@@ -30,12 +30,13 @@ const CONTACTS: { v: Contact; label: string }[] = [
 function formatPhone(raw: string): string {
   let d = raw.replace(/\D/g, "");
   if (d.startsWith("8")) d = "7" + d.slice(1);
+  if (!d) return "";
   if (!d.startsWith("7")) d = "7" + d;
   d = d.slice(0, 11);
   const p = [d.slice(1, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)];
   let out = "+7";
   if (p[0]) out += ` (${p[0]}`;
-  if (p[0].length === 3) out += ")";
+  if (p[0].length === 3 && p[1]) out += ")";
   if (p[1]) out += ` ${p[1]}`;
   if (p[2]) out += `-${p[2]}`;
   if (p[3]) out += `-${p[3]}`;
@@ -128,6 +129,15 @@ export function Quiz({
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [contact, setContact] = useState<Contact>("whatsapp");
   const [phoneValue, setPhoneValue] = useState("");
+  const boxRef = useRef<HTMLDivElement>(null);
+  const firstRender = useRef(true);
+
+  // Шаг с картинками выше следующего: без подкрутки квиз уезжает вверх, и человек его теряет.
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return; }
+    const el = boxRef.current;
+    if (el && el.getBoundingClientRect().top < 80) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [step]);
 
   const needsOpening = kind === "corner" || kind === "niche";
   const steps = ["kind", ...(needsOpening ? ["opening"] : []), "glass", "tier", "install", "size", "result"] as const;
@@ -226,7 +236,7 @@ export function Quiz({
   }
 
   return (
-    <div>
+    <div ref={boxRef} className="scroll-mt-32">
       <div className="mb-4 flex items-center justify-between text-sm text-muted">
         <span>
           Шаг {step + 1} из {total}
@@ -403,7 +413,6 @@ export function Quiz({
                   placeholder="+7 (___) ___-__-__"
                   value={phoneValue}
                   onChange={(e) => setPhoneValue(e.target.value ? formatPhone(e.target.value) : "")}
-                  onFocus={() => { if (!phoneValue) setPhoneValue("+7"); }}
                   title="Номер целиком: +7 и 10 цифр"
                   className={input}
                 />
