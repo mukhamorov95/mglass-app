@@ -560,6 +560,30 @@ export default function DealPage() {
   const row = (k: string, children: React.ReactNode) => (
     <div key={k} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 py-1.5 text-[13px]"><dt className="text-[var(--mg-label3)]">{k}</dt><dd className="min-w-0 break-words">{children}</dd></div>
   )
+  // Анкета: на компьютере — в шапке слева, на телефоне — первой во вкладке «Сделка».
+  const crmDetails = (
+    <dl>
+      {row('Телефон', <>
+        {deal.phone && telHref(deal.phone) ? (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <a href={telHref(deal.phone)!} className="font-medium hover:underline">{formatPhone(deal.phone)}</a>
+            <CallButton dealId={deal.id} phone={deal.phone} />
+          </span>
+        ) : <span className="text-[var(--mg-label3)]">не указан</span>}
+      </>)}
+      {row('Адрес', <>{deal.address || <span className="text-[var(--mg-label3)]">не указан</span>}</>)}
+      {row('Изделие', <>{deal.product || <span className="text-[var(--mg-label3)]">не указано</span>}</>)}
+      {row('Сумма', <><span className="font-semibold tabular-nums">{fmt(total)}</span></>)}
+      {!!money && money.value > 0 && (
+        row('Оплачено', <>
+          <span className="tabular-nums">{fmt(money.paid)}</span>
+          {money.remaining > 0 ? <span className="text-[var(--mg-orange)]"> · остаток {fmt(money.remaining)}</span> : <span className="text-[var(--mg-green)]"> · закрыто</span>}
+        </>)
+      )}
+      {row('Источник', <>{deal.source ? sourceLabel(deal.source) : <span className="text-[var(--mg-label3)]">не указан</span>}</>)}
+      {row('Создана', <><span className="text-[var(--mg-label2)]">{date(deal.created_at)}{deal.created_by_name ? ` · ${deal.created_by_name}` : ''}</span></>)}
+    </dl>
+  )
   const crmHeader = (
     <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]">
       <div className="px-4 pt-3.5 pb-3">
@@ -601,27 +625,7 @@ export default function DealPage() {
         </div>
       </div>
 
-      <dl className={`border-t border-[var(--mg-separator)] px-4 py-1.5 ${hid('deal')}`}>
-        {row('Телефон', <>
-          {deal.phone && telHref(deal.phone) ? (
-            <span className="flex flex-wrap items-center gap-1.5">
-              <a href={telHref(deal.phone)!} className="font-medium hover:underline">{formatPhone(deal.phone)}</a>
-              <CallButton dealId={deal.id} phone={deal.phone} />
-            </span>
-          ) : <span className="text-[var(--mg-label3)]">не указан</span>}
-        </>)}
-        {row('Адрес', <>{deal.address || <span className="text-[var(--mg-label3)]">не указан</span>}</>)}
-        {row('Изделие', <>{deal.product || <span className="text-[var(--mg-label3)]">не указано</span>}</>)}
-        {row('Сумма', <><span className="font-semibold tabular-nums">{fmt(total)}</span></>)}
-        {!!money && money.value > 0 && (
-          row('Оплачено', <>
-            <span className="tabular-nums">{fmt(money.paid)}</span>
-            {money.remaining > 0 ? <span className="text-[var(--mg-orange)]"> · остаток {fmt(money.remaining)}</span> : <span className="text-[var(--mg-green)]"> · закрыто</span>}
-          </>)
-        )}
-        {row('Источник', <>{deal.source ? sourceLabel(deal.source) : <span className="text-[var(--mg-label3)]">не указан</span>}</>)}
-        {row('Создана', <><span className="text-[var(--mg-label2)]">{date(deal.created_at)}{deal.created_by_name ? ` · ${deal.created_by_name}` : ''}</span></>)}
-      </dl>
+      <div className="border-t border-[var(--mg-separator)] px-4 py-1.5 max-xl:hidden">{crmDetails}</div>
       {edit && <div className="border-t border-[var(--mg-separator)] px-4 pb-3 [&>div]:!grid-cols-1">{editForm}</div>}
     </div>
   )
@@ -1265,6 +1269,7 @@ export default function DealPage() {
         <div className="max-xl:order-1">{backLink}</div>
         <div className="max-xl:order-2">{crmHeader}</div>
         <div className={`space-y-3 max-xl:order-5 ${hid('deal')}`}>
+          <div className="rounded-[14px] bg-[var(--mg-surface)] px-4 py-1.5 shadow-[var(--mg-shadowCard)] xl:hidden">{crmDetails}</div>
           {partActions}
           {partBottom}
         </div>
