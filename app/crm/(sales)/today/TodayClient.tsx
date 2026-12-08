@@ -6,7 +6,8 @@ import DealTasks from '@/app/deal/[id]/DealTasks'
 import CallButton from '@/app/crm/CallButton'
 import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
 import { cleanName } from '@/lib/crm/clientCard'
-import { formatWait, timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
+import { timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
+import { waitLabel } from '@/lib/crm/waitLabel'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
@@ -119,7 +120,7 @@ export default function TodayClient({ userName }: { userName: string }) {
         <span className="col-start-3 row-start-1 md:col-start-4">
           {kind === 'ball'
             ? <span className="whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold text-[#a15c07] bg-[#fdf3e1]">{ballDays} дн. молчит</span>
-            : <span title="рабочие минуты: 9–18 МСК, выходные не считаются" className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold tabular-nums ${T_CLS[level]}`}>{formatWait(mins)}</span>}
+            : <span title="рабочие минуты: 9–18 МСК, выходные не считаются" className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold tabular-nums ${T_CLS[level]}`}>{waitLabel(mins, p.waiting_since, d)}</span>}
         </span>
         <span className="hidden md:block">
           {kind === 'missed' && p.phone
