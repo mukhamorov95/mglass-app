@@ -101,7 +101,7 @@ export function cashBlock(recons: AccountRecon[], label: (a: string) => string, 
     inFunds: figure(funds.map(f => ({ key: `f${f.fund_id}`, label: f.name, amount: f.available }))),
     reserved: figure(reqs.flatMap(q => {
       const s = sumsOf(q, pays, q.week_end != null && finalWeeks.has(q.week_end))
-      return s.reserve > 0 ? [{ key: `q${q.id}`, label: `${reqLabel(q)} · ${fundName.get(q.fund_id) ?? ''}`, amount: s.reserve, date: q.week_end ?? undefined, note: `одобрено ${s.approved}, оплачено ${s.paid}` }] : []
+      return s.reserve > 0 ? [{ key: `q${q.id}`, label: `${reqLabel(q)} · ${q.fund_id == null ? 'фонд не назначен' : fundName.get(q.fund_id) ?? ''}`, amount: s.reserve, date: q.week_end ?? undefined, note: `одобрено ${s.approved}, оплачено ${s.paid}` }] : []
     })),
     free: figure(funds.map(f => ({ key: `f${f.fund_id}`, label: f.name, amount: f.free }))),
   }
@@ -117,18 +117,18 @@ export type DecideBlock = {
 export function decideBlock(week: string, reqs: Req[], pays: PayLike[], free: ReadonlyMap<number, FundFree>, fundName: ReadonlyMap<number, string>): DecideBlock {
   const pending = reqs.filter(q => q.week_end === week && q.status === 'pending')
   const askByFund = new Map<number, number>()
-  for (const q of pending) askByFund.set(q.fund_id, (askByFund.get(q.fund_id) ?? 0) + k(q.amount))
+  for (const q of pending) if (q.fund_id != null) askByFund.set(q.fund_id, (askByFund.get(q.fund_id) ?? 0) + k(q.amount))
   const deficit: Line[] = []
   for (const [fid, ask] of askByFund) {
     const fr = Math.max(0, k(free.get(fid)?.free))
     if (ask > fr) deficit.push({ key: `f${fid}`, label: fundName.get(fid) ?? `фонд ${fid}`, amount: r(ask - fr), note: `запрошено ${r(ask)}, свободно ${r(fr)}` })
   }
   return {
-    pending: figure(pending.map(q => ({ key: `q${q.id}`, label: `${reqLabel(q)} · ${fundName.get(q.fund_id) ?? ''}`, amount: Number(q.amount), note: q.created_by_name ?? undefined }))),
+    pending: figure(pending.map(q => ({ key: `q${q.id}`, label: `${reqLabel(q)} · ${q.fund_id == null ? 'фонд не назначен' : fundName.get(q.fund_id) ?? ''}`, amount: Number(q.amount), note: q.created_by_name ?? undefined }))),
     deficit: figure(deficit),
     approvedUnpaid: figure(reqs.flatMap(q => {
       const s = sumsOf(q, pays, false)
-      return s.remaining > 0 ? [{ key: `q${q.id}`, label: `${reqLabel(q)} · ${fundName.get(q.fund_id) ?? ''}`, amount: s.remaining, date: q.week_end ?? undefined, note: `одобрено ${s.approved}, оплачено ${s.paid}` }] : []
+      return s.remaining > 0 ? [{ key: `q${q.id}`, label: `${reqLabel(q)} · ${q.fund_id == null ? 'фонд не назначен' : fundName.get(q.fund_id) ?? ''}`, amount: s.remaining, date: q.week_end ?? undefined, note: `одобрено ${s.approved}, оплачено ${s.paid}` }] : []
     })),
   }
 }

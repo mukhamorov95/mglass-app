@@ -1,8 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FeedActivity, FeedEntry, FeedStage } from '@/lib/crm/dealFeed'
+import { Bar, LoadFail } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 // CRM 10.4: вся история клиента в карточке сделки — звонки, переписка, смены этапа.
 // Раньше за этим надо было идти во «Входящие» или в amo.
@@ -25,52 +27,66 @@ function callText(direction: string | null, meta: Record<string, unknown> | null
   return talk > 0 ? `Исходящий звонок · ${fmtSec(talk)}` : 'Исходящий, не дозвонились'
 }
 
-export default function DealFeed({ dealId, reloadKey }: { dealId: number; reloadKey?: string }) {
+export type FeedNote = { id: number; text: string; author_name: string | null; created_at: string }
+type Row = FeedEntry | { type: 'note'; key: string; at: string; item: FeedNote }
+
+// В CRM (fill) лента занимает всю середину карточки, как чат в amo: заметки менеджера идут в ней же,
+// новые снизу, при открытии — прокрутка к последнему.
+export default function DealFeed({ dealId, reloadKey, notes, fill, onContact }: {
+  dealId: number; reloadKey?: string; notes?: FeedNote[]; fill?: boolean; onContact?: (id: number | null) => void
+}) {
   const [data, setData] = useState<Data | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [all, setAll] = useState(false)
 
   const load = useCallback(() =>
-    fetch(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Data })
-      .then(d => { setData(d); setErr(null) }, e => setErr((e as Error).message)), [dealId])
+    loadJson<Data>(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); onContact?.(r.data.contactId) }), [dealId, onContact])
   useEffect(() => { load() }, [load, reloadKey])
+  const rows = useMemo<Row[]>(() => {
+    const extra: Row[] = (notes ?? []).map(n => ({ type: 'note' as const, key: `n${n.id}`, at: n.created_at, item: n }))
+    return [...(data?.entries ?? []), ...extra].sort((x, y) => Date.parse(x.at) - Date.parse(y.at))
+  }, [data, notes])
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (fill && box.current) box.current.scrollTop = box.current.scrollHeight }, [fill, rows.length])
 
   const head = (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <p className="text-[12px] font-semibold uppercase tracking-wider text-[#9a9a95]">
+      <p className="text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">
         История клиента
         {data && <span className="font-normal normal-case tracking-normal"> · звонков {data.counts.calls}{data.counts.missed ? ` (пропущено ${data.counts.missed})` : ''} · сообщений {data.counts.messages}</span>}
       </p>
       <div className="flex items-center gap-3 text-[12px]">
-        {data?.contactId && <Link href={`/crm/inbox?c=${data.contactId}`} className="text-[#6b6b66] hover:underline">Во «Входящих» →</Link>}
-        <button onClick={() => load()} className="text-[#6b6b66] hover:underline">Обновить</button>
+        {data?.contactId && <Link href={`/crm/inbox?c=${data.contactId}`} className="text-[var(--mg-label2)] hover:underline">Во «Входящих» →</Link>}
+        <button onClick={() => load()} className="text-[var(--mg-label2)] hover:underline">Обновить</button>
       </div>
     </div>
   )
 
-  if (err) return <div className="space-y-2">{head}<p className="text-[13px] text-[#a3322a]">Не загрузилась: {err}</p></div>
-  if (!data) return <div className="space-y-2">{head}<p className="text-[13px] text-[#9a9a95]">Загружаю…</p></div>
+  if (err) return <div className="space-y-2">{head}<LoadFail title="История не загрузилась" reason={err} onRetry={() => { setErr(null); load() }} /></div>
+  if (!data) return <div className="space-y-2">{head}<div role="status" aria-label="Загружаю" className="space-y-2 py-1">{[70, 50, 62].map((w, i) => <Bar key={i} w={`${w}%`} h={11} />)}</div></div>
 
-  const shown = all ? data.entries : data.entries.slice(-SHOW)
-  const hidden = data.entries.length - shown.length
+  const shown = all ? rows : rows.slice(-SHOW)
+  const hidden = rows.length - shown.length
   return (
-    <div className="space-y-2">
+    <div className={fill ? 'flex h-full min-h-0 flex-col gap-2' : 'space-y-2'}>
       {head}
       {!data.contactId && (
-        <p className="text-[13px] text-[#9a9a95]">Клиент не найден среди звонков и переписки по этому телефону — звонков и сообщений пока не было.</p>
+        <p className="text-[13px] text-[var(--mg-label3)]">Клиент не найден среди звонков и переписки по этому телефону — звонков и сообщений пока не было.</p>
       )}
-      {data.matchedBy === 'phone' && <p className="text-[11.5px] text-[#9a9a95]">Клиент найден по номеру телефона.</p>}
-      {data.entries.length === 0 && data.contactId && <p className="text-[13px] text-[#9a9a95]">Пока пусто.</p>}
+      {data.matchedBy === 'phone' && <p className="text-[11.5px] text-[var(--mg-label3)]">Клиент найден по номеру телефона.</p>}
+      {rows.length === 0 && data.contactId && <p className="text-[13px] text-[var(--mg-label3)]">Пока пусто.</p>}
       {hidden > 0 && (
-        <button onClick={() => setAll(true)} className="w-full rounded-lg border border-[#e4e4e0] py-1.5 text-[12.5px] text-[#6b6b66] hover:border-[#9a9a95]">
+        <button onClick={() => setAll(true)} className="w-full rounded-lg border border-[var(--mg-separator)] py-1.5 text-[12.5px] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]">
           Показать раньше — ещё {hidden}
         </button>
       )}
-      {all && data.truncated && <p className="text-center text-[11.5px] text-[#9a9a95]">Показаны последние 200 событий; всё — во «Входящих».</p>}
-      <div className="max-h-[520px] overflow-y-auto rounded-xl bg-[#f5f5f3] px-3 py-2">
-        {shown.map(e => e.type === 'stage' ? <StageRow key={e.key} s={e.item} /> : <ActivityRow key={e.key} a={e.item} />)}
-      </div>
+      {all && data.truncated && <p className="text-center text-[11.5px] text-[var(--mg-label3)]">Показаны последние 200 событий; всё — во «Входящих».</p>}
+      {shown.length > 0 && (
+        <div ref={box} className={`${fill ? 'min-h-0 flex-1' : 'max-h-[520px]'} overflow-y-auto rounded-lg bg-[var(--mg-fill2)] px-3 py-2`}>
+          {shown.map(e => e.type === 'stage' ? <StageRow key={e.key} s={e.item} /> : e.type === 'note' ? <NoteRow key={e.key} n={e.item} /> : <ActivityRow key={e.key} a={e.item} />)}
+        </div>
+      )}
     </div>
   )
 }
@@ -78,7 +94,20 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
 function Pill({ children, red }: { children: React.ReactNode; red?: boolean }) {
   return (
     <div className="my-1.5 flex justify-center">
-      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-red-50 text-red-700' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>{children}</span>
+      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]'}`}>{children}</span>
+    </div>
+  )
+}
+
+// Примечание менеджера — внутри ленты, отдельным цветом: клиент его не видит.
+function NoteRow({ n }: { n: FeedNote }) {
+  return (
+    <div className="my-1.5 flex justify-center">
+      <div className="w-[92%] rounded-xl border border-[var(--mg-orangeBg)] bg-[var(--mg-orangeBg)] px-3 py-2 text-[13px]">
+        <div className="mb-0.5 text-[11px] font-medium text-[var(--mg-orange)]">Примечание{n.author_name ? ` · ${n.author_name}` : ''}</div>
+        <div className="whitespace-pre-wrap break-words">{n.text}</div>
+        <div className="mt-0.5 text-right text-[10px] text-[var(--mg-label3)]">{fmtAt(n.created_at)}</div>
+      </div>
     </div>
   )
 }
@@ -99,18 +128,18 @@ function ActivityRow({ a }: { a: FeedActivity }) {
   const files = (a.attachments ?? []).filter(x => x.uri)
   return (
     <div className={`my-1.5 flex ${out ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug ${out ? (a.author_kind === 'bot' ? 'bg-[#eef0fb]' : 'bg-[#e8f3e8]') : 'bg-white'}`}>
-        {who && <div className="mb-0.5 text-[11px] font-medium text-[#5f5f5a]">{who}</div>}
+      <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug ${out ? (a.author_kind === 'bot' ? 'bg-[var(--mg-blueBg)]' : 'bg-[var(--mg-greenBg)]') : 'bg-[var(--mg-surface)]'}`}>
+        {who && <div className="mb-0.5 text-[11px] font-medium text-[var(--mg-label2)]">{who}</div>}
         {a.text && <div className="whitespace-pre-wrap break-words">{a.text}</div>}
-        {!a.text && !files.length && <div className="text-[12.5px] italic text-[#9a9a95]">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
+        {!a.text && !files.length && <div className="text-[12.5px] italic text-[var(--mg-label3)]">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
         {files.map((f, i) => {
           const k = f.kind ?? f.type ?? ''
           // eslint-disable-next-line @next/next/no-img-element
-          if (k === 'image') return <a key={i} href={f.uri} target="_blank" rel="noreferrer"><img src={f.uri} alt="" className="mt-1 max-h-48 rounded-md" /></a>
+          if (k === 'image') return <a key={i} href={f.uri} target="_blank" rel="noreferrer"><img src={f.uri} alt="" className="mt-1 max-h-48 rounded-[8px]" /></a>
           if (k === 'audio') return <audio key={i} controls preload="none" src={f.uri} className="mt-1 h-9 w-56" />
           return <a key={i} href={f.uri} target="_blank" rel="noreferrer" className="mt-1 block text-[12.5px] underline">{k === 'video' ? 'Видео' : 'Файл'} ↗</a>
         })}
-        <div className="mt-0.5 text-right text-[10px] text-[#9a9a95]">{a.channel && CH[a.channel] ? `${CH[a.channel]} · ` : ''}{fmtAt(a.occurred_at)}</div>
+        <div className="mt-0.5 text-right text-[10px] text-[var(--mg-label3)]">{a.channel && CH[a.channel] ? `${CH[a.channel]} · ` : ''}{fmtAt(a.occurred_at)}</div>
       </div>
     </div>
   )

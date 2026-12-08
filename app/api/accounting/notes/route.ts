@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { transcribeRu } from '@/lib/transcribe'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const maxDuration = 120
 
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
 
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     const msg = await anthropic.messages.create({
-      model: 'claude-opus-4-8',
+      model: AI_MODELS.flagship,
       max_tokens: 1200,
       system: SYSTEM,
       messages: [{ role: 'user', content: transcript }],

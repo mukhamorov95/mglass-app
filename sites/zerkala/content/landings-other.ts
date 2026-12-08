@@ -68,6 +68,7 @@ export const POMESHCHENIE: Landing[] = [
     ],
     related: ["zerkala-s-podsvetkoj", "zerkala-s-podogrevom", "sensornye-zerkala", "kruglye-zerkala", "ovalnye-zerkala", "ustanovka-zerkal"],
     serviceType: "Изготовление зеркал для ванной комнаты",
+    prices: ["plain600x800", "aura600x800"],
   },
   {
     slug: "zerkala-v-prihozhuyu",
@@ -129,6 +130,7 @@ export const POMESHCHENIE: Landing[] = [
     ],
     related: ["zerkala-v-polnyj-rost", "zerkala-v-rame", "zerkala-bez-podsvetki", "zerkalnoe-panno", "rezka-zerkal"],
     serviceType: "Изготовление зеркал для прихожей",
+    prices: ["plain600x800", "full600x1800"],
   },
   {
     slug: "zerkala-v-polnyj-rost",
@@ -188,6 +190,7 @@ export const POMESHCHENIE: Landing[] = [
     ],
     related: ["zerkala-v-prihozhuyu", "zerkalnoe-panno", "zerkala-v-rame", "zerkala-s-podsvetkoj", "ustanovka-zerkal"],
     serviceType: "Изготовление зеркал в полный рост",
+    prices: ["full600x1800"],
   },
 ];
 
@@ -587,7 +590,8 @@ export const USLUGI: Landing[] = [
     gallery: ["wardrobeMirror", "freeformHall", "facetMoulding", "agedPanelBed", "figureTwoOvals", "twoPieceFigure"],
     faq: [
       { q: "Можно ли порезать зеркало по моим размерам без монтажа?", a: "Да, режем и обрабатываем полотно без монтажа. Как его получить, обсудим при расчёте." },
-      { q: "Какие зеркала режете?", a: "Серебро 4, 5 и 6 мм, осветлённое 4 и 6 мм, бронзу и графит 4 и 6 мм, состаренное 4 мм." },
+      { q: "Отверстия и вырезы входят в цену резки?", a: `Нет. ${SITE.cutoutsPricing}: укажите в заявке, сколько их и где они, — посчитаем вместе с резкой.` },
+      { q: "Какие зеркала режете?", a: `Серебро 4, 5 и 6 мм, осветлённое 4 и 6 мм, бронзу, графит и состаренное — ${SITE.tintedThickness}.` },
       { q: "Сделаете зеркало на дверь шкафа-купе?", a: "Да. Пришлите размер под профиль вашей системы и количество дверей — режем все двери одной партией." },
       { q: "Режете круг, овал и свободную форму?", a: "Да: круг и овал — по размерам, свободную форму — по эскизу с размерами или по шаблону в натуральную величину." },
       { q: "Чем шлифовка кромки отличается от полировки?", a: "Шлифованный торец матовый — его прячут в раму или профиль. Полированный блестящий — для зеркала без рамы, когда край на виду." },

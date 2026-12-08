@@ -1,12 +1,13 @@
 import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
 import { cleanSummary, type ClientSummary } from '@/lib/crm/clientSummary'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Сводка по клиенту для «Входящих»: кто, что хочет, где остановились, что сделать дальше.
 // SAFE PROFILE: модель только читает переписку; наружу ничего не уходит, в amoCRM не пишется.
 // Денег модель не называет — суммы показывает код из расчётов рядом со сводкой.
 
-export const CLIENT_SUMMARY_MODEL = 'claude-opus-5-5'
+export const CLIENT_SUMMARY_MODEL = AI_MODELS.latest
 
 const SYS = `Ты помогаешь менеджеру по продажам компании, которая делает и монтирует стеклянные душевые, зеркала и перегородки (Москва и область).
 Тебе дают переписку и звонки одного клиента из всех каналов. Напиши короткую сводку, чтобы менеджер за 10 секунд понял, с кем говорит.

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { LISTING_CARDS } from '@/lib/avito/listings.generated'
-import { CATEGORY_PARAMS, FEED_ENTRIES, GLASMEN_ADDRESS, photoUrls } from '@/lib/avito/feedCategories'
+import { CATEGORY_PARAMS, FEED_ENTRIES, GLASMEN_ADDRESS, PROMO, photoUrls } from '@/lib/avito/feedCategories'
 import { buildFeed, type FeedAd } from '@/lib/avito/feedXml'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +37,7 @@ export async function GET() {
       price: card.price,
       images: photoUrls(entry),
       params,
+      promo: PROMO,
     })
   }
 

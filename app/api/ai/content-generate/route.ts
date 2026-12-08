@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { buildContentGeneratorPrompt, DAILY_CONTENT_PROMPT } from '@/lib/contentGeneratorPrompt'
 import { requireAnyPageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const maxDuration = 120
 
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
         try {
           let fullText = ''
           const apiStream = anthropic.messages.stream({
-            model: 'claude-sonnet-5',
+            model: AI_MODELS.smart,
             max_tokens: 8000,
             messages: [{ role: 'user', content: prompt }],
           })
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
   // Non-streaming fallback
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 8000,
       messages: [{ role: 'user', content: prompt }],
     })

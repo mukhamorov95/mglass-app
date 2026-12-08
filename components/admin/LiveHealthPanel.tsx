@@ -2,7 +2,7 @@
 
 import type { LiveCheck } from '@/lib/health/liveChecks'
 
-// «Всё ли работает» — живые проверки AI Control Center. Красное и жёлтое — с тем,
+// «Всё ли работает» — живые проверки на экране /admin/health-check. Красное и жёлтое — с тем,
 // что сломалось и что делать; зелёное — одной строкой.
 
 export type LiveHealth = { checks: LiveCheck[]; at: string } | { error: string } | null

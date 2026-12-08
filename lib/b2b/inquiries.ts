@@ -30,6 +30,8 @@ export type Inquiry = {
   closed_at: string | null
   lost_reason: string | null
   b2b_client_id: number | null
+  // Заказ B2B, которым кончилась заявка (миграция 20261207): по нему объявление → рубли.
+  b2b_order_id?: number | null
   created_by: string | null
   assigned_to: string | null
   // Заявки из чатов GLASMEN (вебхук Авито); у заведённых руками — пусто.
@@ -103,6 +105,21 @@ export function statusPatch(cur: Pick<Inquiry, 'status' | 'answered_at'>, next: 
   else patch.closed_at = null
   patch.lost_reason = next === 'lost' ? (lostReason ?? null) : null
   return patch
+}
+
+// Привязка заказа ставит «Заказ» и, если клиента ещё нет, берёт клиента из заказа: иначе
+// заявка и заказ живут с разными карточками. Отвязка статус не трогает.
+export function orderLinkPatch(
+  cur: Pick<Inquiry, 'status' | 'answered_at' | 'b2b_client_id'>,
+  order: { id: number; client_id: number | null } | null,
+  nowIso: string,
+) {
+  if (!order) return { b2b_order_id: null }
+  return {
+    ...statusPatch(cur, 'won', nowIso),
+    b2b_order_id: order.id,
+    ...(cur.b2b_client_id || !order.client_id ? {} : { b2b_client_id: order.client_id }),
+  }
 }
 
 export const isInquiryStatus = (s: unknown): s is InquiryStatus =>

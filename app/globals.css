@@ -13,6 +13,39 @@
   --margin-low: #c23a2b;
   --margin-mid: #b26a00;
   --margin-ok: #0a7c53;
+
+  /* Дизайн-система M-Glass OS (B+C): светлые токены --mg-* для всех экранов; копия light из
+     lib/design/tokens.ts — меняются вместе. Тёмную тему корень экрана задаёт через themeVars('dark'). */
+  --mg-bg: #f2f2f7;
+  --mg-surface: #ffffff;
+  --mg-surface2: #f7f7f9;
+  --mg-elevated: #ffffff;
+  --mg-label: #1c1c1e;
+  --mg-label2: #3c3c43b3;
+  --mg-label3: #3c3c4366;
+  --mg-separator: #3c3c431f;
+  --mg-fill: #7878801f;
+  --mg-fill2: #78788014;
+  --mg-tint: #1c1c1e;
+  --mg-onTint: #ffffff;
+  --mg-red: #d70015;
+  --mg-redBg: #ff3b3014;
+  --mg-orange: #c93400;
+  --mg-orangeBg: #ff950017;
+  --mg-green: #248a3d;
+  --mg-greenBg: #34c75914;
+  --mg-blue: #0040dd;
+  --mg-blueBg: #007aff12;
+  --mg-glass: rgba(255,255,255,0.72);
+  --mg-glassBorder: rgba(255,255,255,0.6);
+  --mg-glassShadow: 0 8px 32px rgba(0,0,0,0.10), 0 1px 0 rgba(255,255,255,0.8) inset;
+  --mg-shadowCard: 0 1px 2px rgba(0,0,0,0.04), 0 2px 8px rgba(0,0,0,0.04);
+  --mg-shadowSheet: 0 -8px 40px rgba(0,0,0,0.18);
+  --mg-scrim: rgba(0,0,0,0.28);
+  --mg-ai1: #5e5ce6;
+  --mg-ai2: #bf5af2;
+  --mg-ai3: #ff9f0a;
+  --mg-ai4: #32ade6;
 }
 
 @theme inline {
@@ -71,3 +104,11 @@ button, a, [role="button"] {
    выходящего за край окна, было не докрутиться. Убрано: горизонтальный скролл
    страницы восстановлен. Случайный сдвиг вбок гасим на уровне контейнеров
    (у широких блоков — overflow-x-auto), а не отключением скролла у всей страницы. */
+
+/* CRM: панель фильтра и окна появляются за 140 мс, без сдвига соседей (только opacity/transform). */
+@keyframes crmIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+.crm-in { animation: crmIn 0.14s ease-out; }
+@media (prefers-reduced-motion: reduce) { .crm-in { animation: none; } }

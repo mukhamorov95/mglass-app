@@ -5,7 +5,10 @@ import { loadJson, toast } from '@/lib/toast'
 
 // «🔔 Уведомления в Telegram» на табло: ссылка на бота с одноразовым кодом — человек
 // жмёт «Start» в Telegram и привязан. Бот ему присылает только уведомления табло.
-export default function TelegramLinkButton() {
+const BOARD_DETAIL = 'После этого сюда будут приходить новые поручения, «взял», «готово» и комментарии. Ссылка действует 15 минут.'
+
+// detail — что будет приходить; по умолчанию текст табло, кабинет замерщика передаёт свой.
+export default function TelegramLinkButton({ detail = BOARD_DETAIL }: { detail?: string } = {}) {
   const [linked, setLinked] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -30,7 +33,7 @@ export default function TelegramLinkButton() {
     }
     if (win) win.location.href = res.data.url
     else window.location.href = res.data.url
-    toast.info('Откроется Telegram — нажмите «Start»', { detail: 'После этого сюда будут приходить новые поручения, «взял», «готово» и комментарии. Ссылка действует 15 минут.' })
+    toast.info('Откроется Telegram — нажмите «Start»', { detail })
   }
 
   if (linked === null) return null

@@ -14,3 +14,14 @@ export async function getMetrikaToken(): Promise<{ token: string | null; error: 
   if (error) return { token: null, error: error.message }
   return { token: data?.token ?? null, error: null }
 }
+
+// Второй токен — логина Директа (`mukhamorovs`): у владельца счётчиков Monolithglass.ceo доступа к этому
+// Директу нет, а расход Метрика отдаёт только тому, кто видит кабинет. Подключается той же кнопкой с state=direct.
+export const DIRECT_TOKEN_KEY = 'yandex_metrika_direct'
+export const directAuthorizeUrl = () => `${metrikaAuthorizeUrl()}&state=direct`
+
+export async function getDirectSpendToken(): Promise<{ token: string | null; error: string | null }> {
+  const { data, error } = await createServiceClient().from('integration_tokens').select('token').eq('key', DIRECT_TOKEN_KEY).maybeSingle()
+  if (error) return { token: null, error: error.message }
+  return { token: data?.token ?? null, error: null }
+}

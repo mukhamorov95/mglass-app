@@ -128,7 +128,7 @@ MGlass — производственная компания (стёкла, зе
 | `/admin/org` | Оргструктура | `app/admin/org/page.tsx` |
 | `/admin/org/[roleId]` | Карточка роли | `app/admin/org/[roleId]/page.tsx` |
 | `/admin/users` | Пользователи | `app/admin/users/page.tsx` |
-| `/admin/ai-control-center` | AI Control Center | `app/admin/ai-control-center/page.tsx` |
+| `/admin/ai-control-center` | → редирект на `/admin/agents/recommendations` (слит с «ИИ-агентами» 08.12.2026) | `app/admin/ai-control-center/page.tsx` |
 | `/admin/health-check` | Health Check | `app/admin/health-check/page.tsx` |
 
 ### Справочники (admin, buyer)

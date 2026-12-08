@@ -6,6 +6,14 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/cron/installer-tomorrow",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron/measure-tomorrow",
+      "schedule": "0 16 * * *"
+    },
+    {
       "path": "/api/cron/ping",
       "schedule": "0 9 * * *"
     },
@@ -78,10 +86,6 @@
       "schedule": "0 9 * * *"
     },
     {
-      "path": "/api/cron/agent-analyst",
-      "schedule": "0 8 * * *"
-    },
-    {
       "path": "/api/cron/agent-production",
       "schedule": "0 7 * * *"
     },
@@ -108,6 +112,7 @@
     { "path": "/api/cron/pbx-calls-sync", "schedule": "*/10 * * * *" },
     { "path": "/api/cron/crm-project", "schedule": "* * * * *" },
     { "path": "/api/cron/crm-amo-link", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/crm-assign", "schedule": "2-59/5 * * * *" },
     {
       "path": "/api/cron/morning-briefing",
       "schedule": "0 4 * * *"
@@ -157,12 +162,12 @@
       "schedule": "*/20 * * * *"
     },
     {
-      "path": "/api/cron/avito-stats",
-      "schedule": "0 5 * * *"
+      "path": "/api/cron/marketing-daily-stats",
+      "schedule": "40 2 * * *"
     },
     {
-      "path": "/api/cron/gcal-installations",
-      "schedule": "0 */2 * * *"
+      "path": "/api/cron/avito-stats",
+      "schedule": "0 5 * * *"
     }
   ]
 }

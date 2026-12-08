@@ -56,3 +56,13 @@ next-env.d.ts
 # экспериментальные расчёты экономики: справочники и отчёты вне репозитория
 docs/economics/
 outputs/
+
+# Рабочие папки агентов маркетинга (черновики до одобрения владельца) — docs/marketing/HANDOFF.md
+.work/
+
+# Прогоны Ивана: слова клиентов и результаты не коммитим
+scripts/evals/ivan/cases.local.jsonl
+scripts/evals/ivan/results/
+scripts/evals/manager-assistant/cases.local.jsonl
+scripts/evals/manager-assistant/results/
+scripts/knowledge/out/

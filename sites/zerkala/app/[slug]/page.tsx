@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BLOCKS, Faq, Gallery, Highlights, LandingCard, LeadSection, Proof, SectionsView } from "@/components/blocks";
+import { BLOCKS, Faq, Gallery, Highlights, LandingCard, LeadSection, PriceFrom, Proof, SectionsView } from "@/components/blocks";
 import { Breadcrumbs, ButtonLink, Container, JsonLd } from "@/components/ui";
 import { LANDINGS, getLanding } from "@/content/landings";
 import { ObjectCard, objectGridClass } from "@/components/ObjectCard";
@@ -11,6 +11,8 @@ import { questionsForLanding } from "@/content/questions";
 import { CLUSTERS } from "@/content/types";
 import { breadcrumbSchema, faqSchema, pageMetadata, serviceSchema } from "@/lib/seo";
 import { SITE } from "@/lib/site";
+import { lowPrice } from "@/lib/prices";
+import { MessengerRow } from "@/components/Messengers";
 
 export const dynamicParams = false;
 
@@ -44,7 +46,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
     <>
       <JsonLd
         data={[
-          serviceSchema({ name: l.h1, serviceType: l.serviceType, description: l.description, path, image: photo.img.src }),
+          serviceSchema({ name: l.h1, serviceType: l.serviceType, description: l.description, path, image: photo.img.src, lowPrice: lowPrice(l.prices) }),
           breadcrumbSchema(crumbs),
           faqSchema(l.faq),
         ]}
@@ -59,6 +61,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
             <div className="text-xs font-semibold uppercase tracking-wider text-brass">{CLUSTERS[l.cluster].title}</div>
             <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight sm:text-5xl">{l.h1}</h1>
             <p className="mt-4 text-lg text-muted">{l.lead}</p>
+            <PriceFrom keys={l.prices} className="mt-5" />
             <Proof className="mt-6" />
             <div className="mt-7 flex flex-wrap gap-3">
               <ButtonLink href="#zayavka">Рассчитать стоимость</ButtonLink>
@@ -68,6 +71,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
                 </ButtonLink>
               </div>
             </div>
+            <MessengerRow className="mt-4" />
           </div>
           <div className="relative aspect-[4/5] overflow-hidden rounded-3xl sm:aspect-[4/3] lg:aspect-[4/5]">
             <Image src={photo.img} alt={photo.alt} fill priority sizes="(max-width: 1024px) 100vw, 45vw" className="object-cover" placeholder="blur" />

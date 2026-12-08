@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Разбор чертежа (PDF/фото) в параметры ОДНОЙ позиции B2B-калькулятора под
 // текущий тип: стекло/зеркало, зеркало+свет, лофт. (Многодетальный разбор — в parse-drawing.)
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 1000,
       system: 'Ты — инженер стекольного производства. Читаешь чертежи точно: если параметра нет на чертеже — не заполняй поле.',
       tools: [{ name: 'drawing', description: 'Параметры изделия с чертежа', input_schema: SCHEMA }],

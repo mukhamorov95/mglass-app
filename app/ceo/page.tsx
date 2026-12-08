@@ -179,7 +179,7 @@ export default function CeoPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { href: '/commercial',          label: '📈 Коммерческий' },
-                { href: '/admin/ai-control-center', label: '🎛️ Всё ли работает' },
+                { href: '/admin/health-check', label: '🎛️ Всё ли работает' },
                 { href: '/admin/users',         label: '👥 Пользователи' },
                 { href: '/sales/managers',      label: '📊 Менеджеры' },
               ].map(l => (

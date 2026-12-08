@@ -27,10 +27,10 @@ export function chatIdCandidates(channels: ContactChannel[]): string[] {
 
 const CLIENT_CHATS = new Set(['whatsapp', 'telegram', 'max'])
 
-/** Последний личный чат клиента, где есть канал Wazzup; группы и Авито сюда не попадают. */
-export function pickTarget(rows: ChatRow[]): ReplyTarget | null {
+/** Последний личный чат клиента, где есть канал Wazzup; группы и Авито сюда не попадают. `only` — канал, выбранный менеджером. */
+export function pickTarget(rows: ChatRow[], only?: string | null): ReplyTarget | null {
   const ok = rows
-    .filter(r => r.channel_id && r.chat_id && r.chat_type && CLIENT_CHATS.has(r.chat_type))
+    .filter(r => r.channel_id && r.chat_id && r.chat_type && CLIENT_CHATS.has(r.chat_type) && (!only || r.chat_type === only))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
   return ok ? { channelId: ok.channel_id!, chatId: ok.chat_id!, chatType: ok.chat_type! } : null
 }

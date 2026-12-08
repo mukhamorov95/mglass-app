@@ -66,7 +66,9 @@ export default function LoginPage() {
     } else {
       try { await fetch('/api/security/register-device', { method: 'POST' }) } catch { /* noop */ }
       setLoading(false)
-      router.push('/')
+      // Возврат на экран согласия Claude (/mcp/authorize) — только этот путь, не любой URL.
+      const next = new URLSearchParams(window.location.search).get('next')
+      router.push(next && next.startsWith('/mcp/authorize?') ? next : '/')
       router.refresh()
     }
   }

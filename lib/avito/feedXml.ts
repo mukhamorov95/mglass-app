@@ -19,6 +19,17 @@ export type FeedAd = {
   images: string[]
   /** Поля категории: Category, ServiceType… Порядок в файле значения не имеет. */
   params: Record<string, string>
+  /**
+   * Цена целевого действия (ручной режим). Работает только на тарифе с оплатой за целевые
+   * действия, и только если заданы оба поля: по документации частично заполненная настройка
+   * не включается и не выключается.
+   *
+   * `options` — «Регион|Цена|Лимит на день» вертикальной чертой без пробелов; регион
+   * публикации объявления не пишется, поэтому `|8|100` значит «в своём регионе, 8 ₽ за
+   * действие, не больше 100 ₽ в день». Лимит обязан быть больше цены: без лимита с аванса
+   * постепенно списывается всё, что на нём есть.
+   */
+  promo?: { mode: 'Manual' | 'Auto_1' | 'Auto_7' | 'Auto_30'; options: string }
 }
 
 const MAX_IMAGES = 10
@@ -55,6 +66,23 @@ export function validateAd(ad: FeedAd): string[] {
   }
   if (!ad.params.Category) errors.push('нет Category')
   if (ad.price != null && !Number.isInteger(ad.price)) errors.push('Price не целое число')
+  if (ad.promo) {
+    if (!ad.promo.options) errors.push('Promo без PromoManualOptions: настройка не включится')
+    if (ad.promo.mode === 'Manual') {
+      // «Регион|Цена|Лимит»: регион может быть пустым, цена и лимит — целые, лимит > цены.
+      const parts = ad.promo.options.split('|')
+      if (parts.length !== 3) {
+        errors.push(`PromoManualOptions должен быть «Регион|Цена|Лимит»: ${ad.promo.options}`)
+      } else {
+        const [, priceRaw, limitRaw] = parts
+        const price = Number(priceRaw)
+        const limit = Number(limitRaw)
+        if (!/^\d+$/.test(priceRaw)) errors.push('цена целевого действия не целое число')
+        else if (!/^\d+$/.test(limitRaw)) errors.push('лимит на день не целое число')
+        else if (limit <= price) errors.push(`лимит на день (${limit}) должен быть больше цены (${price})`)
+      }
+    }
+  }
   return errors
 }
 
@@ -73,6 +101,11 @@ function adXml(ad: FeedAd): string {
     lines.push(`      <Image url="${escAttr(url)}" />`)
   }
   lines.push('    </Images>')
+  if (ad.promo) {
+    lines.push(`    <Promo>${ad.promo.mode}</Promo>`)
+    const tag = ad.promo.mode === 'Manual' ? 'PromoManualOptions' : 'PromoAutoOptions'
+    lines.push(`    <${tag}>${esc(ad.promo.options)}</${tag}>`)
+  }
   return `  <Ad>\n${lines.join('\n')}\n  </Ad>`
 }
 

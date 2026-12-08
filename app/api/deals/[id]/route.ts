@@ -5,6 +5,7 @@ import { parseLeadConfig, leadConfigLine } from '@/lib/configurator/leadPayload'
 import { dealStage, dealValue, emptyArtifacts } from '@/lib/b2c/dealProgress'
 import { appStages, salesStatuses } from '@/lib/crm/pipelineFetch'
 import { parseLossReason } from '@/lib/crm/lossReasons'
+import { PRODUCTS } from '@/lib/crm/appDeals'
 
 export const dynamic = 'force-dynamic'
 
@@ -100,6 +101,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     client_name?: string; phone?: string; address?: string; amo_lead_id?: string | null
     source?: string | null; archived?: boolean
     lost?: boolean; lost_reason?: string | null; next_contact_at?: string | null
+    product?: string | null; price?: number | string | null
   }
   const { phoneKey } = await import('@/lib/b2c/phoneKey')
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
@@ -124,6 +126,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     patch.lost_reason = reason
   }
   if (b.next_contact_at !== undefined) patch.next_contact_at = b.next_contact_at || null
+  // Изделие и бюджет нужны для этапов воронки (20.7) — правятся из карточки.
+  if (b.product !== undefined) {
+    const v = b.product?.trim() || null
+    if (v && !(PRODUCTS as readonly string[]).includes(v)) return NextResponse.json({ error: 'Неизвестное изделие' }, { status: 400 })
+    patch.product = v
+  }
+  if (b.price !== undefined) {
+    const n = b.price === null || b.price === '' ? null : Number(String(b.price).replace(/[^\d.]/g, ''))
+    if (n !== null && (!Number.isFinite(n) || n < 0 || n > 1e9)) return NextResponse.json({ error: 'Неверный бюджет' }, { status: 400 })
+    patch.price = n
+  }
 
   const { error } = await svc.from('deals').update(patch).eq('id', dealId)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

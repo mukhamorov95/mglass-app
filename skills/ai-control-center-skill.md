@@ -1,5 +1,9 @@
 # AI Control Center Skill — Навык центра управления AI
 
+> 08.12.2026: экран `/admin/ai-control-center` слит с «ИИ-агентами». Рекомендации — в карточке
+> `/admin/agents/recommendations` (components/admin/RecommendationsDesk.tsx), проверка справочников
+> и «Всё ли работает» — `/admin/health-check`. Старый адрес перенаправляет.
+
 ## Назначение
 Анализировать работу всей системы MGlass через Claude AI, генерировать приоритизированные рекомендации по 4 перспективам (owner/sales/operations/pricing), отслеживать их внедрение. Управлять AI-агентами, запускаемыми по расписанию.
 
@@ -12,7 +16,7 @@
 - `POST /api/admin/ai-control-center/analyze` — AI-анализ с выбором перспективы (owner/sales/operations/pricing)
 - `GET/POST /api/agents/run/[key]` — ручной запуск конкретного агента
 - `POST/DELETE /api/agents/catalog/approve` — одобрение элемента каталога агентом
-- `GET /api/cron/agent-analyst` — агент-аналитик (cron)
+- ~~`GET /api/cron/agent-analyst`~~ — слит с CEO-агентом 08.12.2026 (считал те же цифры)
 - `GET /api/cron/agent-ceo` — CEO-агент (cron)
 - `GET /api/cron/agent-revenue` — агент выручки (cron)
 - `GET /api/cron/agent-production` — агент производства (cron)

@@ -80,6 +80,28 @@ export const FACTS = {
     source: "слова владельца 22.09.2026: «либо доставка транспортной компанией в любой регион»",
     confirmed: true,
   },
+  tintedThickness: {
+    value: "4 мм",
+    source: "слова владельца 08.12.2026: «бронза и графит 4, состаренное 4 мм» — 6 мм у тонированных не делаем",
+    confirmed: true,
+  },
+  cutoutsPricing: {
+    value: "Отверстия и вырезы считаются отдельно от полотна",
+    source: "слова владельца 08.12.2026: «Отверстия и вырезы в рознице идут отдельно» (в B2B — отдельно с 25.11)",
+    confirmed: true,
+  },
+  // Пустая ссылка — кнопки нет. У MAX нет ссылки по номеру: адрес max.ru/u/… выдаёт только
+  // приложение на телефоне с этим номером (QR-код в профиле / «Контакты» → «+» → «Пригласить по ссылке»).
+  // «Безопасный режим» MAX мешает переписке с незнакомцем — первое сообщение по кнопке проверять с чужого номера.
+  messengers: {
+    value: {
+      whatsapp: `https://wa.me/79257885837?text=${encodeURIComponent("Здравствуйте! Пишу с сайта mglass-zerkala.ru, хочу рассчитать зеркало.")}`,
+      telegram: "https://t.me/+79257885837",
+      max: "https://max.ru/u/f9LHodD0cOLhvxTCrUAc3aqv83meYNV8k8tDdiBAKW-zArzb_5sa9OsfwvU",
+    },
+    source: "слова владельца 08.12.2026: «Добавь кнопку вотсап и Телеграм на сайт и можно ещё Макс»; Wazzup /v3/channels 08.12.2026: номер 925 подключён к CRM в WhatsApp («MGlass 1»), Telegram и MAX, все три активны; ссылка MAX — прислал владелец с рабочего телефона 925, 08.12.2026",
+    confirmed: true,
+  },
 } satisfies Record<string, Fact<unknown>>;
 
 export const SITE = {
@@ -100,6 +122,9 @@ export const SITE = {
   serviceArea: FACTS.serviceArea.value,
   shipping: FACTS.shipping.value,
   address: FACTS.address.value,
+  tintedThickness: FACTS.tintedThickness.value,
+  cutoutsPricing: FACTS.cutoutsPricing.value,
+  messengers: FACTS.messengers.value,
   // Отзывы — официальным виджетом Яндекса с карточки «MGlass.ru» (org 160929264216):
   // копировать чужие отзывы к себе на сайт и размечать их своей разметкой нельзя
   // (правила Яндекса и Google). Виджет показывает живые отзывы и рейтинг и
@@ -131,9 +156,12 @@ export const SITE = {
   // виджета для этого домена и маршрут его сделок в amo выбирает владелец.
   envyboxCode: process.env.NEXT_PUBLIC_ENVYBOX_CODE || "",
   yandexVerification: process.env.NEXT_PUBLIC_YANDEX_VERIFICATION || "",
+  // Цены «от» (content/prices.generated.ts, считает движок приложения). Включены 08.12 по
+  // «да» владельца на цифры; новые цифры после пересчёта — снова через его «да».
+  pricesOn: true,
   // Дата последней правки текстов — идёт в lastmod карты сайта. Меняется руками
   // вместе с текстами: «сегодня» на каждой сборке Яндекс быстро перестаёт читать.
-  contentUpdated: "2026-12-07",
+  contentUpdated: "2026-12-08",
 };
 
 export function unconfirmedFacts(): string[] {

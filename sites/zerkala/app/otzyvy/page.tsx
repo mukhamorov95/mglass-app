@@ -2,6 +2,7 @@ import { LeadSection, Proof, YandexReviews } from "@/components/blocks";
 import { Breadcrumbs, ButtonLink, Container, JsonLd } from "@/components/ui";
 import { breadcrumbSchema, pageMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
+import { MessengerRow } from "@/components/Messengers";
 
 const TITLE = "Отзывы о M-Glass — зеркала на заказ в Москве | M-Glass";
 const DESCRIPTION =
@@ -35,6 +36,7 @@ export default function ReviewsPage() {
               {SITE.phone.display}
             </ButtonLink>
           </div>
+          <MessengerRow className="mt-4" />
         </Container>
       </section>
 

@@ -3,6 +3,7 @@
 // Пока менеджеры работают в amo, правда о сделке там; экран — витрина для владельца.
 
 import { stageZone, type Zone } from '@/lib/salesZones'
+import { isStuck } from '@/lib/crm/stuckDeals'
 
 export type AmoBoardLead = {
   id: number
@@ -82,6 +83,16 @@ export function taskState(closestTaskAt: number | null, now: number): TaskState 
   return mskDay(at) === mskDay(now) ? 'today' : 'future'
 }
 
+/** Карточки amo из сохранённого снимка: состояние задачи («просрочена/сегодня») пересчитываем
+ * на текущий момент — снимок может быть давним, а время задачи в нём есть. */
+export function retimeAmoCards(cards: BoardCard[], now: number): BoardCard[] {
+  return cards.map(c => {
+    if (c.origin !== 'amo' || c.stageId === WON || c.stageId === LOST) return c
+    const at = c.taskAt ? Date.parse(c.taskAt) : NaN
+    return { ...c, taskState: taskState(Number.isFinite(at) ? at / 1000 : null, now) }
+  })
+}
+
 function field(l: AmoBoardLead, name: string): string | null {
   const f = (l.custom_fields_values ?? []).find(x => x.field_name === name)
   const v = f?.values?.map(x => (x.value == null ? '' : String(x.value).trim())).filter(Boolean).join(', ')
@@ -93,7 +104,7 @@ export function toCard(
   contacts: Map<number, BoardContact>,
   names: Map<number, string>,
   lossReasons: Map<number, string>,
-  domain: string,
+  _domain: string,
   now: number,
 ): BoardCard {
   const cs = l._embedded?.contacts ?? []
@@ -120,7 +131,8 @@ export function toCard(
     taskState: l.status_id === WON || l.status_id === LOST ? 'future' : taskState(l.closest_task_at, now),
     taskAt: l.closest_task_at ? new Date(l.closest_task_at * 1000).toISOString() : null,
     lossReason: l.loss_reason_id ? lossReasons.get(l.loss_reason_id) ?? null : null,
-    url: `https://${domain}/leads/detail/${l.id}`,
+    // Карточка открывается в приложении (/crm/lead/…), в amo — ссылкой из самой карточки.
+    url: `/crm/lead/${l.id}`,
   }
 }
 
@@ -165,6 +177,8 @@ export type BoardFilter = {
   mine?: { uuid: string | null; amoId: number | null } | null
   task?: 'any' | 'none' | 'late' | 'today'
   noBudget?: boolean
+  // Открытые без изменений N дней — то же правило, что в панели РОПа (lib/crm/stuckDeals.ts).
+  stuckDays?: number | null
 }
 
 export const PERIODS = [
@@ -215,6 +229,7 @@ export function matchCard(c: BoardCard, f: BoardFilter, now: number): boolean {
   if (f.priceFrom != null && (c.price ?? 0) < f.priceFrom) return false
   if (f.priceTo != null && (c.price ?? 0) > f.priceTo) return false
   if (f.noBudget && c.price) return false
+  if (f.stuckDays != null && (c.closedAt != null || !isStuck(c.updatedAt, now, f.stuckDays))) return false
   if (f.createdDays != null && Date.parse(c.createdAt) < now - f.createdDays * 86_400_000) return false
   if (f.created) {
     const t = Date.parse(c.createdAt)

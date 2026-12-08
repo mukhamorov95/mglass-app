@@ -22,7 +22,7 @@ describe('воронка amo: карточка', () => {
   it('берёт контакт, поля и ответственного', () => {
     const c = card()
     expect(c).toMatchObject({ contact: 'Клиент', source: 'Авито', product: 'Душевая, Зеркало', orderNo: '0912', responsible: 'Яна', tags: ['Дизайнер'], taskState: 'none' })
-    expect(c.url).toBe('https://x.amocrm.ru/leads/detail/1')
+    expect(c.url).toBe('/crm/lead/1')
   })
 
   it('задача: нет / просрочена / сегодня по Москве / позже', () => {

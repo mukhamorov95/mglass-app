@@ -1,6 +1,7 @@
 import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
 import { INQUIRY_SEGMENTS, isInquirySegment, type InquirySegment, type RepeatKind } from '@/lib/b2b/inquiryTriage'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Мнение модели о входящей заявке B2B: кто написал и разовый ли это заказ.
 // Числа (сколько штук, какие размеры) модель не трогает — их считает код
@@ -8,7 +9,7 @@ import { INQUIRY_SEGMENTS, isInquirySegment, type InquirySegment, type RepeatKin
 //
 // SAFE PROFILE: только чтение текста заявки, наружу ничего не отправляется.
 
-export const INQUIRY_SEGMENT_MODEL = 'claude-opus-5-5'
+export const INQUIRY_SEGMENT_MODEL = AI_MODELS.latest
 
 export type SegmentOpinion = { segment: InquirySegment; repeat: RepeatKind; note: string | null }
 
