@@ -113,7 +113,8 @@ async function run(req: Request) {
       const lastSeen = worker.latest ? new Date(worker.latest.last_seen).getTime() : 0
       const staleMin = lastSeen ? Math.round((Date.now() - lastSeen) / 60000) : Infinity
       const queued = qCount ?? 0
-      if (!worker.alive && queued > 0) {
+      // Облачный исполнитель ходит раз в час с 8 до 22 МСК — ночная пауза не авария.
+      if (!worker.alive && staleMin > 12 * 60 && queued > 0) {
         lines.push('')
         lines.push(`🟠 <b>Исполнитель задач не отмечался</b> (${lastSeen ? `${staleMin} мин` : 'ни разу'}), а в очереди ${queued} задач(и) — не выполняются. Проверьте расписание «Исполнитель задач владельца» в Claude · /admin/owner-tasks`)
       }

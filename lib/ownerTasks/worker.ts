@@ -5,7 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export const CLOUD_WORKER_ID = 'cloud'
-/** Облачный исполнитель запускается раз в час; запас на задержку запуска и долгую задачу. */
+/** Облачный исполнитель запускается раз в час с 8 до 22 МСК; запас на задержку запуска и долгую задачу. */
 export const CLOUD_WORKER_TTL_MIN = 90
 const LEGACY_TTL_MS = 5 * 60_000
 
