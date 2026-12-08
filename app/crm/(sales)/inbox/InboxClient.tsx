@@ -353,7 +353,7 @@ export default function InboxClient() {
                   <ChBadge kind={r.last_channel} missed={r.state === 'missed'} />
                   <span className="flex min-w-0 items-center gap-1.5 font-semibold">
                     {r.waiting_since && <i className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#111110]" />}
-                    <span className="truncate">{displayName(r.name, r.channels)}</span>
+                    <span className="truncate" title={displayName(r.name, r.channels)}>{displayName(r.name, r.channels)}</span>
                     {isNew && <span className="shrink-0 rounded bg-[#111110] px-1.5 py-px text-[11px] font-normal text-white">новый</span>}
                     {!r.owner_name && <span className="shrink-0 rounded bg-[#fdf3e1] px-1.5 py-px text-[11px] font-normal text-[#a15c07]">без отв.</span>}
                     {r.owner_name && <span className="shrink-0 truncate text-[11px] font-normal text-[#9a9a95]">{r.owner_name}</span>}
@@ -363,7 +363,7 @@ export default function InboxClient() {
                     : isBall(r, now)
                       ? <span className="shrink-0 rounded bg-[#fdf3e1] px-1.5 py-px text-[11px] font-semibold text-[#a15c07]">{ballDays} дн.</span>
                       : <span className="shrink-0 text-[11px] text-[#9a9a95]">{fmtShort(r.last_activity_at)}</span>}
-                  <span className="col-start-2 col-end-4 truncate text-[12.5px] text-[#5f5f5a]">{preview(r)}</span>
+                  <span title={preview(r)} className="col-start-2 col-end-4 truncate text-[12.5px] text-[#5f5f5a]">{preview(r)}</span>
                 </button>
               )
             })}

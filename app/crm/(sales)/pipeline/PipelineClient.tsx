@@ -438,7 +438,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
       </span>
       <span className="min-w-0">
         <span className="flex justify-between gap-1.5 text-[12px] text-[#5f5f5a]">
-          <span className="truncate">{who}</span>
+          <span className="truncate" title={who}>{who}</span>
           <span className="whitespace-nowrap text-[11.5px] tabular-nums text-[#9a9a95]">{dt(kind === 'open' ? c.createdAt : c.closedAt ?? c.updatedAt)}</span>
         </span>
         <span className="mt-px flex items-center gap-1 text-[13px] text-[#1f5fbf]">
@@ -447,8 +447,8 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
             onClick={e => { e.preventDefault(); e.stopPropagation(); if (app) location.href = c.url; else window.open(c.url, '_blank', 'noopener') }}>{app ? 'сделка' : 'amo'} ↗</span>}
         </span>
         <span className="mt-px block truncate text-[12px] text-[#5f5f5a]">{c.responsible ?? 'ответственный не найден'}</span>
-        {app && c.nextTitle && kind === 'open' && <span className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[#b42318]' : 'text-[#5f5f5a]'}`}>→ {c.nextTitle}</span>}
-        {c.lossReason && <span className="mt-0.5 block truncate text-[12px] text-[#b42318]">{c.lossReason}</span>}
+        {app && c.nextTitle && kind === 'open' && <span title={c.nextTitle} className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[#b42318]' : 'text-[#5f5f5a]'}`}>→ {c.nextTitle}</span>}
+        {c.lossReason && <span title={c.lossReason} className="mt-0.5 block truncate text-[12px] text-[#b42318]">{c.lossReason}</span>}
         <span className="mt-[5px] flex flex-wrap items-center gap-1 text-[12px]">
           {c.price ? <span className="mr-0.5 tabular-nums text-[#9a9a95]">{rub(c.price)}</span> : null}
           {c.tags.filter(t => !TECH_TAG.test(t)).map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
