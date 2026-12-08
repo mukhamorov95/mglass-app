@@ -509,6 +509,10 @@ export default function DealPage() {
   const backLink = (
       <div className="text-[13px]"><Link href={backHref} className="text-[var(--mg-label3)] hover:text-[var(--mg-label2)]">{inCrm ? '← Воронка' : '← Сделки'}</Link></div>
   )
+  // № заказа = номер договора сделки (решение владельца 08.12); вписанный руками — главнее.
+  const firstContract = docs?.contracts.length ? [...docs.contracts].sort((a, b) => a.created_at.localeCompare(b.created_at))[0] : null
+  const orderNo = deal.order_no || firstContract?.number || null
+  const extraContracts = !deal.order_no && docs ? Math.max(0, docs.contracts.length - 1) : 0
   const editForm = (
     <>
         {edit && (
@@ -517,7 +521,7 @@ export default function DealPage() {
               className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="Телефон"
               className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
-            <input value={form.order_no} onChange={e => setForm(f => ({ ...f, order_no: e.target.value }))} placeholder="№ заказа (как в бухгалтерии)"
+            <input value={form.order_no} onChange={e => setForm(f => ({ ...f, order_no: e.target.value }))} placeholder={firstContract ? `№ заказа — по умолчанию № договора ${firstContract.number}` : '№ заказа (по умолчанию — № договора)'}
               className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             <input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} placeholder="Адрес объекта"
               className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
@@ -558,8 +562,8 @@ export default function DealPage() {
       <div className="px-4 pt-3.5 pb-3">
         <div className="flex items-center justify-between gap-2">
           <button onClick={() => setEdit(true)} title="Вписать или исправить № заказа"
-            className={`text-[12px] font-medium tabular-nums ${deal.order_no ? 'text-[var(--mg-label2)]' : 'text-[var(--mg-orange)]'}`}>
-            {deal.order_no ? `Заказ № ${deal.order_no}` : '№ заказа не указан — вписать'}
+            className={`text-[12px] font-medium tabular-nums ${orderNo ? 'text-[var(--mg-label2)]' : 'text-[var(--mg-orange)]'}`}>
+            {orderNo ? `Заказ № ${orderNo}${extraContracts ? ` · ещё договоров: ${extraContracts}` : ''}` : docs ? '№ заказа появится с договором — или вписать' : '…'}
           </button>
           <button onClick={() => setEdit(v => !v)} className="text-[12px] text-[var(--mg-blue)] hover:underline">{edit ? 'Отмена' : 'Изменить'}</button>
         </div>
@@ -930,7 +934,7 @@ export default function DealPage() {
       {tab === 'orders' && (
         <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] divide-y divide-[var(--mg-separator)]">
           <div className="px-4 py-2.5 text-[13px]">
-            <div className="font-medium">{deal.order_no ? `Заказ № ${deal.order_no}` : 'Эта сделка'} <span className="text-[11px] font-normal text-[var(--mg-label3)]">· открыта</span></div>
+            <div className="font-medium">{orderNo ? `Заказ № ${orderNo}` : 'Эта сделка'} <span className="text-[11px] font-normal text-[var(--mg-label3)]">· открыта</span></div>
             <div className="text-[12px] text-[var(--mg-label3)]">{deal.address || 'адрес не указан'} · {date(deal.created_at)}</div>
           </div>
           {siblings.map(sb => (
