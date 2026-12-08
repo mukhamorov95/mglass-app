@@ -119,7 +119,7 @@ export function appDealCard(
     taskAt: next?.due_at ?? (row.next_contact_at ? `${row.next_contact_at}T09:00:00+03:00` : null),
     nextTitle: next?.title ?? null,
     lossReason: row.lost_reason,
-    url: `/deal/${row.id}`,
+    url: `/crm/deal/${row.id}`,
   }
 }
 
