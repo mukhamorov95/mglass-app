@@ -50,9 +50,11 @@ export function PhoneGlyph({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
+// strip — полоса над шапкой: на телефоне круглые значки без подписи, с планшета — как sm
 const SIZES = {
-  sm: { pill: "min-h-8 gap-1.5 px-3 text-[13px]", glyph: "h-4 w-4" },
-  md: { pill: "min-h-11 gap-2 px-3 text-sm sm:px-4", glyph: "h-5 w-5" },
+  sm: { pill: "min-h-8 gap-1.5 px-3 text-[13px]", glyph: "h-4 w-4", label: "" },
+  md: { pill: "min-h-11 gap-2 px-3 text-sm sm:px-4", glyph: "h-5 w-5", label: "" },
+  strip: { pill: "h-9 w-9 justify-center text-[13px] md:h-auto md:min-h-8 md:w-auto md:gap-1.5 md:px-3", glyph: "h-5 w-5 md:h-4 md:w-4", label: "hidden md:inline" },
 };
 const TONES = {
   light: "border-line bg-card text-ink",
@@ -68,7 +70,7 @@ export function MessengerLinks({
 }: {
   place: string;
   tone?: "light" | "dark";
-  size?: "sm" | "md";
+  size?: keyof typeof SIZES;
   className?: string;
 }) {
   if (!MESSENGERS.length) return null;
@@ -84,10 +86,10 @@ export function MessengerLinks({
           data-place={place}
           aria-label={`Написать в ${m.label}`}
           style={{ "--brand": m.brand } as Brand}
-          className={`group/m inline-flex items-center rounded-full border font-semibold transition duration-200 hover:-translate-y-0.5 hover:border-[var(--brand)] hover:bg-[var(--brand)] hover:text-white hover:shadow-[0_8px_20px_-8px_var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] ${TONES[tone]} ${s.pill}`}
+          className={`group/m inline-flex items-center rounded-full border font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-95 hover:border-[var(--brand)] hover:bg-[var(--brand)] hover:text-white hover:shadow-[0_8px_20px_-8px_var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] ${TONES[tone]} ${s.pill}`}
         >
           <MessengerGlyph m={m} className={s.glyph} invertOnHover />
-          {m.label}
+          {s.label ? <span className={s.label}>{m.label}</span> : m.label}
         </a>
       ))}
     </div>

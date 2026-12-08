@@ -23,29 +23,29 @@ function Logo() {
   );
 }
 
-// Полоса над шапкой: позвонить или написать — с любой страницы, не листая до формы.
-// На телефоне её нет: там те же действия в нижней панели. На планшете меню свёрнуто в «гамбургер» —
-// развёрнутое не помещалось в 768 px и выталкивало «Рассчитать» за край.
+// Полоса над шапкой: позвонить или написать — с любой страницы, не листая до формы. Живёт внутри
+// липкой шапки, поэтому при прокрутке остаётся на экране. На телефоне — телефон и круглые значки.
+// На планшете меню свёрнуто в «гамбургер»: развёрнутое не помещалось в 768 px.
 function ContactStrip() {
   return (
-    <div className="hidden bg-ink text-white md:block">
-      <Container className="flex h-10 items-center justify-between gap-4">
-        <span className="truncate text-[13px] text-white/60">{SITE.serviceArea}</span>
-        <div className="flex items-center gap-2">
+    <div className="bg-ink text-white">
+      <Container className="flex h-11 items-center justify-between gap-4 md:h-10">
+        <span className="hidden truncate text-[13px] text-white/60 md:block">{SITE.serviceArea}</span>
+        <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-end">
           <a
             href={SITE.phone.href}
             data-place="strip"
-            className="inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition hover:bg-white/10"
+            className="-ml-3 inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition hover:bg-white/10 active:bg-white/15 md:ml-0 md:min-h-8"
           >
             <PhoneGlyph className="h-3.5 w-3.5" />
             {SITE.phone.display}
           </a>
           {MESSENGERS.length > 0 && (
-            <>
-              <span aria-hidden="true" className="mx-1 h-4 w-px bg-white/20" />
+            <div className="flex items-center gap-2">
+              <span aria-hidden="true" className="mx-1 hidden h-4 w-px bg-white/20 md:block" />
               <span className="hidden text-[13px] text-white/60 lg:inline">Написать:</span>
-              <MessengerLinks place="strip" tone="dark" size="sm" />
-            </>
+              <MessengerLinks place="strip" tone="dark" size="strip" />
+            </div>
           )}
         </div>
       </Container>
@@ -106,7 +106,7 @@ export function Header() {
                 <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="1.6" />
               </svg>
             </summary>
-            <div className="absolute inset-x-0 top-full max-h-[calc(100vh-4rem)] overflow-y-auto border-b md:max-h-[calc(100vh-6.5rem)] border-line bg-paper px-4 pb-8 pt-4 shadow-lg">
+            <div className="absolute inset-x-0 top-full max-h-[calc(100vh-7rem)] overflow-y-auto border-b md:max-h-[calc(100vh-6.5rem)] border-line bg-paper px-4 pb-8 pt-4 shadow-lg">
               <a href={outbound(SHOWERS, "shapka", "mobile")} target="_blank" rel="noopener" className="mb-1 flex items-center justify-between rounded-2xl border border-line bg-card px-4 py-3 text-sm">
                 <span>Душевые и шторки на ванну</span>
                 <span className="whitespace-nowrap pl-3 font-semibold text-brass">mglass.pro ↗</span>
