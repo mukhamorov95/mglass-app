@@ -15,8 +15,11 @@ export default async function MarketingStatsPage({ searchParams }: { searchParam
   // Суммы сделок — только владельцу: у роли seo вкладка есть, денег ей не показываем.
   const isOwner = isOwnerRole(await getRole())
   const { d } = await searchParams
+  // d=ytd — с 1 января текущего года по Москве (календарный год, а не скользящие 365 дней).
+  const ytd = d === 'ytd'
   const days = PERIODS.find((p) => String(p) === d) ?? 30
-  const from = periodStart(days)
+  const year = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }).slice(0, 4)
+  const from = ytd ? Date.parse(`${year}-01-01T00:00:00+03:00`) / 1000 : periodStart(days)
 
   let leads: AmoLeadLite[] = []
   let error: string | null = null
@@ -37,10 +40,13 @@ export default async function MarketingStatsPage({ searchParams }: { searchParam
       <div className="mb-5 flex items-center gap-2 text-sm">
         <span className="text-[#9a9a95]">Создано за</span>
         {PERIODS.map((p) => (
-          <Link key={p} href={`/marketing?d=${p}`} className={`rounded-full border px-3 py-1 ${p === days ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] bg-white'}`}>
+          <Link key={p} href={`/marketing?d=${p}`} className={`rounded-full border px-3 py-1 ${!ytd && p === days ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] bg-white'}`}>
             {p} дней
           </Link>
         ))}
+        <Link href="/marketing?d=ytd" className={`rounded-full border px-3 py-1 ${ytd ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] bg-white'}`}>
+          с 1 января {year}
+        </Link>
       </div>
 
       {error ? (
