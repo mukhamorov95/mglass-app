@@ -140,13 +140,28 @@ describe('accessMatrix — закупщик с manager_workspace (Вера) по
 
 describe('accessMatrix — корень и публичные пути открыты всем ролям', () => {
   for (const role of ALL_ROLES) {
-    it(`${role}: /, /login, /access-denied открыты; /api/* — всем, кроме партнёра`, () => {
+    it(`${role}: /, /login, /access-denied открыты; /api/* — всем, кроме партнёра и монтажника`, () => {
       expect(canAccessRoute(role, '/')).toBe(true)
       expect(canAccessRoute(role, '/login')).toBe(true)
       expect(canAccessRoute(role, '/access-denied')).toBe(true)
-      expect(canAccessRoute(role, '/api/anything')).toBe(role !== 'partner')
+      expect(canAccessRoute(role, '/api/anything')).toBe(role !== 'partner' && role !== 'installer')
     })
   }
+})
+
+describe('accessMatrix — монтажнику открыт только свой кабинет', () => {
+  it('кабинет и его API', () => {
+    for (const p of ['/installer', '/api/installer/me', '/api/installer/trips/5', '/api/auth/set-password', '/api/security/my-devices'])
+      expect(canAccessRoute('installer', p)).toBe(true)
+  })
+  it('монтажи офиса, справочник, заказы и остальные API закрыты', () => {
+    for (const p of ['/installations', '/installers', '/orders', '/crm', '/api/installations/sync-state', '/api/orders', '/api/installerx', '/api/admin/users'])
+      expect(canAccessRoute('installer', p)).toBe(false)
+  })
+  it('логист видит кабинеты и справочник монтажников', () => {
+    expect(canAccessRoute('logist', '/installer')).toBe(true)
+    expect(canAccessRoute('logist', '/installers')).toBe(true)
+  })
 })
 
 describe('accessMatrix — партнёру открыты только API кабинета', () => {
