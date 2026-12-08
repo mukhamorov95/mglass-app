@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Partition3DView, type PickedNode, type CaptureFn } from '@/components/configurator/Partition3DView'
+import { MountingScheme } from '@/components/configurator/MountingScheme'
 import { FINISHES, type FinishId } from '@/lib/configurator/catalog'
 import { M_MODELS, getModel, doorAttachment, type MModel } from '@/lib/configurator/arrangement'
 import { buildFromModel, M1_TRAY_DEPTH_DEFAULT, type MDims, type GlassTint, type HardwareChoice, type MVariant } from '@/components/configurator/scene/assembly'
@@ -178,6 +179,8 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
 
   const model = getModel(code)
   const finish = FINISHES.find(f => f.id === finishId) ?? FINISHES[0]
+  // Как лист конструктора (заказ 0245) — по умолчанию; 3D — по клику.
+  const [view, setView] = useState<'scheme' | '3d'>('scheme')
   const glass = GLASS_TYPES.find(g => g.id === glassId) ?? GLASS_TYPES[0]
 
   function changeModel(c: string) {
@@ -417,30 +420,41 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
 
         {/* ── 3D (всегда виден, на мобильном — первым) ── */}
         <div className="order-1 lg:order-none min-w-0 lg:sticky lg:top-4 space-y-2">
-          <div ref={sceneRef} className="bg-[#fafaf9] border border-[#e4e4e0] rounded-xl p-3">
-            <Partition3DView model={model} dims={dims} thickness={THICKNESS}
+          <div className="flex gap-1 bg-[#f0f0ec] rounded-lg p-1 w-fit mx-auto">
+            {([['scheme', 'Монтажная схема'], ['3d', '3D-модель']] as const).map(([v, l]) => (
+              <button key={v} onClick={() => setView(v)}
+                className={`text-[12px] font-medium rounded-md px-3 py-1 ${view === v ? 'bg-white text-[#111110] shadow-sm' : 'text-[#6b6b66] hover:text-[#111110]'}`}>
+                {l}
+              </button>
+            ))}
+          </div>
+          {view === 'scheme' && (
+            <MountingScheme model={model} dims={dims} thickness={THICKNESS} variant={mVariant} finishHex={finish.hex} />
+          )}
+          <div ref={sceneRef} className={`bg-[#fafaf9] border border-[#e4e4e0] rounded-xl p-3 ${view === '3d' ? '' : 'hidden'}`}>
+            {view === '3d' && <Partition3DView model={model} dims={dims} thickness={THICKNESS}
               finishHex={finish.hex} finishId={finish.id} glassTint={glass.tint} doorOpen={doorOpen} choice={hwChoice} variant={mVariant}
               onCapture={embed ? undefined : holdCapture}
               onPick={embed ? undefined : n => { setPicked(n); setPickedRole(n.role ?? null) }}
-              pickedKey={picked?.key ?? null} pickedRole={pickedRole} />
+              pickedKey={picked?.key ?? null} pickedRole={pickedRole} />}
           </div>
           <div className="flex items-center justify-center gap-3 flex-wrap">
             <p className="text-[12px] text-[#9a9a95]">
               {model.code} · {model.name}{att ? ` · дверь на ${att === 'стена' ? 'стене' : 'стекле'}` : ''}
             </p>
-            {att && (
+            {att && view === '3d' && (
               <button onClick={() => setDoorOpen(v => !v)}
                 className="text-[12px] font-medium border border-[#e4e4e0] rounded-lg px-3 py-1 hover:border-[#111110]">
                 {doorOpen ? 'Закрыть дверь' : 'Открыть дверь'}
               </button>
             )}
-            <button onClick={makePhoto} disabled={photo?.loading}
+            {view === '3d' && <button onClick={makePhoto} disabled={photo?.loading}
               className={`text-[12px] font-medium rounded-lg px-3 py-1 border ${
                 photo?.loading ? 'border-[#e4e4e0] text-[#9a9a95]' : 'border-[#111110] bg-[#111110] text-white hover:bg-[#2a2a28]'
               }`}>
               {photo?.loading ? 'Создаём вид…' : '✨ Фотореалистичный вид'}
-            </button>
-            {!embed && (
+            </button>}
+            {!embed && view === '3d' && (
               <button onClick={shootPrintFrame} disabled={shooting}
                 className={`text-[12px] font-medium rounded-lg px-3 py-1 border ${
                   shooting ? 'border-[#e4e4e0] text-[#9a9a95]' : 'border-[#e4e4e0] text-[#4b4b47] hover:border-[#111110] hover:text-[#111110]'
