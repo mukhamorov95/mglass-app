@@ -1,0 +1,145 @@
+// Кабинет монтажника — чистая логика без базы (docs/installations/INSTALLER_CABINET.md).
+// Выезд принадлежит человеку, если одно из его имён есть среди людей выезда (crew_members,
+// из карточки календаря или формы) или в названии бригады справочника («Женя, Арген»).
+// Здесь же неделя вперёд и статистика: одна формула для кабинета и для экрана руководства.
+
+export type TripStatus = 'planned' | 'done' | 'canceled' | 'unfinished'
+export type TripKind = 'install' | 'claim' | 'rework' | 'stage'
+
+export type Trip = {
+  id: number
+  order_no: string
+  order_nos: string[] | null
+  title: string | null
+  client_name: string | null
+  phone: string | null
+  address: string | null
+  entry_note: string | null
+  scheduled_date: string | null
+  time_from: string | null
+  time_to: string | null
+  contact_before: string | null
+  comment: string | null
+  status: TripStatus
+  kind: TripKind
+  crew_members: string[] | null
+  crew_name: string | null      // название бригады справочника, если выезд привязан к ней
+  result_note: string | null
+  closed_by: string | null
+  closed_at: string | null
+}
+
+export type InstallerLike = { id: number; name: string; aliases: string[] }
+
+// «Лёха» и «Леха», «Женя » и «женя» — одно имя.
+export const normName = (s: string) => s.trim().toLowerCase().replace(/ё/g, 'е')
+
+// Название бригады справочника — люди через запятую, «и», «+» или «/».
+export const splitCrewName = (s: string | null | undefined): string[] =>
+  (s ?? '').split(/,|\+|\/|\s+и\s+/).map(x => x.trim()).filter(Boolean)
+
+export function tripPeople(t: Pick<Trip, 'crew_members' | 'crew_name'>): string[] {
+  const people = t.crew_members && t.crew_members.length ? t.crew_members : splitCrewName(t.crew_name)
+  return people.map(normName).filter(Boolean)
+}
+
+export function belongsTo(t: Pick<Trip, 'crew_members' | 'crew_name'>, inst: Pick<InstallerLike, 'name' | 'aliases'>): boolean {
+  const names = new Set([inst.name, ...inst.aliases].map(normName).filter(Boolean))
+  return tripPeople(t).some(p => names.has(p))
+}
+
+// ─── Даты (Москва) ───────────────────────────────────────────────────────────
+
+export const mskToday = (now = new Date()) =>
+  new Date(now.getTime() + 3 * 3600_000).toISOString().slice(0, 10)
+
+export const addDays = (d: string, n: number) =>
+  new Date(Date.parse(d + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10)
+
+// ─── Неделя вперёд ───────────────────────────────────────────────────────────
+
+export type WeekDay = { date: string; trips: Trip[] }
+
+const byTime = (a: Trip, b: Trip) =>
+  (a.scheduled_date ?? '').localeCompare(b.scheduled_date ?? '') ||
+  (a.time_from ?? '99').localeCompare(b.time_from ?? '99') || a.id - b.id
+
+// Висит незаконченным: монтажник сам отметил «не закончено», или день прошёл, а выезд
+// так и остался назначенным (никто не закрыл).
+export const isHanging = (t: Trip, today: string) =>
+  t.status === 'unfinished' || (t.status === 'planned' && !!t.scheduled_date && t.scheduled_date < today)
+
+export function buildWeek(trips: Trip[], today: string, days = 7): { hanging: Trip[]; days: WeekDay[] } {
+  const live = trips.filter(t => t.status !== 'canceled')
+  const hanging = live.filter(t => isHanging(t, today)).sort(byTime)
+  const out: WeekDay[] = []
+  for (let i = 0; i < days; i++) {
+    const date = addDays(today, i)
+    out.push({ date, trips: live.filter(t => t.scheduled_date === date && !isHanging(t, today)).sort(byTime) })
+  }
+  return { hanging, days: out }
+}
+
+// ─── Статистика ──────────────────────────────────────────────────────────────
+
+export type InstallerStats = {
+  trips: number        // выездов за период (без отменённых)
+  done: number         // закрыто
+  hanging: number      // висит незаконченным (на сегодня)
+  upcoming: number     // ещё впереди в периоде
+  installs: number     // из них монтажей
+  reworks: number      // доделок
+  claims: number       // рекламаций
+  firstTime: number    // монтажей, после которых по заказу не было доделок и рекламаций
+  firstTimePct: number | null
+  claimPct: number | null
+  selfClosed: number   // закрыто самим монтажником в кабинете
+}
+
+const orderKeys = (t: Trip) => {
+  const all = [t.order_no, ...(t.order_nos ?? [])].map(s => (s ?? '').trim()).filter(Boolean)
+  return new Set(all)
+}
+
+// `history` — все выезды человека (и раньше, и позже периода): чтобы понять, был ли
+// после монтажа повторный выезд по тому же заказу.
+export function installerStats(periodTrips: Trip[], today: string, history: Trip[] = periodTrips): InstallerStats {
+  const live = periodTrips.filter(t => t.status !== 'canceled')
+  const followUps = history.filter(t => t.status !== 'canceled' && (t.kind === 'claim' || t.kind === 'rework'))
+  const installs = live.filter(t => t.kind === 'install' || t.kind === 'stage')
+  const doneInstalls = installs.filter(t => t.status === 'done')
+  const firstTime = doneInstalls.filter(t => {
+    const keys = orderKeys(t)
+    return !followUps.some(f => (f.scheduled_date ?? '') > (t.scheduled_date ?? '') && [...orderKeys(f)].some(k => keys.has(k)))
+  }).length
+  const claims = live.filter(t => t.kind === 'claim').length
+  return {
+    trips: live.length,
+    done: live.filter(t => t.status === 'done').length,
+    hanging: live.filter(t => isHanging(t, today)).length,
+    upcoming: live.filter(t => t.status === 'planned' && !!t.scheduled_date && t.scheduled_date >= today).length,
+    installs: live.filter(t => t.kind === 'install').length,
+    reworks: live.filter(t => t.kind === 'rework').length,
+    claims,
+    firstTime,
+    firstTimePct: doneInstalls.length ? Math.round(firstTime / doneInstalls.length * 100) : null,
+    claimPct: live.length ? Math.round(claims / live.length * 100) : null,
+    selfClosed: live.filter(t => t.status === 'done' && t.closed_by === 'installer').length,
+  }
+}
+
+// Место в рейтинге: больше закрытых выездов → выше; при равенстве — меньше висящих,
+// затем больше «с первого раза».
+export function rankInstallers<T extends { stats: InstallerStats }>(rows: T[]): (T & { rank: number })[] {
+  return [...rows]
+    .sort((a, b) => b.stats.done - a.stats.done || a.stats.hanging - b.stats.hanging || (b.stats.firstTimePct ?? -1) - (a.stats.firstTimePct ?? -1))
+    .map((r, i) => ({ ...r, rank: i + 1 }))
+}
+
+// Что монтажник может поменять сам: только свой выезд, не будущий, не отменённый.
+export function installerCanSet(t: Pick<Trip, 'status' | 'scheduled_date'>, next: TripStatus, today: string): string | null {
+  if (t.status === 'canceled') return 'Выезд отменён'
+  if (next !== 'done' && next !== 'unfinished' && next !== 'planned') return 'Такой статус ставит офис'
+  if (t.scheduled_date && t.scheduled_date > today) return 'Отметить можно в день выезда'
+  return null
+}

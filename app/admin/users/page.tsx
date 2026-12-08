@@ -10,7 +10,7 @@ type User = {
   id: string
   email: string
   name: string | null
-  role: 'admin' | 'manager' | 'buyer' | 'ceo' | 'cfo' | 'commercial' | 'production' | 'seo' | 'measurer'
+  role: 'admin' | 'manager' | 'buyer' | 'ceo' | 'cfo' | 'commercial' | 'production' | 'seo' | 'measurer' | 'installer'
   active: boolean
   manager_code: number | null
   see_all_orders: boolean
@@ -46,6 +46,7 @@ const ROLE_LABELS: Record<string, { label: string; color: string }> = {
   seo:        { label: 'SEO',           color: 'bg-rose-50 text-rose-700' },
   cfo:        { label: 'Финдиректор',   color: 'bg-teal-50 text-teal-700' },
   measurer:   { label: 'Замерщик',      color: 'bg-cyan-50 text-cyan-700' },
+  installer:  { label: 'Монтажник',     color: 'bg-sky-50 text-sky-800' },
   office:     { label: 'Офис-менеджер', color: 'bg-sky-50 text-sky-700' },
   logist:     { label: 'Логистика',     color: 'bg-lime-50 text-lime-700' },
   partner:    { label: 'Клиент B2B',    color: 'bg-fuchsia-50 text-fuchsia-700' },
@@ -88,7 +89,7 @@ export default function UsersPage() {
   const [showInvite, setShowInvite]     = useState(false)
   const [inviteEmail, setInviteEmail]   = useState('')
   const [invitePassword, setInvitePassword] = useState('')
-  const [inviteRole, setInviteRole]     = useState<'partner' | 'manager' | 'production' | 'office' | 'logist' | 'buyer' | 'measurer' | 'admin'>('manager')
+  const [inviteRole, setInviteRole]     = useState<'partner' | 'manager' | 'production' | 'office' | 'logist' | 'buyer' | 'measurer' | 'installer' | 'admin'>('manager')
   const [inviteName, setInviteName]     = useState('')
   const [inviteLink, setInviteLink]     = useState<string | null>(null)
   const [linkCopied, setLinkCopied]     = useState(false)
@@ -431,6 +432,7 @@ export default function UsersPage() {
                             <option value="manager">Менеджер</option>
                             <option value="buyer">Закупщик</option>
                             <option value="measurer">Замерщик</option>
+                            <option value="installer">Монтажник</option>
                             <option value="ceo">CEO</option>
                             <option value="cfo">Финдиректор</option>
                             <option value="commercial">Коммерческий</option>
@@ -794,6 +796,7 @@ export default function UsersPage() {
                         </optgroup>
                         <optgroup label="Прочие">
                           <option value="measurer">Замерщик</option>
+                          <option value="installer">Монтажник</option>
                           <option value="admin">Администратор</option>
                         </optgroup>
                       </select>

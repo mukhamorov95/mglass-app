@@ -27,7 +27,9 @@ type Inst = {
   amount: number | null
   order_total: number | null
   comment: string | null
-  status: 'planned' | 'done' | 'canceled'
+  status: 'planned' | 'done' | 'canceled' | 'unfinished'   // unfinished — монтажник отметил в кабинете
+  result_note: string | null
+  closed_by: string | null
   closed_at: string | null
   created_by: string | null
   created_at: string
@@ -298,6 +300,7 @@ export default function InstallationsPage() {
     await sb.from('installations').update({
       status,
       closed_at: status === 'done' ? new Date().toISOString() : null,
+      closed_by: status === 'done' ? 'office' : null,
     }).eq('id', i.id)
     flash(status === 'done' ? `#${i.order_no} закрыт` : status === 'canceled' ? 'Отменён' : 'Возвращён в работу')
     await load()
@@ -320,7 +323,7 @@ export default function InstallationsPage() {
   const visible = insts.filter(i =>
     inMonth(i) &&
     (filterCrew === 'all' || i.crew_id === filterCrew) &&
-    (filterStatus === 'all' ? true : filterStatus === 'done' ? i.status === 'done' : i.status === 'planned')
+    (filterStatus === 'all' ? true : filterStatus === 'done' ? i.status === 'done' : (i.status === 'planned' || i.status === 'unfinished'))
   )
   const byDate = new Map<string, Inst[]>()
   for (const i of visible) {
@@ -462,7 +465,8 @@ export default function InstallationsPage() {
                       <p className="text-[14px] font-bold text-[#111110]">
                         {[i.time_from, i.time_to].filter(Boolean).join('–')} · #{i.order_no}
                         {KIND[i.kind] && <span className={`ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded ${KIND[i.kind]!.cls}`}>{KIND[i.kind]!.label}</span>}
-                        {i.status === 'done' && <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">закрыт</span>}
+                        {i.status === 'done' && <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">{i.closed_by === 'installer' ? 'закрыл монтажник' : 'закрыт'}</span>}
+                        {i.status === 'unfinished' && <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700">не закончено</span>}
                         {i.source === 'gcal' && <span className="ml-2 text-[9px] font-medium px-1.5 py-0.5 rounded border border-[#e4e4e0] text-[#9a9a95]" title="Перенесено из Google Календаря офиса. Прошедший выезд закрыт по дате: в календаре отметок о закрытии нет.">из календаря</span>}
                         {i.status === 'canceled' && <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#f0f0ec] text-[#9a9a95]">отменён</span>}
                       </p>
@@ -473,6 +477,7 @@ export default function InstallationsPage() {
                       {i.address && <p className="text-[12px] text-[#6b6b66]">{i.address}</p>}
                       {i.entry_note && <p className="text-[11px] text-amber-700 mt-0.5">🔑 {i.entry_note}</p>}
                       {i.comment && <p className="text-[11px] text-[#6b6b66] mt-0.5 whitespace-pre-line">💬 {i.comment}</p>}
+                      {i.status === 'unfinished' && i.result_note && <p className="text-[12px] text-red-700 mt-0.5">Монтажник: осталось — {i.result_note}</p>}
                     </div>
                     <div className="text-right flex-shrink-0">
                       {(crewName(i.crew_id) ?? i.crew_members?.join(', ')) && <p className="text-[12px] font-semibold text-[#111110]">👷 {crewName(i.crew_id) ?? i.crew_members?.join(', ')}</p>}
@@ -487,10 +492,10 @@ export default function InstallationsPage() {
                       <a href={gcalUrl(i, crewName(i.crew_id))} target="_blank" rel="noreferrer"
                         className="px-3 py-1.5 rounded-lg border border-[#e4e4e0] text-[12px] font-medium text-[#111110] hover:border-[#111110]">📅 В Google Календарь</a>
                     )}
-                    {i.status === 'planned' && (
+                    {(i.status === 'planned' || i.status === 'unfinished') && (
                       <button onClick={() => setStatus(i, 'done')} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[12px] font-medium">✓ Объект закрыт</button>
                     )}
-                    {i.status !== 'planned' && (
+                    {i.status !== 'planned' && i.status !== 'unfinished' && (
                       <button onClick={() => setStatus(i, 'planned')} className="px-3 py-1.5 rounded-lg border border-[#e4e4e0] text-[12px] text-[#6b6b66]">↩ В работу</button>
                     )}
                     <button onClick={() => openEdit(i)} className="px-3 py-1.5 rounded-lg border border-[#e4e4e0] text-[12px] text-[#6b6b66] hover:border-[#111110]">✎</button>

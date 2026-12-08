@@ -6,7 +6,7 @@ import { DEFAULT_PERMISSIONS } from './permissions'
 export type { UserPermissions }
 export { DEFAULT_PERMISSIONS }
 
-export type Role = 'admin' | 'manager' | 'production' | 'seo' | 'ceo' | 'buyer' | 'commercial' | 'cfo' | 'partner' | 'measurer' | 'accountant' | 'office' | 'logist'
+export type Role = 'admin' | 'manager' | 'production' | 'seo' | 'ceo' | 'buyer' | 'commercial' | 'cfo' | 'partner' | 'measurer' | 'accountant' | 'office' | 'logist' | 'installer'
 
 export type UserProfile = {
   role:        Role
@@ -31,7 +31,7 @@ function isRole(r: unknown): r is Role {
   return r === 'admin' || r === 'manager' || r === 'production' ||
          r === 'seo'   || r === 'ceo'     || r === 'buyer' ||
          r === 'commercial' || r === 'cfo' || r === 'partner' || r === 'measurer' ||
-         r === 'accountant' || r === 'office' || r === 'logist'
+         r === 'accountant' || r === 'office' || r === 'logist' || r === 'installer'
 }
 
 // Case-insensitive normalisation. Accepts a few common UI aliases.
@@ -328,10 +328,18 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   logist: [
     '/',
     '/installations',
+    '/installer',
+    '/installers',
     '/calendar',
     '/measure-calendar',
     '/orders',
     '/b2b-orders',
+  ],
+
+  // Монтажник: свои выезды на неделю и своя статистика (docs/installations/INSTALLER_CABINET.md).
+  installer: [
+    '/',
+    '/installer',
   ],
 }
 
@@ -348,6 +356,7 @@ export const ROLE_HOME: Partial<Record<Role, string>> = {
   office:     '/crm',
   logist:     '/installations',
   measurer:   '/measurer-cabinet',
+  installer:  '/installer',
   accountant: '/accounting',
   cfo:        '/cfo',
   commercial: '/commercial',
@@ -384,7 +393,17 @@ export const PARTNER_API_PREFIXES = [
   '/api/security/my-devices',
 ] as const
 
+// Монтажник — внешний по сути человек с адресами клиентов в кармане: ему открыт только
+// API своего кабинета, а не все /api/*, которые проверяют лишь факт входа.
+export const INSTALLER_API_PREFIXES = [
+  '/api/installer/',
+  '/api/auth/',
+  '/api/security/register-device',
+  '/api/security/my-devices',
+] as const
+
 function apiAllowed(r: Role, pathname: string): boolean {
+  if (r === 'installer') return INSTALLER_API_PREFIXES.some(p => p.endsWith('/') ? pathname.startsWith(p) : (pathname === p || pathname.startsWith(p + '/')))
   if (r !== 'partner') return true
   return PARTNER_API_PREFIXES.some(p => p.endsWith('/') ? pathname.startsWith(p) : (pathname === p || pathname.startsWith(p + '/')))
 }
@@ -450,7 +469,7 @@ export function explainAccess(
   if (pathname.startsWith('/api/')) {
     return apiAllowed(r, pathname)
       ? { allowed: true, reason: r === 'partner' ? 'API кабинета партнёра' : 'API — проверка в самом маршруте' }
-      : { allowed: false, reason: 'партнёру открыты только API кабинета' }
+      : { allowed: false, reason: r === 'installer' ? 'монтажнику открыт только API своего кабинета' : 'партнёру открыты только API кабинета' }
   }
   if (pathname === '/' || pathname === '/login' || pathname === '/access-denied') {
     return { allowed: true, reason: 'общедоступный путь' }
