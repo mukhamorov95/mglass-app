@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SEARCH_OPEN_EVENT } from '@/lib/search'
 import { SOFT_LIMIT_MIN, workMinutesBetween } from '@/lib/crm/responseTimer'
 import { themeVars, type Theme } from '@/lib/design/tokens'
-import { Spark, IconMoon, IconSun, IconCheck, IconUser, IconHome, IconClock } from '@/components/mg/icons'
+import { Spark, IconMoon, IconSun, IconCheck, IconUser, IconHome, IconClock, IconHash } from '@/components/mg/icons'
 
 // Тема CRM (дизайн B+C): светлая по умолчанию, выбор человека — в браузере.
 const THEME_KEY = 'mg-crm-theme'
@@ -23,6 +23,7 @@ const VIEWS = [
 const LISTS = [
   { href: '/crm/tasks', label: 'Задачи', icon: IconCheck },
   { href: '/crm/clients', label: 'Клиенты', icon: IconUser },
+  { href: '/crm/me', label: 'Мои цифры', icon: IconHash },
 ] as const
 
 // Красный счётчик у «Входящих» — срочные: пропущенные звонки и те, кто ждёт
