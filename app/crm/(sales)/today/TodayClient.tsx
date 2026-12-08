@@ -343,7 +343,7 @@ function StuckPanel() {
     loadJson<{ columns?: Parameters<typeof stuckByZone>[0] }>('/api/crm/pipeline')
       .then(r => { if (r.error !== null) { setErr(r.error); return } setS(stuckByZone(r.data.columns ?? [], Date.now())); setErr(null) })
   }, [tick])
-  const people = s ? (all ? s.people : s.people.filter(p => p.stuck > 0).slice(0, 6)) : []
+  const people = s ? (all ? s.people : s.people.filter(p => p.stuck > 0 || p.noTask > 0).slice(0, 6)) : []
   return (
     <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
       <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
@@ -366,11 +366,12 @@ function StuckPanel() {
             </div>
           ))}
           <div className="mt-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">По ответственным</div>
-          {people.length === 0 && <div className="text-[12px] text-[#9a9a95]">Зависших нет.</div>}
+          {people.length === 0 && <div className="text-[12px] text-[#9a9a95]">Зависших и сделок без задач нет.</div>}
           {people.map(p => (
             <div key={p.name} className="flex items-center gap-2 py-1 text-[12px]">
               <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{p.name[0]?.toUpperCase()}</span>
               <span className="min-w-0 flex-1 truncate" title={p.name}>{p.name}</span>
+              {p.noTask > 0 && <span title="Открытые сделки без задачи — как «Без задач» в фильтре воронки" className="whitespace-nowrap text-[11px] text-[#a15c07]">без задач {p.noTask}</span>}
               <span className="tabular-nums text-[#111110]">{p.stuck} из {p.open}</span>
             </div>
           ))}

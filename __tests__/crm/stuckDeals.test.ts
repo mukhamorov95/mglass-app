@@ -6,7 +6,7 @@ const ago = (d: number) => new Date(now - d * 86_400_000).toISOString()
 
 describe('stuckByZone', () => {
   const cols = [
-    { name: 'Проработка', kind: 'open' as const, cards: [{ updatedAt: ago(20), responsible: 'Яна' }, { updatedAt: ago(1), responsible: 'Яна' }] },
+    { name: 'Проработка', kind: 'open' as const, cards: [{ updatedAt: ago(20), responsible: 'Яна', taskState: 'none' }, { updatedAt: ago(1), responsible: 'Яна', taskState: 'late' }] },
     { name: 'КП отправлено', kind: 'open' as const, cards: [{ updatedAt: ago(15), responsible: 'Алина' }] },
     { name: 'Заказ в работе', kind: 'open' as const, cards: [{ updatedAt: ago(3), responsible: null }] },
     { name: 'Неизвестный этап', kind: 'open' as const, cards: [{ updatedAt: ago(40), responsible: 'Яна' }] },
@@ -26,9 +26,9 @@ describe('stuckByZone', () => {
 
   it('по ответственным: знаменатель — все их открытые, сортировка по зависшим', () => {
     expect(s.people).toEqual([
-      { name: 'Яна', stuck: 2, open: 3 },
-      { name: 'Алина', stuck: 1, open: 1 },
-      { name: 'без ответственного', stuck: 0, open: 1 },
+      { name: 'Яна', stuck: 2, open: 3, noTask: 1 },
+      { name: 'Алина', stuck: 1, open: 1, noTask: 0 },
+      { name: 'без ответственного', stuck: 0, open: 1, noTask: 0 },
     ])
   })
 
