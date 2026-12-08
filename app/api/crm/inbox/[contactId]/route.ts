@@ -3,6 +3,8 @@ import { requireCrmActor, guardContact } from '@/lib/crm/crmActor'
 import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
 import { replyEnabled } from '@/lib/crm/reply'
+import { NOTE_BUCKET } from '@/lib/crm/noteFiles'
+import { viaSupabaseProxy } from '@/lib/supabaseProxy'
 
 // Вся переписка и звонки одного клиента — правая часть «Входящих». Ответить клиенту отсюда
 // пока нельзя, менеджеры отвечают из amoCRM (решение 07.12). Действия (POST) меняют только
@@ -37,6 +39,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ contactI
   if (before) q = q.lt('occurred_at', before)
   const { data: items, error } = await q
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  // Вложения примечаний лежат в закрытом хранилище: ссылка на час, через прокси приложения.
+  type Att = { path?: string; uri?: string }
+  const paths = (items ?? []).flatMap(i => (Array.isArray(i.attachments) ? (i.attachments as Att[]) : []).map(a => a.path).filter((p): p is string => !!p))
+  if (paths.length) {
+    const { data: signed } = await sb.storage.from(NOTE_BUCKET).createSignedUrls(paths, 3600)
+    const url = new Map((signed ?? []).flatMap(s => (s.signedUrl && s.path ? [[s.path, viaSupabaseProxy(s.signedUrl)] as const] : [])))
+    for (const i of items ?? []) if (Array.isArray(i.attachments)) i.attachments = (i.attachments as Att[]).map(a => (a.path ? { ...a, uri: url.get(a.path) } : a))
+  }
 
   return NextResponse.json({
     contact: contact.data,
