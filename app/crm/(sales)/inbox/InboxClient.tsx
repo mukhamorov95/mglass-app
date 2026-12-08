@@ -23,6 +23,8 @@ type Row = {
   last_reply_at: string | null
   waiting_since: string | null
   state: InboxState
+  has_history?: boolean
+  last_in_at?: string | null
   owner_user_id: string | null
   owner_name: string | null
   last_kind: string | null
@@ -159,7 +161,9 @@ export default function InboxClient() {
 
   const [rows, setRows] = useState<Row[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [filter, setFilter] = useState<'missed' | 'waiting' | 'ball' | 'all'>('waiting')
+  const [filter, setFilter] = useState<'missed' | 'waiting' | 'ball' | 'all' | 'archive'>('waiting')
+  const [archived, setArchived] = useState<Row[] | null>(null)
+  const [archErr, setArchErr] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [feed, setFeed] = useState<Feed | null>(null)
   const [feedErr, setFeedErr] = useState<{ id: number; text: string } | null>(null)
@@ -257,8 +261,15 @@ export default function InboxClient() {
   const missedCount = useMemo(() => (rows ?? []).filter(r => r.state === 'missed').length, [rows])
   const waitingCount = useMemo(() => (rows ?? []).filter(r => r.waiting_since).length, [rows])
   const ballCount = useMemo(() => (rows ?? []).filter(r => isBall(r, now)).length, [rows, now])
-  const shown = useMemo(() => (rows ?? []).filter(r =>
-    filter === 'all' || (filter === 'missed' ? r.state === 'missed' : filter === 'ball' ? isBall(r, now) : !!r.waiting_since)), [rows, filter, now])
+  const shown = useMemo(() => filter === 'archive' ? (archived ?? []) : (rows ?? []).filter(r =>
+    filter === 'all' || (filter === 'missed' ? r.state === 'missed' : filter === 'ball' ? isBall(r, now) : !!r.waiting_since)), [rows, archived, filter, now])
+  // Архив — клиенты без событий дольше 14 дней: вопрос решён или уже не актуален. Грузится по нажатию.
+  const pickFilter = (k: typeof filter) => {
+    setFilter(k)
+    if (k === 'archive' && !archived) {
+      getJson<{ rows: Row[] }>('/api/crm/inbox?archive=1').then(j => { setArchived(j.rows); setArchErr(null) }, e => setArchErr(errText(e)))
+    }
+  }
 
   const open = useCallback((id: number | null) => {
     setPane('chat'); setCloseOpen(false)
@@ -312,16 +323,16 @@ export default function InboxClient() {
 
   // ---------- Список клиентов: отдельный экран, как список сделок ----------
   if (!selected) {
-    const tabs = [['missed', 'Перезвонить', missedCount], ['waiting', 'Ждут ответа', waitingCount], ['ball', 'Мяч у клиента', ballCount], ['all', 'Все', rows?.length ?? 0]] as const
+    const tabs = [['missed', 'Перезвонить', missedCount], ['waiting', 'Ждут ответа', waitingCount], ['ball', 'Мяч у клиента', ballCount], ['all', 'Все', rows?.length ?? 0], ['archive', 'Архив', archived?.length ?? null]] as const
     return (
       <div className="flex h-full justify-center bg-[var(--mg-fill2)] text-[var(--mg-label)]">
         <div className="flex w-full max-w-[880px] flex-col border-x border-[var(--mg-separator)] bg-[var(--mg-surface)]">
           <div className="flex flex-wrap gap-1 border-b border-[var(--mg-separator)] px-2.5 pb-2 pt-2.5">
             {tabs.map(([k, label, n]) => (
-              <button key={k} onClick={() => setFilter(k)}
+              <button key={k} onClick={() => pickFilter(k)}
                 className={`inline-flex h-6 items-center gap-[5px] whitespace-nowrap rounded-xl border px-[9px] text-[12px] ${filter === k ? 'border-[var(--mg-label)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface)] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]'}`}>
                 {label}
-                {rows && <span className={`min-w-[18px] rounded-[9px] px-[5px] text-center text-[11px] font-medium tabular-nums ${filter === k ? 'bg-[var(--mg-label2)] text-[var(--mg-separator)]' : k === 'missed' && n ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-separator)] text-[var(--mg-label2)]'}`}>{n}</span>}
+                {rows && n != null && <span className={`min-w-[18px] rounded-[9px] px-[5px] text-center text-[11px] font-medium tabular-nums ${filter === k ? 'bg-[var(--mg-label2)] text-[var(--mg-separator)]' : k === 'missed' && n ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-separator)] text-[var(--mg-label2)]'}`}>{n}</span>}
               </button>
             ))}
           </div>
@@ -342,11 +353,14 @@ export default function InboxClient() {
           <div className="flex-1 overflow-y-auto">
             {err && <LoadFail title={rows ? 'Не обновилось' : 'Не загрузилось'} reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="m-3" />}
             {!rows && !err && <SkeletonRows n={8} />}
-            {rows && shown.length === 0 && (
-              <p className="p-6 text-center text-[var(--mg-label3)]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : filter === 'ball' ? 'Никто не молчит после вашего ответа.' : 'За 14 дней обращений нет.'}</p>
+            {filter === 'archive' && archErr && <LoadFail title="Архив не загрузился" reason={archErr} onRetry={() => { setArchErr(null); setArchived(null); pickFilter('archive') }} className="m-3" />}
+            {filter === 'archive' && !archived && !archErr && <SkeletonRows n={8} />}
+            {filter === 'archive' && archived && archived.length > 0 && <p className="border-b border-[var(--mg-separator)] px-3 py-1.5 text-[12px] text-[var(--mg-label3)]">Клиенты без событий дольше 14 дней (до 90): вопрос решён или уже не актуален. Напишет снова — вернётся во «Входящие» сам.</p>}
+            {rows && shown.length === 0 && (filter !== 'archive' || archived) && (
+              <p className="p-6 text-center text-[var(--mg-label3)]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : filter === 'ball' ? 'Никто не молчит после вашего ответа.' : filter === 'archive' ? 'В архиве пусто.' : 'За 14 дней обращений нет.'}</p>
             )}
             {shown.map(r => {
-              const isNew = r.waiting_since && waitKind(r) === 'new'
+              const isNew = r.waiting_since && waitKind(r) === 'new' && !r.has_history
               const ballDays = Math.floor((now - Date.parse(r.last_activity_at)) / 86_400_000)
               return (
                 <button
@@ -405,6 +419,8 @@ export default function InboxClient() {
   const firstAt = [firstItem?.occurred_at, loaded ? feed.contact.created_at : undefined].filter((x): x is string => !!x).sort()[0]
   const firstSeen = firstAt ? [`${loaded && feed.hasMore ? 'не позже ' : ''}${fmtDay(firstAt)}`, firstItem?.channel ? CH[firstItem.channel]?.label : null].filter(Boolean).join(' · ') : ''
   const amoWon = amo?.id === selected ? amo.deals.filter(d => d.won).length : 0
+  const otherDeals = (amo?.id === selected ? amo.deals.filter(d => d.id !== openDeal?.id).length : 0)
+    + (loaded ? (feed.deals ?? []).filter(d => d.system_of_record === 'app').length : 0)
   const appWon = loaded ? (feed.deals ?? []).filter(d => d.won_at).length : 0
   const pastOrders = amo?.id !== selected && !appWon ? '…' : amoWon + appWon > 0 ? `${amoWon + appWon} оплаченн${amoWon + appWon === 1 ? 'ый' : 'ых'}` : 'нет'
   const passportSeen = loaded && feed.items.some(i => hasPassport(i.text))
@@ -444,6 +460,9 @@ export default function InboxClient() {
                 ? <a href={openDeal.url} target="_blank" rel="noreferrer" className={`${DARK_BTN} inline-flex items-center`}>Сделка в amo ↗</a>
                 : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className={DARK_BTN}>В сделку</button>)}
             <a href="/calculator" className={`${DARK_BTN} inline-flex items-center`}>Посчитать</a>
+            {otherDeals > 0 && (
+              <button onClick={() => document.getElementById('other-deals')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className={DARK_BTN}>Другие сделки · {otherDeals}</button>
+            )}
             {loaded && !feed.contact.owner_user_id && (
               <button disabled={busy} onClick={() => act({ action: 'take' })} className={`${DARK_BTN} disabled:opacity-50`}>Взять себе</button>
             )}
@@ -472,7 +491,7 @@ export default function InboxClient() {
             line={nowLine({
               state: current?.state ?? null,
               paidStage,
-              waitingNew: !!current?.waiting_since && waitKind(current) === 'new',
+              waitingNew: !!current?.waiting_since && waitKind(current) === 'new' && !current.has_history,
               waitText: current?.waiting_since ? [...feed.items].reverse().find(i => i.direction === 'in' && i.kind === 'message' && i.text)?.text ?? null : null,
               ballDays: current && isBall(current, now) ? Math.floor((now - Date.parse(current.last_activity_at)) / 86_400_000) : null,
               task: task ? { title: task.title, due: fmtDue(task.due_at, now), late: dueState(task.due_at, now) === 'late' } : null,
@@ -693,7 +712,7 @@ function OrderPanel({ items, amo, openDeal, appDeals, calcs }: {
       {amo?.error && <p className="mt-2 text-[12px] text-[var(--mg-red)]">Сделки amo не загрузились: {amo.error}</p>}
       {!amo && <p className="mt-2 text-[12px] text-[var(--mg-label3)]">Ищу сделки в amoCRM…</p>}
       {(otherAmo.length > 0 || app.length > 0) && (
-        <div className="mt-2.5 border-t border-[var(--mg-separator)] pt-2">
+        <div id="other-deals" className="mt-2.5 scroll-mt-4 border-t border-[var(--mg-separator)] pt-2">
           <div className="mb-1 text-[11px] text-[var(--mg-label3)]">Другие сделки</div>
           {app.map(d => (
             <a key={`a${d.id}`} href={`/deal/${d.id}`} className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
