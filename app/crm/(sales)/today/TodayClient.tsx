@@ -8,6 +8,7 @@ import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
 import { cleanName } from '@/lib/crm/clientCard'
 import { formatWait, timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
+import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 
 type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean }
 type Reminder = { id: number; contact_id: number; title: string; due_at: string; assignee_name: string | null; name: string | null; phone: string | null }
@@ -50,7 +51,7 @@ const BTN = 'inline-flex h-6 items-center whitespace-nowrap rounded-md border bo
 
 function greeting(d: Date) {
   const h = Number(d.toLocaleString('ru-RU', { hour: 'numeric', hour12: false, timeZone: MSK }))
-  return h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
+  return h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
 }
 
 // «Сегодня» по утверждённому макету: три большие плитки-фильтра, один список по разделам,
@@ -58,6 +59,7 @@ function greeting(d: Date) {
 export default function TodayClient({ userName }: { userName: string }) {
   const [data, setData] = useState<Data | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
+  const [healthErr, setHealthErr] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [mine, setMine] = useState(false)
   const [big, setBig] = useState<Big | null>(null)
@@ -69,9 +71,11 @@ export default function TodayClient({ userName }: { userName: string }) {
       .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Data })
       .then(d => { setData(d); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message)), [mine])
   useEffect(() => { load() }, [load])
-  useEffect(() => {
-    fetch('/api/crm/inbox/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(setHealth, () => setHealth(null))
-  }, [])
+  const loadHealth = useCallback(() =>
+    fetch('/api/crm/inbox/health', { cache: 'no-store' })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? `ошибка ${r.status}`); return j as Health })
+      .then(j => { setHealth(j); setHealthErr(null) }, e => setHealthErr((e as Error).message)), [])
+  useEffect(() => { loadHealth() }, [loadHealth])
 
   const remAct = async (r: Reminder, body: Record<string, unknown>) => {
     const res = await fetch(`/api/crm/inbox/${r.contact_id}/reminders`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, ...body }) })
@@ -158,8 +162,22 @@ export default function TodayClient({ userName }: { userName: string }) {
             )}
           </div>
 
-          {err && <p className="mb-3 rounded-lg border border-[#f4c9c4] bg-[#fdecea] px-3 py-2 text-[#b42318]">{err}</p>}
-          {!data && !err && <p className="text-[#9a9a95]">Загружаю…</p>}
+          {err && <LoadFail title={data ? 'Не получилось' : 'Не загрузилось'} reason={err} onRetry={() => { setErr(null); load() }} className="mb-3" />}
+          {!data && !err && (
+            <>
+              <div className="mb-4 grid grid-cols-2 gap-1.5 md:mb-[18px] md:grid-cols-4 md:gap-3">
+                {[0, 1, 2, 3].map(i => (
+                  <div key={i} className="flex flex-col gap-2 rounded-lg border border-[#e4e4e0] bg-white p-2.5 md:px-4 md:py-3.5">
+                    <Bar w={44} h={30} /><Bar w="70%" h={11} /><Bar w="85%" h={9} className="hidden md:block" />
+                  </div>
+                ))}
+              </div>
+              <div className="overflow-hidden rounded-lg border border-[#e4e4e0] bg-white">
+                <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-3.5 py-2.5"><Bar w={110} h={9} /></div>
+                <SkeletonRows n={6} />
+              </div>
+            </>
+          )}
 
           {data && (
             <>
@@ -219,8 +237,8 @@ export default function TodayClient({ userName }: { userName: string }) {
         </div>
 
         <aside className="flex flex-col gap-3">
-          {data?.seeAll && <SpeedPanel h={health} />}
-          <ChannelsPanel h={health} now={now} />
+          {data?.seeAll && <SpeedPanel />}
+          <ChannelsPanel h={health} err={healthErr} onRetry={() => { setHealthErr(null); loadHealth() }} now={now} />
         </aside>
       </div>
     </div>
@@ -251,18 +269,18 @@ type ManagerRow = { name: string; episodes: number; replied: number; within: num
 
 // Скорость ответа по менеджерам для РОПа: за сегодня или 7 дней. Менеджер — ответственный за клиента,
 // у незакреплённого клиента — тот, кто ответил (правило statsByManager в lib/crm/responseStats.ts).
-function SpeedPanel({ h }: { h: Health | null }) {
+function SpeedPanel() {
   const [days, setDays] = useState<1 | 7>(7)
   const [rows, setRows] = useState<{ days: number; list: ManagerRow[]; truncated: boolean } | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
   useEffect(() => {
     fetch(`/api/crm/inbox/health${days === 1 ? '?days=1' : ''}`, { cache: 'no-store' })
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? `ошибка ${r.status}`); return j })
       .then(j => { setRows({ days, list: j.byOwner ?? [], truncated: !!j.truncated }); setErr(null) }, e => setErr((e as Error).message))
-  }, [days])
+  }, [days, tick])
   const list = rows?.days === days ? rows.list : null
   const tot = list?.reduce((a, r) => ({ eps: a.eps + r.episodes, within: a.within + r.within, noCb: a.noCb + r.missedNoCallback }), { eps: 0, within: 0, noCb: 0 })
-  if (h === null && !list && !err) return <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3 text-[12px] text-[#9a9a95]">Загружаю…</div>
   return (
     <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
       <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
@@ -274,8 +292,8 @@ function SpeedPanel({ h }: { h: Health | null }) {
           ))}
         </span>
       </div>
-      {err && <div className="mt-2 text-[12px] text-[#b42318]">Не загрузилось: {err}</div>}
-      {!list && !err && <div className="mt-2 text-[12px] text-[#9a9a95]">Загружаю…</div>}
+      {err && <LoadFail reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="mt-2 text-[12px]" />}
+      {!list && !err && <PanelSkeleton rows={4} />}
       {list && tot && (
         <>
           <div className="mb-0.5 mt-1.5 flex items-baseline gap-1.5">
@@ -313,7 +331,17 @@ function SpeedPanel({ h }: { h: Health | null }) {
 
 const CH_NAME: Record<string, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', avito: 'Авито', phone: 'Звонки', site: 'Сайт', email: 'Почта' }
 
-function ChannelsPanel({ h, now }: { h: Health | null; now: number }) {
+function PanelSkeleton({ rows }: { rows: number }) {
+  return (
+    <div role="status" aria-label="Загружаю" className="mt-2.5 space-y-2.5">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-2"><Bar w={16} h={16} className="rounded-full" /><Bar w={`${40 + ((i * 19) % 30)}%`} h={10} /><Bar w={44} h={10} className="ml-auto" /></div>
+      ))}
+    </div>
+  )
+}
+
+function ChannelsPanel({ h, err, onRetry, now }: { h: Health | null; err: string | null; onRetry: () => void; now: number }) {
   const when = (iso: string | null) => {
     if (!iso) return 'нет'
     const t = Date.parse(iso)
@@ -325,7 +353,7 @@ function ChannelsPanel({ h, now }: { h: Health | null; now: number }) {
   return (
     <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
       <div className="text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Каналы</div>
-      {!h ? <div className="mt-2 text-[12px] text-[#9a9a95]">Загружаю…</div> : (
+      {!h ? (err ? <LoadFail reason={err} onRetry={onRetry} className="mt-2 text-[12px]" /> : <PanelSkeleton rows={5} />) : (
         <>
           <div className="mt-1.5">
             {(h.channels ?? []).map(c => (
