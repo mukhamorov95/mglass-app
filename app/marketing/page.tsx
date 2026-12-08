@@ -6,7 +6,7 @@ import { MarketingTabs, requireMarketing } from './MarketingTabs'
 
 export const dynamic = 'force-dynamic'
 
-const PERIODS = [7, 30, 90] as const
+const PERIODS = [7, 30, 90, 365] as const
 
 export default async function MarketingStatsPage({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
   await requireMarketing()
