@@ -58,14 +58,14 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
       {tasks === null && err && <LoadFail title="Дела не загрузились" reason={err} onRetry={() => { setErr(null); load() }} />}
 
       {tasks && !current && mode === 'view' && !closed && (
-        <div className="rounded-lg border border-[#f4c9c4] bg-[var(--mg-redBg)] px-3 py-2 text-[13px] text-[var(--mg-red)]">
+        <div className="rounded-lg border border-[var(--mg-redBg)] bg-[var(--mg-redBg)] px-3 py-2 text-[13px] text-[var(--mg-red)]">
           У сделки нет следующего шага — она «заснёт».{' '}
           <button onClick={() => setMode('plan')} className="font-semibold underline">Запланировать</button>
         </div>
       )}
 
       {current && mode === 'view' && (
-        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[#f4c9c4] bg-[var(--mg-redBg)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface2)]'}`}>
+        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[var(--mg-redBg)] bg-[var(--mg-redBg)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface2)]'}`}>
           <div className="min-w-0 flex-1">
             <p className="text-[14px] font-medium text-[var(--mg-label)]">{current.title}</p>
             <p className={`text-[12px] ${late ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>
@@ -115,7 +115,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
         <div className="divide-y divide-[var(--mg-separator)]">
           {(showAll ? done : done.slice(0, 3)).map(t => (
             <div key={t.id} className="py-1.5 text-[12.5px]">
-              <span className="text-[#2f8a4c]">✓</span> <span className="text-[var(--mg-label)]">{t.title || kindLabel(t.kind)}</span>
+              <span className="text-[var(--mg-green)]">✓</span> <span className="text-[var(--mg-label)]">{t.title || kindLabel(t.kind)}</span>
               <span className="text-[var(--mg-label3)]"> · {fmtDue(t.done_at!, now)}</span>
               {t.result && <p className="whitespace-pre-wrap pl-4 text-[var(--mg-label2)]">{t.result}</p>}
             </div>
