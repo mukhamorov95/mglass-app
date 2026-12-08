@@ -32,8 +32,8 @@ describe('снимок дня для утреннего разбора', () => {
       { ...base, ...tag, id: 2, status_id: 10, created_at: late },
       { ...base, id: 3, status_id: 143, created_at: late },
     ])
-    expect(rows.find((r) => r.key === 'zerkala')).toEqual({ date: '2026-12-07', kind: 'channel', key: 'zerkala', metrics: { total: 2, paid: 0, open: 1, won: 1, lost: 0 } })
-    expect(rows.find((r) => r.key === 'other')?.metrics).toEqual({ total: 1, paid: 0, open: 0, won: 0, lost: 1 })
+    expect(rows.find((r) => r.key === 'zerkala')).toEqual({ date: '2026-12-07', kind: 'channel', key: 'zerkala', metrics: { total: 2, paid: 0, open: 1, won: 1, lost: 0, paidMeasure: 0, paidDeal: 0, paidWon: 0, paidLost: 0 } })
+    expect(rows.find((r) => r.key === 'other')?.metrics).toMatchObject({ total: 1, paid: 0, open: 0, won: 0, lost: 1 })
   })
 
   it('заявка с меткой рекламы считается отдельно', () => {
@@ -47,6 +47,17 @@ describe('снимок дня для утреннего разбора', () => {
       { id: 4, name: 'x', pipeline_id: 1, status_id: 10, created_at: at, ...tag, custom_fields_values: null },
     ])
     expect(rows[0].metrics).toMatchObject({ total: 4, paid: 2 })
+  })
+
+  it('заявка с рекламы раскладывается по тому, докуда дошла: замер, оплата, успех, провал', () => {
+    const tag = { _embedded: { tags: [{ name: 'сайт-зеркала' }] } }
+    const at = Date.parse('2026-12-09T09:00:00Z') / 1000
+    const ad = [{ field_name: 'yclid', values: [{ value: '1' }] }]
+    const lead = (id: number, status_id: number, paid = true) => ({ id, name: 'x', pipeline_id: 1, status_id, created_at: at, ...tag, custom_fields_values: paid ? ad : null })
+    // 10 — квалификация, 20 — «Замер назначен», 30 — «Заказ в работе», 99 — этап другой воронки
+    const zones: Record<number, 1 | 2 | 3> = { 10: 1, 20: 2, 30: 3 }
+    const rows = channelRows([lead(1, 10), lead(2, 20), lead(3, 30), lead(4, 142), lead(5, 143), lead(6, 99), lead(7, 30, false)], (id) => zones[id] ?? null)
+    expect(rows[0].metrics).toMatchObject({ total: 7, paid: 6, paidMeasure: 3, paidDeal: 2, paidWon: 1, paidLost: 1 })
   })
 
   it('обращения ложатся в строку дня: всего и с рекламы; несобираемой цели нет ключа', () => {

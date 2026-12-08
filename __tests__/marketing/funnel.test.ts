@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFunnel, lastDays, share, unitCost, windowDays, type DailyRow } from '@/lib/marketing/funnel'
+import { adCosts, buildFunnel, lastDays, share, unitCost, windowDays, type DailyRow } from '@/lib/marketing/funnel'
 
 const site = { slug: 'zerkala', channels: ['zerkala' as const] }
 const day = (date: string, kind: string, key: string, metrics: Record<string, number>): DailyRow => ({ date, kind, key, metrics })
@@ -10,7 +10,7 @@ describe('сквозная цепочка сайта', () => {
     day('2026-12-02', 'site', 'zerkala', { visits: 6, yandex: 1, ad: 4, direct: 1, lead: 1, lead_ad: 1, phone: 0, phone_ad: 0, spend: 1500 }),
     day('2026-12-03', 'site', 'zerkala', { visits: 99, yandex: 99, lead: 9, phone: 9, spend: 9999 }),
     day('2026-12-01', 'site', 'pro', { visits: 50 }),
-    day('2026-12-02', 'channel', 'zerkala', { total: 2, paid: 1, open: 1, won: 1, lost: 0 }),
+    day('2026-12-02', 'channel', 'zerkala', { total: 2, paid: 1, open: 1, won: 1, lost: 0, paidMeasure: 1, paidDeal: 1, paidWon: 1, paidLost: 0 }),
     day('2026-12-02', 'channel', 'envybox', { total: 7, paid: 0, open: 7, won: 0, lost: 0 }),
   ]
 
@@ -39,5 +39,14 @@ describe('сквозная цепочка сайта', () => {
     expect(unitCost(15000, 7)).toBe(2143)
     expect(unitCost(null, 3)).toBeNull()
     expect(unitCost(15000, 0)).toBeNull()
+  })
+
+  it('стоимость по рекламе: расход на каждое звено; пустое звено и нет расхода — «—»', () => {
+    const f = buildFunnel(rows, site, '2026-12-01', '2026-12-02')
+    expect(f).toMatchObject({ paidMeasure: 1, paidDeal: 1, paidWon: 1, paidLost: 0 })
+    const c = Object.fromEntries(adCosts(f).map((x) => [x.key, x.cost]))
+    expect(c).toEqual({ visit: 300, contact: 750, lead: 1500, measure: 1500, deal: 1500 })
+    expect(adCosts({ ...f, paidDeal: 0 }).find((x) => x.key === 'deal')?.cost).toBeNull()
+    expect(adCosts({ ...f, spend: null }).every((x) => x.cost === null)).toBe(true)
   })
 })
