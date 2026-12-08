@@ -51,6 +51,7 @@ export const SENSITIVE_TABLES = new Set([
   'upd_downloads',         // кто и когда забрал УПД: журнал доступа, и тому, за кем он ведётся, не открыт
   'manager_schedules', 'wazzup_outgoing_messages', 'manager_coaching',
   'b2b_rates',        // закалка, кромка, мин. цены — себестоимость B2B
+  'smeta_rates', 'smeta_rates_log',  // налоги, проценты чека, цели маржи сметчика — финдеталь CFO
   'coaching_effect',  // результат человека по дням
   'installers',       // монтажники: телефоны и привязка к учёткам (кому видны адреса клиентов)
   'montage_media',    // подписи бригадиров: адрес, квартира, телефон клиента
@@ -98,6 +99,7 @@ export const SENSITIVE_TABLES = new Set([
 export const NOT_SENSITIVE_TABLES = new Set<string>([
   'content_objects', 'content_publications', 'content_metrics', // реестр публикаций маркетинга: ЖК, ссылки, UTM, просмотры — без людей и денег
   'avito_items', 'avito_item_stats', // наши же объявления Авито и их просмотры/контакты по дням — ни клиентов, ни денег
+  'marketing_daily_stats', // визиты сайтов и счётчики заявок по каналам — агрегаты, без клиентов и денег
 ])
 
 // Таблицы витрины: их публичность — замысел, а не упущение.

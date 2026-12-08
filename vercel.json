@@ -10,6 +10,10 @@
       "schedule": "0 15 * * *"
     },
     {
+      "path": "/api/cron/measure-tomorrow",
+      "schedule": "0 16 * * *"
+    },
+    {
       "path": "/api/cron/ping",
       "schedule": "0 9 * * *"
     },
@@ -160,6 +164,10 @@
     {
       "path": "/api/cron/montage-media-fetch",
       "schedule": "*/20 * * * *"
+    },
+    {
+      "path": "/api/cron/marketing-daily-stats",
+      "schedule": "40 2 * * *"
     },
     {
       "path": "/api/cron/avito-stats",

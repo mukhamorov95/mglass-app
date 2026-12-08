@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { decideNextAction } from '@/lib/avito/dispatcher'
 import { type LeadFlags } from '@/lib/avito/flags'
 
-const PORTRAIT: LeadFlags = { product: true, sizes: true, finish_known: true, contact: true }
+const PORTRAIT: LeadFlags = {
+  product: true, sizes: true, params_confirmed: true, finish_known: true, address_known: true, contact: true,
+}
 
 describe('decideNextAction — диспетчер бота', () => {
   it('пустой лид → collect', () => {
@@ -18,8 +20,15 @@ describe('decideNextAction — диспетчер бота', () => {
     expect(d.stage).toBeNull()
   })
 
-  it('спросил цену при изделии и размерах → handoff', () => {
-    expect(decideNextAction({ product: true, sizes: true, price_asked: true }).action).toBe('handoff')
+  it('спросил цену при изделии, размерах и адресе → handoff', () => {
+    expect(decideNextAction({ product: true, sizes: true, address_known: true, price_asked: true }).action).toBe('handoff')
+  })
+
+  it('готов на замер → менеджеру, но этап «Замер назначен» ставит менеджер', () => {
+    const d = decideNextAction({ ...PORTRAIT, measure_agreed: true, object_ready: true })
+    expect(d.action).toBe('close_measure')
+    expect(d.handoff).toBe(true)
+    expect(d.stage).toBeNull()
   })
 
   it('отложил без портрета → park на «Долгострой»', () => {

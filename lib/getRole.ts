@@ -390,6 +390,7 @@ export const PARTNER_API_PREFIXES = [
   '/api/b2b/drawing/',
   '/api/auth/',
   '/api/security/register-device',
+  '/api/me/telegram-link',
   '/api/security/my-devices',
 ] as const
 

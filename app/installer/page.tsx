@@ -1,5 +1,6 @@
 'use client'
 
+import TelegramLinkButton from '@/components/shopBoard/TelegramLinkButton'
 import { useCallback, useEffect, useState } from 'react'
 import { telHref } from '@/lib/b2c/phoneKey'
 import type { InstallerStats, Trip, WeekDay } from '@/lib/installations/installers'
@@ -187,6 +188,7 @@ export default function InstallerCabinet() {
           <div className="text-[17px] font-semibold text-[#111110]">{data.me.name}</div>
           <div className="text-[12px] text-[#9a9a95]">Сегодня {dateLabel(today)}</div>
         </div>
+        {!data.installers && <TelegramLinkButton detail="Каждый вечер в 18:00 сюда придут ваши выезды на завтра: время, адрес, телефон и что везти. Ссылка действует 15 минут." />}
         {data.installers && (
           <select value={data.me.id} onChange={e => setWho(Number(e.target.value))}
             className="text-[13px] border border-[#e4e4e0] rounded-lg px-2 py-1.5 bg-white">
