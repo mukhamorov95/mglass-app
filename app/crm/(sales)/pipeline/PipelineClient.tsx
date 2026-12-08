@@ -550,7 +550,7 @@ function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: Boa
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) { setBusy(false); setError(j.error ?? `Не сохранилось (${r.status})`); return }
-    router.push(`/deal/${j.id}`)
+    router.push(`/crm/deal/${j.id}`)
   }
   const input = 'h-8 w-full rounded-[8px] border border-[var(--mg-separator)] px-2.5 text-[13px] outline-none focus:border-[var(--mg-label3)]'
   return (

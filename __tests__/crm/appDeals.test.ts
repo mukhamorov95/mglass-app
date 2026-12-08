@@ -49,6 +49,6 @@ describe('сделка приложения в воронке', () => {
       stage_changed_at: null, next_contact_at: null, lost_at: null, lost_reason: null, won_at: null,
     }
     const c = appDealCard(row, 1, new Map([['u1', 'Яна']]), NOW)
-    expect(c).toMatchObject({ origin: 'app', url: '/deal/9', name: 'Анна', price: null, source: 'Дизайнер', responsible: 'Яна', phones: ['9161234567'], taskState: 'none' })
+    expect(c).toMatchObject({ origin: 'app', url: '/crm/deal/9', name: 'Анна', price: null, source: 'Дизайнер', responsible: 'Яна', phones: ['9161234567'], taskState: 'none' })
   })
 })

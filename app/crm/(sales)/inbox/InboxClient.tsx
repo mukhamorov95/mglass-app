@@ -458,7 +458,7 @@ export default function InboxClient() {
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {phones[0] && <CallButton phone={`+7${phones[0].value}`} dark={missedNow ? 'pri' : 'plain'} noMobile />}
             {loaded && (openApp
-              ? <button onClick={() => router.push(`/deal/${openApp.id}`)} className={DARK_BTN}>Сделка</button>
+              ? <button onClick={() => router.push(`/crm/deal/${openApp.id}`)} className={DARK_BTN}>Сделка</button>
               : openDeal
                 ? <a href={openDeal.url} target="_blank" rel="noreferrer" className={`${DARK_BTN} inline-flex items-center`}>Сделка в amo ↗</a>
                 : <button onClick={() => router.push(`/crm/pipeline?new=${selected}`)} className={DARK_BTN}>В сделку</button>)}
@@ -722,7 +722,7 @@ function OrderPanel({ items, amo, openDeal, appDeals, calcs, openAppId }: {
         <div id="other-deals" className="mt-2.5 scroll-mt-4 border-t border-[var(--mg-separator)] pt-2">
           <div className="mb-1 text-[11px] text-[var(--mg-label3)]">Другие сделки</div>
           {app.map(d => (
-            <a key={`a${d.id}`} href={`/deal/${d.id}`} className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
+            <a key={`a${d.id}`} href={`/crm/deal/${d.id}`} className="flex justify-between gap-2 py-0.5 text-[12.5px] hover:underline">
               <span className="truncate">{d.title || d.client_name || `Сделка #${d.id}`}</span>
               <span className="shrink-0 text-[var(--mg-label3)]">{d.lost_at ? 'не реализовано' : d.won_at ? 'реализовано' : d.stage ?? 'открыта'}</span>
             </a>
