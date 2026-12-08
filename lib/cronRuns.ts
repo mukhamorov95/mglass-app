@@ -4,6 +4,7 @@
 // (supabase/migrations/20261006_cron_runs.sql), до этого запись просто не ложится.
 
 import { createServiceClient } from '@/lib/supabase-service'
+import { logIntegrationError } from '@/lib/integrationErrors'
 
 // Ключевые кроны и как часто они обязаны успешно проходить (часы, с запасом на выходные).
 export const CRON_JOBS: { job: string; title: string; maxHours: number }[] = [
@@ -49,7 +50,11 @@ export async function withCronRun(job: string, req: Request, run: () => Promise<
     res = await run()
   } catch (e) {
     const now = new Date().toISOString()
-    await save({ job, last_error: (e instanceof Error ? e.message : String(e)).slice(0, 500), last_error_at: now, last_ms: Date.now() - t0, updated_at: now })
+    const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500)
+    await Promise.all([
+      save({ job, last_error: msg, last_error_at: now, last_ms: Date.now() - t0, updated_at: now }),
+      logIntegrationError(job, msg),
+    ])
     throw e
   }
   let error: string | null = null
@@ -59,6 +64,9 @@ export async function withCronRun(job: string, req: Request, run: () => Promise<
     if (body && body.ok === false) error = String(body.error ?? 'ok: false').slice(0, 500)
   }
   const now = new Date().toISOString()
+  // Каждая ошибка — ещё и строкой в журнал: cron_runs помнит только последнюю, а утренней
+  // сводке нужно «сколько раз и когда за сутки».
+  if (error) await logIntegrationError(job, error)
   await save(error
     ? { job, last_error: error, last_error_at: now, last_ms: Date.now() - t0, updated_at: now }
     : { job, last_ok_at: now, last_ms: Date.now() - t0, updated_at: now })
