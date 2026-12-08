@@ -69,8 +69,8 @@ describe('снимок дня для утреннего разбора', () => {
       { date: '2026-12-08', source: 'direct', engine: '', visits: 3, pageviews: 3 },
       { date: '2026-12-09', source: 'ad', engine: '', visits: 4, pageviews: 4 },
     ])
-    const rows = withSpend(site, 'zerkala', [{ date: '2026-12-09', spend: 1500.5, clicks: 7 }])
-    expect(rows.find((r) => r.date === '2026-12-08')!.metrics).toMatchObject({ spend: 0, adClicks: 0 })
-    expect(rows.find((r) => r.date === '2026-12-09')!.metrics).toMatchObject({ spend: 1500.5, adClicks: 7 })
+    const rows = withSpend(site, 'zerkala', [{ date: '2026-12-09', spend: 1500.5 }])
+    expect(rows.find((r) => r.date === '2026-12-08')!.metrics).toMatchObject({ spend: 0 })
+    expect(rows.find((r) => r.date === '2026-12-09')!.metrics).toMatchObject({ spend: 1500.5 })
   })
 })

@@ -64,17 +64,18 @@ async function goalRows(site: SiteEntry, date1: string, date2: string, token: st
   return { rows, collected }
 }
 
-// Расход и клики Директа по дням — через Метрику, токеном логина Директа (у владельца счётчика доступа к Директу нет).
+// Расход Директа по дням — через Метрику, токеном логина Директа (у владельца счётчика доступа к Директу нет).
+// Только RUBAdCost: ym:ad:clicks этому счётчику отвечает 400 «direct is not enabled» и ронял весь расход (08.12).
 async function spendRows(site: SiteEntry, date1: string, date2: string, token: string): Promise<SpendRow[]> {
   const body = await metrikaGet({
     ids: String(site.metrikaId),
-    metrics: 'ym:ad:RUBAdCost,ym:ad:clicks',
+    metrics: 'ym:ad:RUBAdCost',
     dimensions: 'ym:ad:date',
     date1,
     date2,
     direct_client_logins: site.directLogin!,
   }, token, 'расход Директа')
-  return (body.data ?? []).map((r) => ({ date: String(r.dimensions[0]?.name ?? ''), spend: r.metrics[0] ?? 0, clicks: r.metrics[1] ?? 0 }))
+  return (body.data ?? []).map((r) => ({ date: String(r.dimensions[0]?.name ?? ''), spend: r.metrics[0] ?? 0 }))
 }
 
 export async function GET(req: NextRequest) {
