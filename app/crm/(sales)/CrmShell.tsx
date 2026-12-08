@@ -43,7 +43,7 @@ export default function CrmShell({ userName, children }: { userName: string; chi
   const cnt = urgent ? <span className="min-w-[18px] rounded-full bg-[#fdecea] px-[5px] text-center text-[11px] font-medium tabular-nums text-[#b42318]">{urgent}</span> : null
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-[#f5f5f3] text-[13px] leading-[1.45] text-[#111110]">
+    <div className="fixed inset-0 z-[60] flex flex-col bg-[#f5f5f3] text-[13px] leading-[1.45] text-[#111110] [&_button:not(:disabled)]:cursor-pointer [&_:is(a,button,summary,[role=button]):focus-visible]:outline-2 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-offset-1 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-[#111110]">
       <header className="flex h-12 flex-none items-center gap-4 border-b border-[#e4e4e0] bg-white px-3.5 md:px-4">
         <div className="flex items-center gap-2 whitespace-nowrap font-semibold">
           <Link href="/" title="Вернуться в приложение" className="-ml-1 grid h-7 w-6 place-items-center rounded-md text-[#9a9a95] hover:bg-[#f5f5f3] hover:text-[#111110]">
