@@ -8,8 +8,10 @@ import { buildFromModel, M1_TRAY_DEPTH_DEFAULT, type MDims, type GlassTint, type
 import { computeQuantities, totalMeters, HARDWARE_LABEL } from '@/lib/configurator/pricing'
 import { ROLE_META, isRole } from '@/lib/configurator/kit'
 import type { KitPriceResult, KitChoices } from '@/lib/configurator/kit'
+import type { SmetaQuote } from '@/lib/configurator/smetaQuote'
+import type { QuoteAdvice } from '@/lib/configurator/quoteContract'
 
-type Quote = { full: boolean; price?: KitPriceResult; total?: number; clientFrom?: number; complete?: boolean }
+type Quote = { full: boolean; price?: KitPriceResult; smeta?: SmetaQuote; advice?: QuoteAdvice[]; total?: number; clientFrom?: number; complete?: boolean }
 
 // Фотографии моделей общие с «Расчётом» менеджера (public/models). Второй набор
 // картинок для сайта разошёлся бы с первым на первой же замене.
@@ -128,6 +130,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
   const [kitChoices, setKitChoices] = useState<KitChoices | null>(null)
   const [choice, setChoice] = useState<Record<string, string>>({})       // роль → itemId позиции
   const [qtyChoice, setQtyChoice] = useState<Record<string, number>>({}) // роль → количество (петли 2/3)
+  const [hingesPerDoor, setHingesPerDoor] = useState<number | null>(null) // клиент добавил петлю по подсказке
   const [m1var, setM1var] = useState<MVariant>({ mount: 'perp90', profileFrame: 'partial' })
   // Разметка (только внутренний режим): клик по детали → что это за узел и чем он нарисован.
   const [picked, setPicked] = useState<PickedNode | null>(null)
@@ -172,6 +175,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
 
   function changeModel(c: string) {
     setCode(c)
+    setHingesPerDoor(null)
     if (embed) setScreen('build')
     setDims(defaultsFor(getModel(c)))
     setM1var({ mount: 'perp90', profileFrame: 'partial' })
@@ -229,13 +233,16 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
     const id = setTimeout(() => {
       fetch('/api/configurator/quote', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-        body: JSON.stringify({ model: code, dims, thickness: THICKNESS, tier, glassType: glassId, finishId, choice, qtyChoice, variant: mVariant }),
+        body: JSON.stringify({ model: code, dims, thickness: THICKNESS, tier, glassType: glassId, finishId, choice, qtyChoice, variant: mVariant, ...(hingesPerDoor ? { hingesPerDoor } : {}) }),
       }).then(r => (r.ok ? r.json() : null)).then(q => { if (q) setQuote(q) }).catch(() => {})
     }, 250)
     return () => { clearTimeout(id); ctrl.abort() }
-  }, [code, dims, tier, glassId, finishId, choice, qtyChoice, mVariant])
+  }, [code, dims, tier, glassId, finishId, choice, qtyChoice, mVariant, hingesPerDoor])
   const price = quote?.price ?? null
-  const clientFrom = quote?.clientFrom ?? (price ? Math.floor(price.total / 100) * 100 : null)
+  const smeta = quote?.smeta ?? null
+  const advice = quote?.advice ?? []
+  // Цена клиенту — сметчиком от ИП при цели маржи (решение владельца 08.12.2026).
+  const clientFrom = quote?.clientFrom ?? (smeta?.priceTarget != null ? Math.floor(smeta.priceTarget / 100) * 100 : null)
   const att = doorAttachment(model)
   const rub = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
   const c = model.constraints
@@ -288,7 +295,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
       glass: { id: glass.id, label: glass.label },
       finish: { id: finish.id, label: finish.label },
       glassAreaM2: quantities.glassM2, sections: quantities.sections,
-      choice, qtyChoice, variant: mVariant,
+      choice, qtyChoice, variant: mVariant, ...(hingesPerDoor ? { hingesPerDoor } : {}),
       priceFrom: clientFrom ?? 0,
     }
     setLeadForm(f => ({ ...f, sending: true, error: null }))
@@ -606,6 +613,24 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
             ))}
           </Section>
 
+          {/* Подсказки: что конструкции нужно при этих размерах и почему (клиент сам решает о доплате). */}
+          {advice.length > 0 && (
+            <div className="space-y-2">
+              {advice.map(a => (
+                <div key={a.kind} className={`rounded-xl border px-4 py-3 ${a.level === 'warn' ? 'bg-[#fdf1ec] border-[#f3cfc0]' : 'bg-[#eef6f3] border-[#cfe6dd]'}`}>
+                  <p className="text-[14px] font-semibold text-[#111110]">{a.title}</p>
+                  <p className="text-[13px] text-[#4b4b47] mt-0.5">{a.text}</p>
+                  {a.action && (
+                    <button onClick={() => setHingesPerDoor(a.action!.hingesPerDoor > 2 ? a.action!.hingesPerDoor : null)}
+                      className={`mt-2 min-h-[40px] px-3 rounded-lg text-[13px] font-medium ${a.level === 'warn' ? 'bg-[#e8553a] text-white hover:bg-[#d4472e]' : 'border border-[#cfe6dd] bg-white text-[#111110] hover:border-[#111110]'}`}>
+                      {a.action.label}{a.delta ? ` · ${a.delta > 0 ? '+' : '−'}${rub(Math.abs(a.delta))}` : ''}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {embed ? (
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4">
               <div className="flex items-baseline justify-between">
@@ -635,15 +660,25 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
                   <Row label={`${l.label} · ${l.qty} ${l.unit}${l.chosen ? ' · выбор' : ''}`} value={rub(l.total)} muted />
                 </div>
               ))}
-              <Row label={`Цена изделия (маржа ${price.marginPct}% / налог ${price.taxPct}%)`} value={rub(price.itemPrice)} />
-              <Row label={`Монтаж (${price.sections} секц.)`} value={rub(price.installCost)} muted />
-              <Row label="Доставка (Москва)" value={rub(price.deliveryCost)} muted />
-              {price.liftCost > 0 && <Row label="Подъём на этаж" value={rub(price.liftCost)} muted />}
-              <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-[#e4e4e0]">
-                <span className="text-[13px] font-semibold text-[#111110]">Сумма изделия</span>
-                <span className="text-[19px] font-semibold text-[#111110] font-mono">{rub(price.total)}</span>
-              </div>
-              <p className="text-[11px] text-[#9a9a95] pt-1">Ставки и позиции — из комплекта модели (админка «Себестоимость визуализатора»).</p>
+              {smeta ? (
+                <>
+                  {smeta.lines.filter(l => l.key !== 'glass' && l.key !== 'hardware').map(l => (
+                    <Row key={l.key} label={l.label} value={rub(l.amount)} muted />
+                  ))}
+                  <Row label="Себестоимость заказа" value={rub(smeta.cost)} />
+                  {smeta.missing.length > 0 && (
+                    <p className="text-[12px] text-[#9a5a2a] py-1">Нет ставки сметчика: {smeta.missing.join(', ')}</p>
+                  )}
+                  <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-[#e4e4e0]">
+                    <span className="text-[13px] font-semibold text-[#111110]">Цена от ИП, маржа {smeta.targetPct}%</span>
+                    <span className="text-[19px] font-semibold text-[#111110] font-mono">{smeta.priceTarget != null ? rub(smeta.priceTarget) : '—'}</span>
+                  </div>
+                  <Row label={`Минимум, маржа ${smeta.minPct}%`} value={smeta.priceMin != null ? rub(smeta.priceMin) : '—'} />
+                  <p className="text-[11px] text-[#9a9a95] pt-1">Материалы — из комплекта модели, работы и цена — сметчик (ставки на {smeta.ratesAsOf}).</p>
+                </>
+              ) : (
+                <p className="text-[12px] text-[#9a9a95] py-1">Сметчик не посчитал цену.</p>
+              )}
             </div>
           ) : (
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4 text-[13px] text-[#9a9a95]">Считаем цену…</div>
