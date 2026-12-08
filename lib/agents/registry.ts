@@ -200,7 +200,7 @@ export const AGENTS: AgentDef[] = [
       tools: 'материалы, финнастройки, история расчётов, расчёт по номеру, запись пробела базы знаний',
       loop: 'цикл с инструментами, не больше 8 шагов (lib/ai/managerAssistant.ts)',
       memory: 'база знаний /ai/knowledge (пополняется владельцем) + пробелы ai_knowledge_gaps',
-      check: 'scripts/evals/manager-assistant — 21 ситуация из переписок, жёсткие правила',
+      check: 'scripts/evals/manager-assistant — 22 ситуации из переписок, жёсткие правила',
     },
     status: 'agent_settings',
   },
