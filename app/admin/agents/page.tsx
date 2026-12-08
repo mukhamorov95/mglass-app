@@ -177,7 +177,7 @@ export default function AgentsPage() {
           <Kpi label="Ждут вашего одобрения" value={String(pendingAll)} sub="позиции от наполнителя каталога" tone={pendingAll ? 'blue' : undefined} />
         </div>
 
-        <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="mt-5 grid gap-4 2xl:grid-cols-[minmax(0,1fr)_340px]">
           <Panel title="ИИ-сотрудники" count={agents.length}>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[12px]">
@@ -191,7 +191,7 @@ export default function AgentsPage() {
                         <td><div className="flex items-center gap-2.5"><Avatar name={a.name} size={28} strong={a.enabled} /><div className="min-w-0"><div className="font-medium">{a.name}</div><div className="truncate text-[11px] text-[var(--mg-label2)]">{r?.role ?? a.description ?? '—'}</div></div></div></td>
                         <td><AgentBadge a={a} /></td>
                         <td className="whitespace-nowrap text-[var(--mg-label2)]">{r?.when ?? a.schedule ?? 'вручную'}</td>
-                        <td className="max-w-[240px]"><div>{ago(a.last_run_at, now)}</div><div className="truncate text-[11px] text-[var(--mg-label3)]">{a.last_action_text ?? '—'}</div></td>
+                        <td className="max-w-[200px]"><div>{ago(a.last_run_at, now)}</div><div className="truncate text-[11px] text-[var(--mg-label3)]">{a.last_action_text ?? '—'}</div></td>
                         <td className="text-right tabular-nums">{a.total_runs}</td>
                         <td className="text-right" onClick={e => e.stopPropagation()}><span className="inline-block origin-right scale-[.8]"><Switch on={a.enabled} label={`${a.enabled ? 'Выключить' : 'Включить'} агента ${a.name}`} disabled={toggling[a.agent_key]} onChange={() => toggle(a)} /></span></td>
                         <td className="text-right" onClick={e => e.stopPropagation()}><Button size="s" onClick={() => runNow(a)} disabled={busy}>{busy ? 'Работает…' : 'Запустить'}</Button></td>
@@ -215,7 +215,7 @@ export default function AgentsPage() {
             {crons && (
               <>
                 <h3 className="border-t border-[var(--mg-separator)] px-4 pb-1 pt-2.5 text-[11px] font-medium text-[var(--mg-label2)]">Все автоматизации</h3>
-                <div className="grid grid-cols-2 gap-x-3 px-4 pb-3">
+                <div className="grid grid-cols-2 gap-x-3 px-4 pb-3 lg:grid-cols-3 2xl:grid-cols-2">
                   {cronRows.filter(c => c.st === 'ok').map(c => (
                     <div key={c.job} className="flex items-center gap-1.5 py-1 text-[11px]"><span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: DOT.ok }} /><span className="truncate" title={JOB[c.job] ?? c.job}>{JOB[c.job] ?? c.job}</span><span className="ml-auto shrink-0 text-[var(--mg-label3)]">{ago(c.last_ok_at, now).replace(' назад', '')}</span></div>
                   ))}
