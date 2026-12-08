@@ -113,6 +113,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           source: 'deal_payment', crmSaleId: saleId,
           enteredBy: g.actor.userId, enteredByName: g.actor.name, note: b.note?.trim() || null,
         })
+        if (saleId) await markSale(g.svc, saleId, b.method ? METHOD_TO_BOOK[b.method] : null)
       }
     }
   } catch (e) {
@@ -122,6 +123,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 const dealPaymentKey = (paymentId: number) => `deal:${paymentId}`
+const METHOD_TO_BOOK: Record<string, string> = { cash: 'Наличные', account: 'Счёт', link: 'Ссылка', card: 'Карта' }
+
+// Экран «Продажи M-Glass» читает оплату колонками книги (предоплата, «оплачено»),
+// поэтому продажу, заведённую приложением, отмечаем так же — по живым платежам.
+// Строку, которую уже ведёт книга владельца, не трогаем.
+async function markSale(svc: ReturnType<typeof createServiceClient>, saleId: number, method: string | null) {
+  const { data: sale } = await svc.from('crm_sales').select('amount, import_batch').eq('id', saleId).maybeSingle()
+  const row = sale as { amount: number | null; import_batch: string | null } | null
+  if (!row || row.import_batch) return
+  const { data: pays } = await svc.from('payments').select('amount, kind').eq('crm_sale_id', saleId).is('voided_at', null)
+  const list = (pays ?? []) as { amount: number; kind: string }[]
+  const pre = list.filter(p => p.kind === 'prepayment').reduce((a, p) => a + Number(p.amount || 0), 0)
+  const all = list.reduce((a, p) => a + Number(p.amount || 0), 0)
+  const patch: Record<string, unknown> = {
+    prepayment: pre, prepayment_paid: pre > 0,
+    remainder_paid: all > 0 && all >= Number(row.amount || 0) - 1,
+    updated_at: new Date().toISOString(),
+  }
+  if (method) patch.payment_method = method
+  const { error } = await svc.from('crm_sales').update(patch).eq('id', saleId)
+  if (error) throw new Error(`отметка оплаты в продаже: ${error.message}`)
+}
 const KIND_TO_LEDGER: Record<string, PaymentKind> = { prepay: 'prepayment', balance: 'remainder', install: 'remainder' }
 const METHOD_TO_LEDGER: Record<string, PaymentMethod> = { cash: 'Наличные', account: 'Счёт', link: 'Перевод', card: 'Карта' }
 
@@ -135,5 +158,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   // В реестре денег строка не удаляется, а снимается — история цела.
   await voidPayment(g.svc, dealPaymentKey(b.payment_id), g.actor.userId).catch(() => {})
+  const { data: lp } = await g.svc.from('payments').select('crm_sale_id').eq('external_key', dealPaymentKey(b.payment_id)).maybeSingle()
+  const sid = (lp as { crm_sale_id: number | null } | null)?.crm_sale_id
+  if (sid) await markSale(g.svc, sid, null).catch(() => {})
   return NextResponse.json({ ok: true })
 }
