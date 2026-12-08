@@ -918,10 +918,10 @@ export default function DealPage() {
 
       {/* Вкладки */}
       <div className={`border-b border-[var(--mg-separator)] ${inCrm ? 'grid grid-cols-4' : 'flex gap-0.5'}`}>
-        {([['calcs', `Расчёты (${calcs.length})`], ['docs', `Документы${docs ? ` (${docs.kps.length + docs.contracts.length})` : ''}`], ['money', 'Деньги'], ...(inCrm ? [['orders', `Заказы (${siblings.length + 1})`] as const] : [])] as const).map(([k, label]) => (
+        {([['calcs', `Расчёты (${calcs.length})`], ['docs', `${inCrm ? 'Докум.' : 'Документы'}${docs ? ` (${docs.kps.length + docs.contracts.length})` : ''}`], ['money', 'Деньги'], ...(inCrm ? [['orders', `Заказы (${siblings.length + 1})`] as const] : [])] as const).map(([k, label]) => (
           <button key={k} onClick={() => openTab(k)}
             className={`whitespace-nowrap ${inCrm ? "px-1 text-[12.5px]" : "px-4 text-[13px]"} py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[var(--mg-tint)] text-[var(--mg-label)] font-semibold' : 'border-transparent text-[var(--mg-label3)] hover:text-[var(--mg-label2)]'}`}>
-            {label}
+            {inCrm ? (() => { const m = /^(.*?) \((\d+)\)$/.exec(label); return m ? <>{m[1]}<span className="ml-1 text-[11px] font-normal text-[var(--mg-label3)]">{m[2]}</span></> : label })() : label}
           </button>
         ))}
       </div>
