@@ -128,8 +128,8 @@ function preview(r: Row) {
 
 const LEVEL_CLS = {
   ok:   'text-[#9a9a95]',
-  warn: 'bg-amber-100 text-amber-800',
-  late: 'bg-red-100 text-red-700',
+  warn: 'bg-[#fdf3e1] text-[#a15c07]',
+  late: 'bg-[#fdecea] text-[#b42318]',
 } as const
 
 function WaitBadge({ row, now }: { row: Row; now: number }) {
@@ -885,14 +885,14 @@ function SummaryPanel({ id, st, onWritten }: { id: number; st: SummaryState | nu
           {busy ? 'Пишу…' : s ? (st?.stale ? 'Обновить' : 'Написать заново') : 'Написать сводку'}
         </button>
       </div>
-      {err && <p className="mt-1 text-[12px] text-red-700">{err}</p>}
+      {err && <p className="mt-1 text-[12px] text-[#b42318]">{err}</p>}
       {open && s && (
         <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
           <dt className="text-[#9a9a95]">Кто</dt><dd>{s.who || 'не сказано'}</dd>
           <dt className="text-[#9a9a95]">Хочет</dt><dd>{s.wants || 'не сказано'}</dd>
           <dt className="text-[#9a9a95]">Где сейчас</dt><dd>{s.stage || 'не сказано'}</dd>
           <dt className="text-[#9a9a95]">Дальше</dt><dd className="font-medium">{s.nextStep || '—'}</dd>
-          {s.risks.length > 0 && <><dt className="text-[#9a9a95]">Риски</dt><dd className="text-amber-800">{s.risks.join(' · ')}</dd></>}
+          {s.risks.length > 0 && <><dt className="text-[#9a9a95]">Риски</dt><dd className="text-[#a15c07]">{s.risks.join(' · ')}</dd></>}
         </dl>
       )}
     </div>
