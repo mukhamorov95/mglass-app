@@ -516,7 +516,7 @@ export default function DealPage() {
               <FunnelStage deal={deal} stages={funnelStages} onChanged={load} />
             )}
           </div>
-          <div className="text-right">
+          <div className="flex w-full items-baseline gap-x-3 gap-y-0.5 flex-wrap border-t border-[#f0f0ec] pt-2 sm:block sm:w-auto sm:border-0 sm:pt-0 sm:text-right">
             <p className="text-[20px] font-semibold tabular-nums text-[#111110]">{fmt(total)}</p>
             {/* План и факт рядом: раньше «поступило» было во вкладке, а сколько
                 должен по договору — нигде. */}
@@ -525,7 +525,7 @@ export default function DealPage() {
                 оплачено {fmt(money.paid)}{money.remaining > 0 ? ` · остаток ${fmt(money.remaining)}` : ' · закрыто'}
               </p>
             )}
-            <button onClick={() => setEdit(v => !v)} className="text-[12px] text-[#1f5fbf] hover:underline mt-1">
+            <button onClick={() => setEdit(v => !v)} className="ml-auto text-[12px] text-[#1f5fbf] hover:underline sm:ml-0 sm:mt-1">
               {edit ? 'Отмена' : 'Изменить'}
             </button>
           </div>
