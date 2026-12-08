@@ -9,6 +9,7 @@ import { cleanName } from '@/lib/crm/clientCard'
 import { formatWait, timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean }
 type Reminder = { id: number; contact_id: number; title: string; due_at: string; assignee_name: string | null; name: string | null; phone: string | null }
@@ -67,14 +68,12 @@ export default function TodayClient({ userName }: { userName: string }) {
   const [now, setNow] = useState(() => Date.now())
 
   const load = useCallback(() =>
-    fetch(`/api/crm/today${mine ? '?scope=mine' : ''}`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Data })
-      .then(d => { setData(d); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message)), [mine])
+    loadJson<Data>(`/api/crm/today${mine ? '?scope=mine' : ''}`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); setNow(Date.now()) }), [mine])
   useEffect(() => { load() }, [load])
   const loadHealth = useCallback(() =>
-    fetch('/api/crm/inbox/health', { cache: 'no-store' })
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? `ошибка ${r.status}`); return j as Health })
-      .then(j => { setHealth(j); setHealthErr(null) }, e => setHealthErr((e as Error).message)), [])
+    loadJson<Health>('/api/crm/inbox/health', { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setHealthErr(r.error); return } setHealth(r.data); setHealthErr(null) }), [])
   useEffect(() => { loadHealth() }, [loadHealth])
 
   const remAct = async (r: Reminder, body: Record<string, unknown>) => {
@@ -275,9 +274,8 @@ function SpeedPanel() {
   const [err, setErr] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   useEffect(() => {
-    fetch(`/api/crm/inbox/health${days === 1 ? '?days=1' : ''}`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? `ошибка ${r.status}`); return j })
-      .then(j => { setRows({ days, list: j.byOwner ?? [], truncated: !!j.truncated }); setErr(null) }, e => setErr((e as Error).message))
+    loadJson<{ byOwner?: ManagerRow[]; truncated?: boolean }>(`/api/crm/inbox/health${days === 1 ? '?days=1' : ''}`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setRows({ days, list: r.data.byOwner ?? [], truncated: !!r.data.truncated }); setErr(null) })
   }, [days, tick])
   const list = rows?.days === days ? rows.list : null
   const tot = list?.reduce((a, r) => ({ eps: a.eps + r.episodes, within: a.within + r.within, noCb: a.noCb + r.missedNoCallback }), { eps: 0, within: 0, noCb: 0 })
