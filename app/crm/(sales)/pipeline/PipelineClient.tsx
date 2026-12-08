@@ -478,6 +478,8 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         : c.taskState === 'late' ? { cls: 'text-[var(--mg-red)]', t: `${lateDays}дн` }
           : c.taskState === 'today' ? { cls: 'text-[var(--mg-green)]', t: 'Сегодня' }
             : { cls: 'text-[var(--mg-green)]', t: c.taskAt ? dt(c.taskAt) : '' }
+  // № заказа стоит отдельно жирным — из названия убираем его повтор («Заказ 0249-0 · …»).
+  const title = c.orderNo ? c.name.replace(new RegExp(`^\\s*(заказ\\s*)?№?\\s*${c.orderNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[·:—-]?\\s*`, 'i'), '') || c.name : c.name
   const who = (c.contact && !CALL_NAME.test(c.contact) ? c.contact : null) ?? (sig?.n && !CALL_NAME.test(sig.n) ? sig.n : null) ?? fmtPhone(c.phones[0]) ?? c.contact ?? 'без контакта'
   return (
     <a href={sig ? `/crm/inbox?c=${sig.c}` : c.url}
@@ -494,7 +496,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         </span>
         <span className="mt-px flex items-center gap-1 text-[13px] text-[var(--mg-blue)]">
           {c.orderNo && <span title="№ заказа" className="shrink-0 font-semibold tabular-nums text-[var(--mg-label)]">{c.orderNo}</span>}
-          <span className="truncate" title={c.name}>{c.name}</span>
+          <span className="truncate" title={c.name}>{title}</span>
           {sig && <span role="link" title="Открыть карточку сделки" className="shrink-0 text-[11px] text-[var(--mg-label3)] hover:text-[var(--mg-blue)]"
             onClick={e => { e.preventDefault(); e.stopPropagation(); location.href = c.url }}>сделка →</span>}
         </span>

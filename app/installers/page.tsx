@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import InstallersBoard from '@/components/installations/InstallersBoard'
+import LossReport from '@/components/installations/LossReport'
 
 // Монтажники — справочник людей для кабинета (docs/installations/INSTALLER_CABINET.md).
 // Человек ↔ имена, которыми его пишут в карточках выездов ↔ учётка с ролью «Монтажник».
@@ -49,6 +50,7 @@ export default function InstallersPage() {
         {data.canEdit && <button onClick={() => setEdit({ name: '', aliasText: '', active: true })} className="text-[13px] font-semibold bg-[#111110] text-white rounded-lg px-3 py-1.5">+ Монтажник</button>}
       </div>
       <div className="mt-3 mb-6"><InstallersBoard /></div>
+      <div className="mb-6"><LossReport /></div>
       <h2 className="text-[15px] font-semibold text-[#111110] mb-1">Справочник</h2>
       <p className="text-[12px] text-[#6b6b66] mb-4">
         Выезд виден монтажнику в <Link href="/installer" className="text-blue-700">кабинете</Link>, если одно из его имён указано в людях выезда или в названии бригады.

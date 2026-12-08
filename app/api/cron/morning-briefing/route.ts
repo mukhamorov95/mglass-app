@@ -6,6 +6,7 @@ import { withCronRun } from '@/lib/cronRuns'
 import { loadReceivables } from '@/lib/money/receivablesLoad'
 import { expectedInflow } from '@/lib/money/receivables'
 import { loadWorkerStatus } from '@/lib/ownerTasks/worker'
+import { digestErrors, digestLines, type ErrorRow, type CronState } from '@/lib/integrationErrors'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -132,6 +133,22 @@ async function run(req: Request) {
       if (failed + retry >= 5) {
         lines.push('')
         lines.push(`🟠 <b>Очередь сообщений буксует:</b> ${failed} ошибок, ${retry} в ретрае — часть входящих может не доходить в CRM. Проверьте /admin/integrations (AmoCRM: баланс/токен).`)
+      }
+    } catch { /* не валим дайджест */ }
+
+    // Сбои интеграций за сутки (телефония, Авито, распределение заявок, amo…): раньше их
+    // было видно только в логах Vercel, и «телефония час лежала вечером» до владельца не
+    // доходило. Сломанное сейчас — первым. Заодно чистим журнал старше 30 дней.
+    try {
+      const since = new Date(Date.now() - 24 * 3600_000).toISOString()
+      const [{ data: errs, error: errsErr }, { data: crons }] = await Promise.all([
+        sb.from('integration_errors').select('source, error, at').gte('at', since).order('at', { ascending: true }).limit(2000),
+        sb.from('cron_runs').select('job, last_ok_at, last_error_at'),
+      ])
+      if (!errsErr) {
+        const block = digestLines(digestErrors((errs ?? []) as ErrorRow[], (crons ?? []) as CronState[]))
+        if (block.length) { lines.push(''); lines.push(...block) }
+        await sb.from('integration_errors').delete().lt('at', new Date(Date.now() - 30 * 86400_000).toISOString())
       }
     } catch { /* не валим дайджест */ }
 

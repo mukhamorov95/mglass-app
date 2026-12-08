@@ -11,6 +11,10 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 const BATCH = 30
+// Каждый клиент — несколько запросов в amo, а amo временами отвечает по 8 с: пачка из 30
+// упиралась в лимит функции 60 с (Vercel убивал крон, журнал не записывался). Новых клиентов
+// после 45 с не начинаем — остаток возьмёт следующий запуск через 5 минут.
+const TIME_BUDGET_MS = 45_000
 const RECHECK_HOURS = 24
 
 async function run(req: Request) {
@@ -34,9 +38,11 @@ async function run(req: Request) {
   const { data: staff } = await sb.from('users').select('id, amo_user_id').not('amo_user_id', 'is', null)
   const byAmo = new Map(((staff ?? []) as { id: string; amo_user_id: number }[]).map(u => [Number(u.amo_user_id), u.id]))
 
-  let linked = 0, owners = 0, notFound = 0
+  let linked = 0, owners = 0, notFound = 0, deferred = 0
   const errors: string[] = []
+  const t0 = Date.now()
   for (const c of (list ?? []) as { id: number; owner_source: string | null; amo_contact_id: number | null; contact_channels: { kind: string; value: string }[] }[]) {
+    if (Date.now() - t0 > TIME_BUDGET_MS) { deferred++; continue }
     try {
       const found = await amoDealsByPhones(c.contact_channels.map(ch => ch.value))
       const patch: Record<string, unknown> = { amo_checked_at: new Date().toISOString() }
@@ -61,7 +67,7 @@ async function run(req: Request) {
     }
   }
   if (errors.length) console.error('[cron/crm-amo-link]', errors.join('; '))
-  return NextResponse.json({ ok: errors.length === 0, checked: (list ?? []).length, linked, owners, notFound, errors }, { status: errors.length >= 3 ? 500 : 200 })
+  return NextResponse.json({ ok: errors.length === 0, checked: (list ?? []).length - deferred, deferred, linked, owners, notFound, errors }, { status: errors.length >= 3 ? 500 : 200 })
 }
 
 export const GET = (req: Request) => withCronRun('crm-amo-link', req, () => run(req))

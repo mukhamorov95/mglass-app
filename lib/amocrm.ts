@@ -32,6 +32,13 @@ async function getAccessToken(): Promise<string> {
   return json.access_token as string
 }
 
+/** Сетевой сбой, который имеет смысл повторить: обрыв соединения или таймаут AbortSignal. */
+export function isTransientFetchError(e: unknown): boolean {
+  if (e instanceof TypeError) return true                       // fetch failed / socket closed
+  const name = (e as { name?: string } | null)?.name
+  return name === 'TimeoutError' || name === 'AbortError'
+}
+
 export type AmoParams = Record<string, string | string[]>
 
 export async function amoGet<T = unknown>(
@@ -53,15 +60,21 @@ export async function amoGet<T = unknown>(
     ...(revalidate ? { next: { revalidate } } : {}),
   })
   // amo пускает 7 запросов в секунду и отвечает 429 сверх лимита — это «подожди», а не ошибка.
-  // Обрыв соединения (fetch failed) из Vercel до amo тоже бывает разовым — один повтор.
-  let res = await call().catch(async (e: unknown) => {
-    if (!(e instanceof TypeError)) throw e
-    await new Promise(r => setTimeout(r, 1000))
-    return call()
-  })
+  // Обрыв соединения (fetch failed) и таймаут 8 с из Vercel до amo бывают разовыми — до двух
+  // повторов. Раньше повторялся только обрыв: таймаут (DOMException TimeoutError, не TypeError)
+  // сразу ронял распределитель заявок — это главный источник его ошибок в логах.
+  const callRetrying = async (): Promise<Response> => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await call() } catch (e) {
+        if (!isTransientFetchError(e) || attempt >= 2) throw e
+        await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
+      }
+    }
+  }
+  let res = await callRetrying()
   for (let attempt = 1; res.status === 429 && attempt <= 3; attempt++) {
     await new Promise(r => setTimeout(r, 1000 * attempt))
-    res = await call()
+    res = await callRetrying()
   }
   if (res.status === 204 || res.status === 404) return null
   if (!res.ok) throw new Error(`AmoCRM GET ${path} → ${res.status}: ${await res.text()}`)

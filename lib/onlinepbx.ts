@@ -39,12 +39,26 @@ export function digits10(raw: string): string {
 type Session = { keyId: string; key: string }
 let cached: { s: Session; exp: number } | null = null
 
+// АТС время от времени отвечает на auth «Internal error. Try later» (07.12 — час подряд) или
+// рвёт соединение. Это сбой на их стороне, а не неверный ключ: повторяем до двух раз с паузой,
+// и только потом сдаёмся. Неверный ключ («auth_key» в тексте) не повторяем — бесполезно.
 async function auth(): Promise<Session> {
   if (cached && cached.exp > Date.now()) return cached.s
+  for (let attempt = 0; ; attempt++) {
+    try { return await authOnce() } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (attempt >= 2 || /auth_key|invalid key|wrong key/i.test(msg)) throw e
+      await new Promise(r => setTimeout(r, 1500 * (attempt + 1)))
+    }
+  }
+}
+
+async function authOnce(): Promise<Session> {
   const res = await fetch(`${API_BASE}/${DOMAIN}/auth.json`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ auth_key: AUTH_KEY! }),
+    signal: AbortSignal.timeout(10_000),
   })
   const j = (await res.json().catch(() => null)) as
     { status?: string; data?: { key_id?: string; key?: string }; comment?: string } | null

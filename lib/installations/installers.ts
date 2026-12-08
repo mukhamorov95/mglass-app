@@ -3,6 +3,8 @@
 // из карточки календаря или формы) или в названии бригады справочника («Женя, Арген»).
 // Здесь же неделя вперёд и статистика: одна формула для кабинета и для экрана руководства.
 
+import type { FaultCause } from './faults'
+
 export type TripStatus = 'planned' | 'done' | 'canceled' | 'unfinished'
 export type TripKind = 'install' | 'claim' | 'rework' | 'stage'
 
@@ -27,6 +29,8 @@ export type Trip = {
   result_note: string | null
   closed_by: string | null
   closed_at: string | null
+  fault_cause?: FaultCause | null   // у доделки и рекламации: замер, производство, монтаж, другое
+  fault_note?: string | null
 }
 
 export type InstallerLike = { id: number; name: string; aliases: string[] }
@@ -184,7 +188,9 @@ export function buildBoard(
   const active = installers.filter(i => i.active !== false)
   const row = (key: string, name: string, subtitle: string | null, photo: string | null, mine: Trip[]) => ({
     key, name, subtitle, photo_url: photo,
-    stats: installerStats(mine.filter(t => inPeriod(t, opts.from, opts.to) && byKind(t)), opts.today, mine),
+    // Повторный выезд считается против монтажа, кто бы ни ездил доделывать (тот же расчёт,
+    // что в отчёте «Где теряем», lib/installations/faults.ts).
+    stats: installerStats(mine.filter(t => inPeriod(t, opts.from, opts.to) && byKind(t)), opts.today, trips),
   })
   const people = rankInstallers(active.map(i => {
     const crew = crews.find(c => c.id === i.crew_id)
