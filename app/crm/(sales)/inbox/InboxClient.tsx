@@ -12,6 +12,8 @@ import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/d
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
 import { chatOptions, defaultChat, mailtoHref, type ChatKind } from '@/lib/crm/composer'
+import { MAX_NOTE_FILES, type NoteFile } from '@/lib/crm/noteFiles'
+import { PHOTO_JPEG_QUALITY, photoScale } from '@/lib/partner/drawingFiles'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -39,7 +41,7 @@ type Item = {
   author_kind: string | null
   author_name: string | null
   text: string | null
-  attachments: { uri?: string; kind?: string; type?: string }[] | null
+  attachments: { uri?: string; kind?: string; type?: string; name?: string }[] | null
   meta: Record<string, unknown> | null
   occurred_at: string
 }
@@ -750,7 +752,7 @@ function Attachments({ list }: { list: Item['attachments'] }) {
           return <a key={i} href={a.uri} target="_blank" rel="noreferrer"><img src={a.uri} alt="" className="max-h-60 rounded-md" /></a>
         }
         if (kind === 'audio') return <audio key={i} controls preload="none" src={a.uri} className="h-9 w-60" />
-        return <a key={i} href={a.uri} target="_blank" rel="noreferrer" className="block text-[13px] underline">{kind === 'video' ? 'Видео' : 'Файл'} ↗</a>
+        return <a key={i} href={a.uri} target="_blank" rel="noreferrer" className="block text-[13px] underline">{kind === 'video' ? 'Видео' : a.name ?? 'Файл'} ↗</a>
       })}
     </div>
   )
@@ -769,7 +771,8 @@ function FeedItem({ it }: { it: Item }) {
     return (
       <div className="max-w-[92%] self-center whitespace-pre-wrap break-words rounded-[10px] border border-[#ecd9a8] bg-[#fdf8ec] px-2.5 py-[7px] md:max-w-[76%]">
         <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-[.4px] text-[#a15c07]">Примечание · клиент не видит</div>
-        <div>{it.text}</div>
+        {it.text && <div>{it.text}</div>}
+        <Attachments list={it.attachments} />
         <span className="mt-0.5 block text-right text-[10.5px] text-[#9a9a95]">{fmtTime(it.occurred_at)}{it.author_name ? ` · ${it.author_name}` : ''}</span>
       </div>
     )
@@ -802,6 +805,18 @@ function FeedItem({ it }: { it: Item }) {
 
 const RUB = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 
+// Фото к примечанию сжимаем в браузере до ≈2 Мпикс JPEG: у сервера лимит 4,5 МБ на запрос.
+async function toJpeg(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file)
+  const k = photoScale(bmp.width, bmp.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bmp.width * k)
+  canvas.height = Math.round(bmp.height * k)
+  canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+  bmp.close()
+  return new Promise((res, rej) => canvas.toBlob(b => (b ? res(b) : rej(new Error('jpeg'))), 'image/jpeg', PHOTO_JPEG_QUALITY))
+}
+
 // Поле внизу переписки, как в amo: «Чат» — канал клиента на выбор (WhatsApp, Telegram, MAX, Авито, почта),
 // «Примечание» — запись в карточке для сотрудников, клиенту не уходит. Пока владелец не включил
 // отправку (CRM_REPLY_ENABLED), чат копирует текст — отвечать в amoCRM; почта открывает письмо у сотрудника.
@@ -815,18 +830,49 @@ function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const [files, setFiles] = useState<NoteFile[]>([])
+  const [uploading, setUploading] = useState(0)
+  const fileInput = useRef<HTMLInputElement>(null)
   const opt = options.find(o => o.kind === chat) ?? null
+
+  const addFiles = async (list: FileList | null) => {
+    if (!list?.length) return
+    setErr(null)
+    const take = [...list].slice(0, Math.max(0, MAX_NOTE_FILES - files.length))
+    if (take.length < list.length) setErr(`К примечанию — не больше ${MAX_NOTE_FILES} файлов`)
+    for (const f of take) {
+      setUploading(n => n + 1)
+      try {
+        let body: Blob = f
+        let name = f.name
+        if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) {
+          try { body = await toJpeg(f); name = f.name.replace(/\.[^.]*$/, '') + '.jpg' } catch { throw new Error(`${f.name}: браузер не открыл фото — сохраните его как JPEG`) }
+        }
+        const fd = new FormData()
+        fd.append('file', body, name)
+        const r = await fetch(`/api/crm/inbox/${id}/note/file`, { method: 'POST', body: fd })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(`${f.name}: ${j.error ?? `ошибка ${r.status}`}`)
+        setFiles(prev => [...prev, j as NoteFile])
+      } catch (e) {
+        setErr(errText(e))
+      } finally {
+        setUploading(n => n - 1)
+      }
+    }
+  }
   const flash = (m: string) => { setDone(m); setTimeout(() => setDone(null), 2500) }
   const canSend = enabled && !!opt?.viaWazzup
 
   const submit = () => {
     const t = text.trim()
-    if (!t || busy) return
+    if (busy || uploading > 0) return
+    if (!t && !(mode === 'note' && files.length)) return
     setErr(null)
     if (mode === 'note') {
       setBusy(true)
-      fetch(`/api/crm/inbox/${id}/note`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) })
-        .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setText(''); flash('Сохранено'); onSent() })
+      fetch(`/api/crm/inbox/${id}/note`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t, files }) })
+        .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setText(''); setFiles([]); flash('Сохранено'); onSent() })
         .catch(e => setErr(`Не сохранено: ${errText(e)}`))
         .finally(() => setBusy(false))
       return
@@ -847,7 +893,7 @@ function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; 
   const action = note ? (busy ? 'Сохраняю…' : 'Сохранить')
     : opt?.kind === 'email' ? 'Открыть письмо'
     : canSend ? (busy ? 'Отправляю…' : 'Отправить') : 'Скопировать'
-  const hint = note ? 'Примечание видят сотрудники в карточке клиента, клиенту оно не уходит'
+  const hint = note ? 'Примечание и файлы видят сотрудники в карточке клиента, клиенту не уходит'
     : !opt ? 'У клиента нет мессенджера или почты — только звонок; можно оставить примечание'
     : opt.kind === 'email' ? `Письмо откроется в вашей почте на ${opt.value}`
     : opt.kind === 'avito' ? 'Авито — текст копируется, ответьте в Авито или amoCRM'
@@ -876,7 +922,27 @@ function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; 
         </div>
       )}
       {err && <p className="mb-1 text-[12px] text-[#b42318]">{err}</p>}
+      {note && (files.length > 0 || uploading > 0) && (
+        <div className="mb-1.5 flex flex-wrap gap-1.5">
+          {files.map(f => (
+            <span key={f.path} className="inline-flex h-6 max-w-[220px] items-center gap-1 rounded-md border border-[#ecd9a8] bg-[#fdf8ec] px-1.5 text-[12px]">
+              <span className="truncate">{f.name}</span>
+              <button onClick={() => setFiles(prev => prev.filter(x => x.path !== f.path))} aria-label={`Убрать ${f.name}`} className="text-[#9a9a95] hover:text-[#111110]">×</button>
+            </span>
+          ))}
+          {uploading > 0 && <span className="inline-flex h-6 items-center text-[12px] text-[#9a9a95]">Загружаю {uploading}…</span>}
+        </div>
+      )}
       <div className={`flex items-end gap-2 rounded-lg border py-1.5 pl-2.5 pr-1.5 ${note ? 'border-[#ecd9a8] bg-[#fdf8ec] focus-within:border-[#a15c07]' : 'border-[#e4e4e0] focus-within:border-[#9a9a95]'}`}>
+        {note && (
+          <>
+            <input ref={fileInput} type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
+            <button onClick={() => fileInput.current?.click()} disabled={files.length >= MAX_NOTE_FILES} title="Приложить фото или PDF" aria-label="Приложить файл"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#5f5f5a] hover:bg-[#f3ead2] disabled:opacity-40">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 7.5l-5.6 5.6a3.5 3.5 0 01-5-5l6-6a2.3 2.3 0 013.3 3.3l-6 6a1.2 1.2 0 01-1.7-1.7l5.5-5.5" /></svg>
+            </button>
+          </>
+        )}
         <textarea
           value={text}
           onChange={e => setText(e.target.value)}
@@ -885,7 +951,7 @@ function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; 
           placeholder={note ? 'Примечание для сотрудников…' : opt ? `Сообщение в ${opt.label}…` : 'Сообщение…'}
           className="h-10 flex-1 resize-none bg-transparent leading-[1.4] outline-none"
         />
-        <button onClick={submit} disabled={busy || !text.trim() || (!note && !opt)}
+        <button onClick={submit} disabled={busy || uploading > 0 || (!text.trim() && !(note && files.length)) || (!note && !opt)}
           className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#111110] bg-[#111110] px-2.5 text-white hover:bg-[#2b2b29] disabled:opacity-40">
           {done ?? action}
         </button>
