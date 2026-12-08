@@ -332,7 +332,7 @@ export default function InboxClient() {
               <button key={k} onClick={() => pickFilter(k)}
                 className={`inline-flex h-6 items-center gap-[5px] whitespace-nowrap rounded-xl border px-[9px] text-[12px] ${filter === k ? 'border-[var(--mg-label)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface)] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]'}`}>
                 {label}
-                {rows && n != null && <span className={`min-w-[18px] rounded-[9px] px-[5px] text-center text-[11px] font-medium tabular-nums ${filter === k ? 'bg-[var(--mg-label2)] text-[var(--mg-separator)]' : k === 'missed' && n ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-separator)] text-[var(--mg-label2)]'}`}>{n}</span>}
+                {rows && n != null && <span className={`min-w-[18px] rounded-[9px] px-[5px] text-center text-[11px] font-medium tabular-nums ${filter === k ? 'bg-[var(--mg-onTint)]/25 text-[var(--mg-onTint)]' : k === 'missed' && n ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-separator)] text-[var(--mg-label2)]'}`}>{n}</span>}
               </button>
             ))}
           </div>
