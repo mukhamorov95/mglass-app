@@ -7,6 +7,7 @@ import { notifyAdmins } from '@/lib/telegram'
 import { CRM_ZONES } from '@/lib/crmStages'
 import { AI_MANAGERS, botGate } from '@/lib/avito/botGate'
 import { muteIfHumanInThread } from '@/lib/avito/humanInThread'
+import { dueFollowup, FOLLOWUP_BUSINESS_DAYS, FOLLOWUP_TEXTS } from '@/lib/avito/followupCadence'
 
 export const maxDuration = 120
 
@@ -14,14 +15,10 @@ const QUALIFICATION_STAGES = new Set(CRM_ZONES.find(z => z.zone === 'Квали�
 
 // Ф2: Иван возвращается к замолчавшим клиентам. Правило владельца: клиентам
 // пишет ТОЛЬКО Иван — этот крон часть его контура, не отдельный бот.
-// Пишем один раз через сутки молчания и один раз через трое. Дальше — тишина:
-// навязчивость на Авито хуже, чем потерянный лид.
+// График владельца 08.12.2026: на 2-й, 5-й, 8-й и 14-й рабочий день после последнего
+// сообщения клиента (lib/avito/followupCadence). Дальше — тишина.
 
 const DAY = 86_400_000
-
-// Коротко и без обещания цены: цену бот не называет, считает менеджер.
-const FIRST = 'Здравствуйте! Задача ещё актуальна? Подскажите размеры — передам менеджеру на расчёт.'
-const SECOND = 'Добрый день! Напомню о себе: если душевая или зеркало ещё нужны — напишите, поможем.'
 
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET
@@ -73,7 +70,7 @@ export async function GET(req: NextRequest) {
     .eq('bot_muted', false)
     // Новый лид из вебхука создаётся без этапа — он тоже в квалификации.
     .or(`stage.is.null,stage.in.(${[...QUALIFICATION_STAGES].map(x => `"${x}"`).join(',')})`)
-    .or('followup_count.is.null,followup_count.lt.2')
+    .or(`followup_count.is.null,followup_count.lt.${FOLLOWUP_BUSINESS_DAYS.length}`)
     // Окно 30 дней и фильтры в запросе, а не в цикле: раньше брались 40 самых старых
     // лидов с июля, отсеивались в коде и никогда не обновлялись — до свежих очередь
     // не доходила, за месяц не ушло ни одного напоминания при 88 подходящих.
@@ -96,7 +93,7 @@ export async function GET(req: NextRequest) {
     // в «Замер проведён» с manager = null, всё равно получал напоминание Ивана.
     if (!botGate(lead, QUALIFICATION_STAGES).allowed) { stat.skipped++; continue }
     const sentCount = lead.followup_count ?? 0
-    if (sentCount >= 2) { stat.skipped++; continue }
+    if (sentCount >= FOLLOWUP_BUSINESS_DAYS.length) { stat.skipped++; continue }
 
     // Последнее сообщение должно быть нашим: если клиент ответил, а мы нет —
     // это не «молчащий клиент», а недоработанный диалог, туда лезть нельзя.
@@ -106,23 +103,27 @@ export async function GET(req: NextRequest) {
     const lastEv = last as { text: string; created_at: string } | null
     if (!lastEv || !lastEv.text.startsWith('БОТ: ')) { stat.skipped++; continue }
 
-    const silentFor = Date.now() - Date.parse(lastEv.created_at)
-    const needed = sentCount === 0 ? DAY : 3 * DAY
-    if (silentFor < needed) { stat.skipped++; continue }
+    // Отсчёт — от последнего сообщения клиента (нет его — от последнего нашего).
+    const { data: lastClient } = await svc.from('crm_lead_events')
+      .select('created_at').eq('lead_id', lead.id).eq('kind', 'message').like('text', 'КЛИЕНТ: %')
+      .order('id', { ascending: false }).limit(1).maybeSingle()
+    const anchor = Date.parse((lastClient as { created_at: string } | null)?.created_at ?? lastEv.created_at)
+    const idx = dueFollowup(sentCount, anchor, Date.now())
+    if (idx == null) { stat.skipped++; continue }
 
     // Нечем отправить — молчим. Записать «БОТ: …» в ленту, не доставив
     // сообщение клиенту, хуже чем не написать: лента станет врать менеджеру.
     if (!isAvitoConfigured() || lead.avito_user_id == null) { stat.skipped++; continue }
     if (await muteIfHumanInThread(svc, lead, lead.avito_user_id, lead.avito_chat_id)) { stat.skipped++; continue }
 
-    const text = sentCount === 0 ? FIRST : SECOND
+    const text = FOLLOWUP_TEXTS[idx]
     try {
       await avitoSendMessage(lead.avito_user_id, lead.avito_chat_id, text)
       await svc.from('crm_lead_events').insert({
         lead_id: lead.id, kind: 'message', text: `БОТ: ${text}`, author: 'AI',
       })
       await svc.from('crm_leads').update({
-        followup_count: sentCount + 1, updated_at: new Date().toISOString(),
+        followup_count: idx + 1, updated_at: new Date().toISOString(),
       }).eq('id', lead.id)
       stat.sent++
     } catch (e) {

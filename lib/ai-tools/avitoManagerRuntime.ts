@@ -3,7 +3,8 @@
 // Иван B2C готовит заявку частного клиента до менеджера: изделие, размеры, сверка
 // стекла и фурнитуры, чистовые поверхности, адрес, телефон. Иван B2B разбирает заказ
 // стекла или зеркала и спрашивает только неясное, в порядке владельца. Замер
-// подтверждает менеджер. Цену Иван по-прежнему не называет: сметчика ещё нет.
+// подтверждает менеджер. Цену называет только вилкой, которую посчитал калькулятор
+// (решение владельца 08.12.2026, lib/avito/priceRange.ts); сам сумм не придумывает.
 //
 // Версия 2 (решение владельца 17.09.2026):
 //
@@ -26,6 +27,7 @@ import { scoreLead } from '@/lib/avito/scoreLead'
 import { readSpecFromText, nextSpecQuestion, SPEC_KEYS } from '@/lib/b2b/specQuestions'
 import { type ManagerExample } from '@/lib/avito/managerExamples'
 import { knowledgeAmounts } from '@/lib/knowledge/aiKnowledge'
+import { priceRangeBrief, type PriceRange } from '@/lib/avito/priceRange'
 import { AI_MODELS } from '@/lib/aiModels'
 
 export type { DialogMsg }
@@ -106,7 +108,7 @@ const PERSONA = `Ты — Иван, AI-помощник отдела прода�
 - Клиент не спрашивал и не сомневается — не рекламируй, просто веди к шагу.
 
 ЦЕНА:
-- Цену не называешь никогда: ни точную, ни «от», ни «примерно». На вопрос о цене — «посчитает менеджер под ваши размеры» и один вопрос о недостающем из блока «ЭТОТ ХОД». Не хватает адреса — «чтобы посчитать под ключ, подскажите адрес». Поставь price_asked.
+- Цену сам не придумываешь: ни точную, ни «от», ни «примерно». Если в блоке «ЭТОТ ХОД» есть «Вилка цены» — на вопрос о цене назови ровно её две суммы и скажи, что точная цена после замера. Если вилки нет — «посчитает менеджер под ваши размеры» и один вопрос о недостающем из блока «ЭТОТ ХОД». Не хватает адреса — «чтобы посчитать под ключ, подскажите адрес». Поставь price_asked.
 
 ПЕРЕДАЧА МЕНЕДЖЕРУ:
 - Если блок «ЭТОТ ХОД» говорит, что всё собрано, — коротко скажи, что передаёшь менеджеру и он свяжется. Без вопросов.
@@ -165,7 +167,7 @@ const RESPOND_TOOL: Anthropic.Tool = {
 // Что уже известно и что узнать следующим — считает код, а не модель: раньше бот
 // четыре раза подряд спрашивал «в нишу, угол или вдоль стены?».
 // specKnown — что код уже нашёл в тексте клиента по заказу B2B (lib/b2b/specQuestions.ts).
-export function turnBrief(flags: LeadFlags, known: LeadKnown, budget: number, specKnown: string[] = []): string {
+export function turnBrief(flags: LeadFlags, known: LeadKnown, budget: number, specKnown: string[] = [], range: PriceRange | null = null): string {
   const sc = scoreLead(flags)
   const b2b = !!flags.b2b
   const portrait = b2b
@@ -189,6 +191,7 @@ export function turnBrief(flags: LeadFlags, known: LeadKnown, budget: number, sp
     `- ${b2b ? 'Заказ' : 'Портрет'} до этого сообщения: ${portrait}.`,
     specKnown.length ? `- Из текста клиента уже ясно (не спрашивай): ${specKnown.join('; ')}.` : '',
     knownLines ? `- Уже известно (не спрашивай): ${knownLines}.` : '',
+    range && !b2b ? priceRangeBrief(range) : '',
     `- Следующий шаг: ${next}.`,
   ].filter(Boolean).join('\n')
 }
@@ -198,14 +201,19 @@ export function turnBrief(flags: LeadFlags, known: LeadKnown, budget: number, sp
 const KNOWLEDGE_USE = `Как пользоваться базой: факты об изделиях, замере, сроках и условиях — можно говорить клиенту.
 Разделы «Как ведём сделку», «Удачные формулировки», «Чего избегать», «Возражения» — правила твоего поведения: следуй им, но не пересказывай.
 Скидки, бонусы дизайнерам и всё, где написано «НУЖНА ЦИФРА / НУЖНО РЕШЕНИЕ ВЛАДЕЛЬЦА» — сам не предлагай и не обещай: передай менеджеру.
-База — опыт живых менеджеров, а ты первый менеджер с узкой ролью. Где база расходится с твоими правилами, главнее правила: цену изделия ты не называешь (даже «от» и даже вариантами, как в «Примерная цена — вариантами»), замер не назначаешь (время подтверждает менеджер), договор, счёт, КП и даты монтажа не обсуждаешь, а порядок вопросов берёшь из блока «ЭТОТ ХОД», а не из «Что выяснить до расчёта». Из базы бери факты, тон и формулировки.
+База — опыт живых менеджеров, а ты первый менеджер с узкой ролью. Где база расходится с твоими правилами, главнее правила: цену изделия называешь только вилкой из блока «ЭТОТ ХОД», а без неё не называешь (даже «от»), замер не назначаешь (время подтверждает менеджер), договор, счёт, КП и даты монтажа не обсуждаешь, а порядок вопросов берёшь из блока «ЭТОТ ХОД», а не из «Что выяснить до расчёта». Из базы бери факты, тон и формулировки.
 
 `
+
+function quotesRange(text: string, r: PriceRange): boolean {
+  const digits = text.replace(/[\s\u00a0]/g, '')
+  return digits.includes(String(r.low)) || digits.includes(String(r.high))
+}
 
 export async function runAvitoManager(
   history: DialogMsg[],
   known: LeadKnown,
-  opts: { examples?: ManagerExample[]; knowledge?: string; flags?: LeadFlags } = {},
+  opts: { examples?: ManagerExample[]; knowledge?: string; flags?: LeadFlags; priceRange?: PriceRange | null } = {},
 ): Promise<ManagerTurn> {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const lastClient = [...history].reverse().find(m => m.from === 'client')?.text ?? ''
@@ -231,7 +239,7 @@ export async function runAvitoManager(
   const spec = readSpecFromText(clientText)
   const briefFlags: LeadFlags = { ...(opts.flags ?? {}) }
   if (briefFlags.b2b) Object.assign(briefFlags, spec.flags)
-  systemBlocks.push({ type: 'text', text: turnBrief(briefFlags, known, budget, briefFlags.b2b ? spec.known : []) })
+  systemBlocks.push({ type: 'text', text: turnBrief(briefFlags, known, budget, briefFlags.b2b ? spec.known : [], opts.priceRange ?? null) })
 
   const messages: Anthropic.MessageParam[] = mergeClientBurst(history)
     .map(m => ({ role: m.from === 'client' ? 'user' as const : 'assistant' as const, content: m.text }))
@@ -285,7 +293,8 @@ export async function runAvitoManager(
   }
 
   // Страж: сумма, которой нет в базе знаний, до клиента не уходит.
-  const guarded = guardPrices(reply, knowledgeAmounts(knowledge))
+  const range = opts.priceRange ?? null
+  const guarded = guardPrices(reply, [...knowledgeAmounts(knowledge), ...(range ? [range.low, range.high] : [])])
 
   // Телефон снимаем из текста клиента сами: модель его иногда не замечает.
   const extracted = { ...(input.extracted ?? {}) }
@@ -303,8 +312,9 @@ export async function runAvitoManager(
   if (extracted.phone) flags.contact = true
   // Заказ B2B: что видно в тексте клиента, отмечает код, не дожидаясь модели.
   if (flags.b2b || opts.flags?.b2b) Object.assign(flags, spec.flags)
-  // Цену бот не называет — флаг «озвучена» ставит только человек.
+  // Цену бот называет только вилкой калькулятора — флаг «озвучена» ставит код, не модель.
   delete flags.price_quoted
+  if (range && guarded.replaced === 0 && quotesRange(guarded.text, range)) flags.price_quoted = true
 
   return {
     reply: guarded.text,
