@@ -27,13 +27,22 @@ function callText(direction: string | null, meta: Record<string, unknown> | null
   return talk > 0 ? `Исходящий звонок · ${fmtSec(talk)}` : 'Исходящий, не дозвонились'
 }
 
+// Откуда клиент писал последним — туда и отвечать (предпочитаемая связь).
+function lastInbound(entries: FeedEntry[]): string | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]
+    if (e.type === 'activity' && e.item.direction === 'in' && e.item.kind !== 'call' && e.item.channel && ['whatsapp', 'telegram', 'max', 'avito'].includes(e.item.channel)) return e.item.channel
+  }
+  return null
+}
+
 export type FeedNote = { id: number; text: string; author_name: string | null; created_at: string }
 type Row = FeedEntry | { type: 'note'; key: string; at: string; item: FeedNote }
 
 // В CRM (fill) лента занимает всю середину карточки, как чат в amo: заметки менеджера идут в ней же,
 // новые снизу, при открытии — прокрутка к последнему.
 export default function DealFeed({ dealId, reloadKey, notes, fill, onContact }: {
-  dealId: number; reloadKey?: string; notes?: FeedNote[]; fill?: boolean; onContact?: (id: number | null) => void
+  dealId: number; reloadKey?: string; notes?: FeedNote[]; fill?: boolean; onContact?: (id: number | null, lastChannel: string | null) => void
 }) {
   const [data, setData] = useState<Data | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -41,7 +50,7 @@ export default function DealFeed({ dealId, reloadKey, notes, fill, onContact }: 
 
   const load = useCallback(() =>
     loadJson<Data>(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
-      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); onContact?.(r.data.contactId) }), [dealId, onContact])
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); onContact?.(r.data.contactId, lastInbound(r.data.entries)) }), [dealId, onContact])
   useEffect(() => { load() }, [load, reloadKey])
   const rows = useMemo<Row[]>(() => {
     const extra: Row[] = (notes ?? []).map(n => ({ type: 'note' as const, key: `n${n.id}`, at: n.created_at, item: n }))

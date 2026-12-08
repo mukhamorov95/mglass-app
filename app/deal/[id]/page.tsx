@@ -3,10 +3,11 @@
 import DealTasks from './DealTasks'
 import DealFeed from './DealFeed'
 import DealAiPanel from './DealAiPanel'
+import Composer, { type ComposeChannel } from './Composer'
 import DealDocuments, { newContractHref } from './DealDocuments'
 import DealSmeta from './DealSmeta'
 import CallButton from '@/app/crm/CallButton'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, usePathname } from 'next/navigation'
 import { formatPhone, telHref, waHref } from '@/lib/b2c/phoneKey'
@@ -32,6 +33,7 @@ type Deal = {
   created_at: string; updated_at: string
   system_of_record?: string | null; title?: string | null; stage?: string | null; stage_changed_at?: string | null
   price?: number | string | null; product?: string | null; tags?: string[] | null; won_at?: string | null
+  order_no?: string | null
 }
 type Note = { id: number; text: string; author_name: string | null; created_at: string }
 type SiteLead = { id: number; created_at: string; line: string | null }
@@ -66,7 +68,16 @@ type Measure = {
   visit_price: number | null; actual_price: number | null; price_note: string | null; visit_payment: 'onsite' | 'company' | 'unpaid' | null; measurer_fee: number | null; result_note: string | null
   cancel_reason?: string | null; cancelled_by_name?: string | null
 }
-type Payment = { id: number; kind: string; amount: number; paid_at: string; entered_by_name: string | null; note: string | null; invoice_id: number | null }
+type Payment = { id: number; kind: string; amount: number; paid_at: string; entered_by_name: string | null; note: string | null; invoice_id: number | null; method?: string | null; contract_id?: number | null }
+type ClientContract = { id: number; number: string; total: number; deal_id: number; date: string | null }
+// Как пришли деньги — словами бухгалтерии.
+const PAY_METHOD: { key: string; label: string }[] = [
+  { key: 'account', label: 'На расчётный счёт' },
+  { key: 'cash', label: 'Наличные' },
+  { key: 'link', label: 'По ссылке (эквайринг)' },
+  { key: 'card', label: 'На карту' },
+]
+const methodLabel = (k?: string | null) => PAY_METHOD.find(m => m.key === k)?.label ?? null
 type Invoice = {
   id: number; number: string; amount: number; purpose: string; issued_at: string; due_at: string | null
   status: string; state: 'issued' | 'paid' | 'cancelled'; paid: number; remaining: number
@@ -132,7 +143,7 @@ export default function DealPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [edit, setEdit] = useState(false)
-  const [form, setForm] = useState({ client_name: '', phone: '', address: '', amo_lead_id: '', source: '', product: '', price: '' })
+  const [form, setForm] = useState({ client_name: '', phone: '', address: '', amo_lead_id: '', source: '', product: '', price: '', order_no: '' })
   const [siblings, setSiblings] = useState<Sibling[]>([])
   const [siteLeads, setSiteLeads] = useState<SiteLead[]>([])
   const [stage, setStage] = useState<DealStage | null>(null)
@@ -144,16 +155,20 @@ export default function DealPage() {
   const [notes, setNotes] = useState<Note[]>([])
   const [noteText, setNoteText] = useState('')
   const [contactId, setContactId] = useState<number | null | undefined>(undefined)
+  const [preferred, setPreferred] = useState<string | null>(null)
+  const [channel, setChannel] = useState<ComposeChannel>('note')
+  const onContact = useCallback((cid: number | null, ch: string | null) => { setContactId(cid); setPreferred(ch) }, [])
   const [noteBusy, setNoteBusy] = useState(false)
   const [lostOpen, setLostOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [tab, setTab] = useState<'calcs' | 'docs' | 'money'>('calcs')
+  const [tab, setTab] = useState<'calcs' | 'docs' | 'money' | 'orders'>('calcs')
   const [docs, setDocs] = useState<{ kps: Doc[]; contracts: Contract[]; invoices: B2BInvoice[]; measures: Measure[] } | null>(null)
   const [measuring, setMeasuring] = useState(false)
   const [measureForm, setMeasureForm] = useState<{ kind: 'new' | 'repeat'; address: string; scope: string; visit_price: string; payer: string; measurer_fee: string; notes: string } | null>(null)
   const [payments, setPayments] = useState<Payment[] | null>(null)
+  const [clientContracts, setClientContracts] = useState<ClientContract[]>([])
   const [files, setFiles] = useState<DealFile[] | null>(null)
-  const [payForm, setPayForm] = useState({ kind: 'prepay', amount: '', paid_at: new Date().toISOString().slice(0, 10), invoice_id: '' })
+  const [payForm, setPayForm] = useState({ kind: 'prepay', amount: '', paid_at: new Date().toISOString().slice(0, 10), invoice_id: '', method: 'account', contract_id: '' })
   const [payingSave, setPayingSave] = useState(false)
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [invForm, setInvForm] = useState({ amount: '', purpose: 'prepay', due_at: '' })
@@ -176,7 +191,7 @@ export default function DealPage() {
       const j = await r.json()
       setDeal(j.deal); setCalcs(j.calculations ?? []); setSiblings(j.siblings ?? []); setSiteLeads(j.siteLeads ?? [])
       setStage(j.stage ?? null); setMoney(j.money ?? null); setFunnelStages(j.funnelStages ?? null)
-      setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '', product: j.deal.product ?? '', price: j.deal.price != null ? String(j.deal.price) : '' })
+      setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '', product: j.deal.product ?? '', price: j.deal.price != null ? String(j.deal.price) : '', order_no: j.deal.order_no ?? '' })
       setError(null)
       loadDocs()      // документы и замер грузим сразу — блок замера виден без открытия вкладки
       loadPayments()  // оплаты — для вкладки «Деньги»
@@ -350,7 +365,7 @@ export default function DealPage() {
       } else markLoad('docs', await loadFailure(r))
     } catch { markLoad('docs', await loadFailure(null)) }
   }
-  function openTab(k: 'calcs' | 'docs' | 'money') { setTab(k) }
+  function openTab(k: 'calcs' | 'docs' | 'money' | 'orders') { setTab(k) }
 
   // Последний не отменённый замер сделки: есть — новая заявка по умолчанию повторная.
   const priorMeasure = docs?.measures.find(m => m.status !== 'cancelled') ?? null
@@ -391,7 +406,7 @@ export default function DealPage() {
     try {
       const r = await fetch(`/api/deals/${id}/payments`)
       const j = await r.json().catch(() => ({}))
-      if (r.ok) { setPayments(j.payments ?? []); markLoad('payments', null) }
+      if (r.ok) { setPayments(j.payments ?? []); setClientContracts(j.contracts ?? []); markLoad('payments', null) }
       else markLoad('payments', await loadFailure(r))
     } catch { markLoad('payments', await loadFailure(null)) }
   }
@@ -402,7 +417,7 @@ export default function DealPage() {
     try {
       const r = await sendOrToast('Оплата не записана', `/api/deals/${id}/payments`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: payForm.kind, amount, paid_at: payForm.paid_at, invoice_id: payForm.invoice_id || null }),
+        body: JSON.stringify({ kind: payForm.kind, amount, paid_at: payForm.paid_at, invoice_id: payForm.invoice_id || null, method: payForm.method || null, contract_id: payForm.contract_id || null }),
       }, 'Данные остались в форме — нажмите «Отметить» ещё раз')
       if (r) { setPayForm(f => ({ ...f, amount: '', invoice_id: '' })); await loadPayments(); await loadInvoices() }
     } finally { setPayingSave(false) }
@@ -494,8 +509,108 @@ export default function DealPage() {
   const backLink = (
       <div className="text-[13px]"><Link href={backHref} className="text-[var(--mg-label3)] hover:text-[var(--mg-label2)]">{inCrm ? '← Воронка' : '← Сделки'}</Link></div>
   )
-  const partTop = (
+  const editForm = (
     <>
+        {edit && (
+          <div className="mt-3 pt-3 border-t border-[var(--mg-separator)] grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input value={form.client_name} onChange={e => setForm(f => ({ ...f, client_name: e.target.value }))} placeholder="Клиент"
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="Телефон"
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            <input value={form.order_no} onChange={e => setForm(f => ({ ...f, order_no: e.target.value }))} placeholder="№ заказа (как в бухгалтерии)"
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            <input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} placeholder="Адрес объекта"
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            <input value={form.amo_lead_id} onChange={e => setForm(f => ({ ...f, amo_lead_id: e.target.value }))} placeholder="ID сделки в AmoCRM (привязать вручную)"
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            <select value={form.source} onChange={e => setForm(f => ({ ...f, source: e.target.value }))}
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)] bg-[var(--mg-surface)]">
+              <option value="">Источник не указан</option>
+              {SOURCES.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+            {deal.system_of_record === 'app' && <>
+              <select value={form.product} onChange={e => setForm(f => ({ ...f, product: e.target.value }))}
+                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)] bg-[var(--mg-surface)]">
+                <option value="">Изделие не указано</option>
+                {PRODUCTS.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <input value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} placeholder="Бюджет, ₽" inputMode="numeric"
+                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            </>}
+            <div className="sm:col-span-2">
+              <button onClick={save} disabled={saving}
+                className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
+                {saving ? 'Сохраняю…' : 'Сохранить'}
+              </button>
+            </div>
+          </div>
+        )}
+    </>
+  )
+  // Шапка карточки в CRM: № заказа над именем, этап — полоса прогресса, дальше поля списком (как в amo).
+  const stageIdx = funnelStages && deal.stage ? funnelStages.indexOf(deal.stage) : -1
+  const stagePct = deal.won_at ? 100 : funnelStages && stageIdx >= 0 ? Math.round((stageIdx / Math.max(1, funnelStages.length - 1)) * 100) : null
+  const row = (k: string, children: React.ReactNode) => (
+    <div key={k} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 py-1.5 text-[13px]"><dt className="text-[var(--mg-label3)]">{k}</dt><dd className="min-w-0 break-words">{children}</dd></div>
+  )
+  const crmHeader = (
+    <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]">
+      <div className="px-4 pt-3.5 pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <button onClick={() => setEdit(true)} title="Вписать или исправить № заказа"
+            className={`text-[12px] font-medium tabular-nums ${deal.order_no ? 'text-[var(--mg-label2)]' : 'text-[var(--mg-orange)]'}`}>
+            {deal.order_no ? `Заказ № ${deal.order_no}` : '№ заказа не указан — вписать'}
+          </button>
+          <button onClick={() => setEdit(v => !v)} className="text-[12px] text-[var(--mg-blue)] hover:underline">{edit ? 'Отмена' : 'Изменить'}</button>
+        </div>
+        <h1 className="mt-0.5 text-[19px] font-semibold leading-tight text-[var(--mg-label)]">{deal.client_name || 'Без имени'}</h1>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {stage && <span className={`rounded px-1.5 py-px text-[11px] font-semibold ${TONE[stage.tone]}`}>{stage.label}</span>}
+          {(deal.tags ?? []).map(t => <span key={t} className="rounded bg-[var(--mg-fill2)] px-1.5 py-px text-[11px] text-[var(--mg-label2)]">{t}</span>)}
+          {deal.archived_at && <span className="rounded bg-[var(--mg-orangeBg)] px-1.5 py-px text-[11px] font-semibold text-[var(--mg-orange)]">В архиве</span>}
+          {deal.lost_at && <span className="rounded bg-[var(--mg-redBg)] px-1.5 py-px text-[11px] font-semibold text-[var(--mg-red)]">Отказ · {deal.lost_reason}</span>}
+        </div>
+      </div>
+
+      {/* Этап — прогресс по воронке: 0 % новая заявка … 100 % продано. */}
+      <div className="border-t border-[var(--mg-separator)] px-4 py-3">
+        <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
+          <span className="text-[var(--mg-label3)]">Этап</span>
+          {stagePct != null && <span className="tabular-nums font-semibold">{stagePct} %</span>}
+        </div>
+        {deal.system_of_record === 'app' && funnelStages
+          ? <FunnelStage deal={deal} stages={funnelStages} onChanged={load} compact />
+          : <div className="mt-0.5 font-medium">{deal.stage || stage?.label || '—'}</div>}
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--mg-fill)]">
+          <div className={`h-full rounded-full transition-[width] ${deal.lost_at ? 'bg-[var(--mg-red)]' : deal.won_at ? 'bg-[var(--mg-green)]' : 'bg-[var(--mg-blue)]'}`} style={{ width: `${deal.lost_at ? 100 : stagePct ?? 0}%` }} />
+        </div>
+      </div>
+
+      <dl className="border-t border-[var(--mg-separator)] px-4 py-1.5">
+        {row('Телефон', <>
+          {deal.phone && telHref(deal.phone) ? (
+            <span className="flex flex-wrap items-center gap-1.5">
+              <a href={telHref(deal.phone)!} className="font-medium hover:underline">{formatPhone(deal.phone)}</a>
+              <CallButton dealId={deal.id} phone={deal.phone} />
+            </span>
+          ) : <span className="text-[var(--mg-label3)]">не указан</span>}
+        </>)}
+        {row('Адрес', <>{deal.address || <span className="text-[var(--mg-label3)]">не указан</span>}</>)}
+        {row('Изделие', <>{deal.product || <span className="text-[var(--mg-label3)]">не указано</span>}</>)}
+        {row('Сумма', <><span className="font-semibold tabular-nums">{fmt(total)}</span></>)}
+        {!!money && money.value > 0 && (
+          row('Оплачено', <>
+            <span className="tabular-nums">{fmt(money.paid)}</span>
+            {money.remaining > 0 ? <span className="text-[var(--mg-orange)]"> · остаток {fmt(money.remaining)}</span> : <span className="text-[var(--mg-green)]"> · закрыто</span>}
+          </>)
+        )}
+        {row('Источник', <>{deal.source ? sourceLabel(deal.source) : <span className="text-[var(--mg-label3)]">не указан</span>}</>)}
+        {row('Создана', <><span className="text-[var(--mg-label2)]">{date(deal.created_at)}{deal.created_by_name ? ` · ${deal.created_by_name}` : ''}</span></>)}
+      </dl>
+      {edit && <div className="border-t border-[var(--mg-separator)] px-4 pb-3 [&>div]:!grid-cols-1">{editForm}</div>}
+    </div>
+  )
+  const headerCard = (
       <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
@@ -540,39 +655,11 @@ export default function DealPage() {
           </div>
         </div>
 
-        {edit && (
-          <div className="mt-3 pt-3 border-t border-[var(--mg-separator)] grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input value={form.client_name} onChange={e => setForm(f => ({ ...f, client_name: e.target.value }))} placeholder="Клиент"
-              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
-            <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="Телефон"
-              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
-            <input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} placeholder="Адрес объекта"
-              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
-            <input value={form.amo_lead_id} onChange={e => setForm(f => ({ ...f, amo_lead_id: e.target.value }))} placeholder="ID сделки в AmoCRM (привязать вручную)"
-              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
-            <select value={form.source} onChange={e => setForm(f => ({ ...f, source: e.target.value }))}
-              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)] bg-[var(--mg-surface)]">
-              <option value="">Источник не указан</option>
-              {SOURCES.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-            </select>
-            {deal.system_of_record === 'app' && <>
-              <select value={form.product} onChange={e => setForm(f => ({ ...f, product: e.target.value }))}
-                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)] bg-[var(--mg-surface)]">
-                <option value="">Изделие не указано</option>
-                {PRODUCTS.map(p => <option key={p} value={p}>{p}</option>)}
-              </select>
-              <input value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} placeholder="Бюджет, ₽" inputMode="numeric"
-                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
-            </>}
-            <div className="sm:col-span-2">
-              <button onClick={save} disabled={saving}
-                className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
-                {saving ? 'Сохраняю…' : 'Сохранить'}
-              </button>
-            </div>
-          </div>
-        )}
+        {editForm}
       </div>
+  )
+  const partActions = (
+    <>
 
       {/* Действия по сделке — документы и замер делаются отсюда, клиент уже подставлен. */}
       <div className="flex flex-wrap gap-1.5">
@@ -717,6 +804,7 @@ export default function DealPage() {
       )}
     </>
   )
+  const partTop = (<>{headerCard}{partActions}</>)
   const partNext = (
     <>
       {/* Что дальше: обещание перезвонить + о чём договорились. Доска умеет
@@ -769,7 +857,7 @@ export default function DealPage() {
       )}
 
       {/* Другие сделки этого клиента: у одного человека может быть несколько объектов. */}
-      {siblings.length > 0 && (
+      {!inCrm && siblings.length > 0 && (
         <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-3">
           <p className="text-[11px] uppercase tracking-wide text-[var(--mg-label3)] font-semibold mb-1.5">Другие сделки клиента — {siblings.length}</p>
           <div className="flex flex-wrap gap-1.5">
@@ -829,14 +917,31 @@ export default function DealPage() {
       )}
 
       {/* Вкладки */}
-      <div className="flex gap-1 border-b border-[var(--mg-separator)]">
-        {([['calcs', `Расчёты (${calcs.length})`], ['docs', `Документы${docs ? ` (${docs.kps.length + docs.contracts.length})` : ''}`], ['money', 'Деньги']] as const).map(([k, label]) => (
+      <div className="flex gap-0.5 overflow-x-auto border-b border-[var(--mg-separator)]">
+        {([['calcs', `Расчёты (${calcs.length})`], ['docs', `Документы${docs ? ` (${docs.kps.length + docs.contracts.length})` : ''}`], ['money', 'Деньги'], ...(inCrm ? [['orders', `Заказы (${siblings.length + 1})`] as const] : [])] as const).map(([k, label]) => (
           <button key={k} onClick={() => openTab(k)}
-            className={`text-[13px] px-4 py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[var(--mg-tint)] text-[var(--mg-label)] font-semibold' : 'border-transparent text-[var(--mg-label3)] hover:text-[var(--mg-label2)]'}`}>
+            className={`whitespace-nowrap text-[13px] ${inCrm ? "px-2.5" : "px-4"} py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[var(--mg-tint)] text-[var(--mg-label)] font-semibold' : 'border-transparent text-[var(--mg-label3)] hover:text-[var(--mg-label2)]'}`}>
             {label}
           </button>
         ))}
       </div>
+
+      {/* Все заказы этого клиента (сделки с тем же телефоном): у одного человека бывает несколько объектов. */}
+      {tab === 'orders' && (
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] divide-y divide-[var(--mg-separator)]">
+          <div className="px-4 py-2.5 text-[13px]">
+            <div className="font-medium">{deal.order_no ? `Заказ № ${deal.order_no}` : 'Эта сделка'} <span className="text-[11px] font-normal text-[var(--mg-label3)]">· открыта</span></div>
+            <div className="text-[12px] text-[var(--mg-label3)]">{deal.address || 'адрес не указан'} · {date(deal.created_at)}</div>
+          </div>
+          {siblings.map(sb => (
+            <Link key={sb.id} href={`${dealBase}/${sb.id}`} className="block px-4 py-2.5 text-[13px] hover:bg-[var(--mg-fill2)]">
+              <div className="font-medium">{sb.address || sb.client_name || `Сделка #${sb.id}`}</div>
+              <div className="text-[12px] text-[var(--mg-label3)]">{date(sb.created_at)}{sb.archived_at ? ' · архив' : ''}</div>
+            </Link>
+          ))}
+          {siblings.length === 0 && <p className="px-4 py-2.5 text-[12.5px] text-[var(--mg-label3)]">Других заказов у клиента нет.</p>}
+        </div>
+      )}
 
       {tab === 'calcs' && (
         <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] overflow-hidden">
@@ -1063,6 +1168,9 @@ export default function DealPage() {
                       {/* Видно, какой счёт закрыла оплата — иначе счета и деньги живут порознь. */}
                       {p.invoice_id && invoices.find(i => i.id === p.invoice_id)
                         ? ` · счёт ${invoices.find(i => i.id === p.invoice_id)!.number}` : ''}
+                      {methodLabel(p.method) ? ` · ${methodLabel(p.method)}` : ''}
+                      {p.contract_id && clientContracts.find(c => c.id === p.contract_id)
+                        ? ` · договор №${clientContracts.find(c => c.id === p.contract_id)!.number}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -1075,7 +1183,7 @@ export default function DealPage() {
           )}
 
           {/* Добавить оплату */}
-          <div className="px-5 py-3 border-t border-[var(--mg-separator)] bg-[var(--mg-fill2)] grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 items-end">
+          <div className={`px-5 py-3 border-t border-[var(--mg-separator)] bg-[var(--mg-fill2)] grid gap-2 items-end ${inCrm ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto]'}`}>
             <div>
               <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Вид</label>
               <select value={payForm.kind} onChange={e => setPayForm(f => ({ ...f, kind: e.target.value }))}
@@ -1087,6 +1195,22 @@ export default function DealPage() {
               <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Сумма, ₽</label>
               <input value={payForm.amount} onChange={e => setPayForm(f => ({ ...f, amount: e.target.value }))} inputMode="numeric" placeholder="0"
                 className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] tabular-nums outline-none focus:border-[var(--mg-tint)]" />
+            </div>
+            <div>
+              <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Как поступили</label>
+              <select value={payForm.method} onChange={e => setPayForm(f => ({ ...f, method: e.target.value }))}
+                className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] bg-[var(--mg-surface)] outline-none focus:border-[var(--mg-tint)]">
+                {PAY_METHOD.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+              </select>
+            </div>
+            {/* По какому договору: у одного клиента их бывает несколько — оплата гасит конкретный. */}
+            <div>
+              <label className="block text-[10px] text-[var(--mg-label3)] mb-1">По договору</label>
+              <select value={payForm.contract_id} onChange={e => setPayForm(f => ({ ...f, contract_id: e.target.value }))}
+                className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] bg-[var(--mg-surface)] outline-none focus:border-[var(--mg-tint)]">
+                <option value="">{clientContracts.length ? 'Не выбран' : 'Договоров нет'}</option>
+                {clientContracts.map(c => <option key={c.id} value={c.id}>№{c.number} · {Math.round(Number(c.total) || 0).toLocaleString('ru-RU')} ₽{c.deal_id !== deal.id ? ' · другая сделка' : ''}</option>)}
+              </select>
             </div>
             {/* Какой счёт закрывает эта оплата. Без счёта — просто деньги по сделке. */}
             {invoices.some(i => i.state === 'issued') && (
@@ -1104,11 +1228,11 @@ export default function DealPage() {
             <div>
               <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Дата поступления</label>
               <input type="date" value={payForm.paid_at} onChange={e => setPayForm(f => ({ ...f, paid_at: e.target.value }))}
-                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+                className="w-full border border-[var(--mg-separator)] rounded-lg bg-[var(--mg-surface)] px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             </div>
             <button onClick={addPayment} disabled={payingSave || !(Number(String(payForm.amount).replace(/[^\d.]/g, '')) > 0)}
               className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
-              {payingSave ? '…' : 'Отметить'}
+              {payingSave ? '…' : 'Сохранить оплату'}
             </button>
           </div>
         </div>
@@ -1120,37 +1244,28 @@ export default function DealPage() {
   // В CRM — три колонки, как в amo: слева клиент и сделка (данные, документы, деньги), в середине
   // вся переписка и звонки с примечаниями и строка ввода внизу, справа — ИИ: что обсудили и что дальше.
   if (inCrm) return (
-    <div className="space-y-3 p-3 xl:grid xl:h-full xl:grid-cols-[minmax(340px,400px)_minmax(0,1fr)_minmax(260px,320px)] xl:gap-0 xl:space-y-0 xl:p-0">
+    <div className="space-y-3 p-3 xl:grid xl:h-full xl:grid-cols-[minmax(290px,330px)_minmax(0,1fr)_minmax(280px,340px)] xl:gap-0 xl:space-y-0 xl:p-0">
       <section className="space-y-3 xl:min-h-0 xl:overflow-y-auto xl:border-r xl:border-[var(--mg-separator)] xl:p-3">
         {backLink}
-        {partTop}
+        {crmHeader}
+        {partActions}
         {partBottom}
       </section>
       <section className="flex flex-col gap-3 xl:min-h-0 xl:p-3">
         <div className="flex min-h-[360px] flex-1 flex-col rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] xl:min-h-0">
-          <DealFeed dealId={deal.id} reloadKey={deal.updated_at} notes={notes} fill onContact={setContactId} />
+          <DealFeed dealId={deal.id} reloadKey={deal.updated_at} notes={notes} fill onContact={onContact} />
         </div>
-        <div className="rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] space-y-2.5">
-          <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
-            <span className="rounded-[7px] bg-[var(--mg-fill)] px-2 py-0.5 font-medium">Примечание</span>
-            <span title="Ответ клиенту из CRM включится при переезде с amo — пока отвечайте из amo или Wazzup" className="cursor-not-allowed rounded-[7px] px-2 py-0.5 text-[var(--mg-label3)]">Сообщение клиенту · WhatsApp / Telegram — при переезде с amo</span>
-          </div>
-          <div className="flex items-start gap-2">
-            <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={2}
-              onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && noteText.trim() && !noteBusy) addNote() }}
-              placeholder="Примечание: о чём договорились, что обещали, что мешает купить (⌘↵ — записать)"
-              className="flex-1 resize-y rounded-lg border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
-            <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
-              className="rounded-lg bg-[var(--mg-tint)] px-4 py-2 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
-              {noteBusy ? '…' : 'Записать'}
-            </button>
-          </div>
-          {loadErr.notes && <LoadError what="записи по сделке" reason={loadErr.notes} className="" />}
-          <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} />
-        </div>
+        <Composer channel={channel} setChannel={setChannel} preferred={preferred}
+          noteText={noteText} setNoteText={setNoteText} noteBusy={noteBusy} addNote={addNote} />
+        {loadErr.notes && <LoadError what="записи по сделке" reason={loadErr.notes} className="" />}
       </section>
       <aside className="xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
-        <DealAiPanel contactId={contactId} stage={deal.won_at ? 'Продано' : deal.lost_at ? 'Отказ' : deal.stage ?? null} />
+        <div className="space-y-3">
+          <div className="rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)]">
+            <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} doneCollapsed />
+          </div>
+          <DealAiPanel contactId={contactId} stage={deal.won_at ? 'Продано' : deal.lost_at ? 'Отказ' : deal.stage ?? null} />
+        </div>
       </aside>
     </div>
   )
@@ -1170,7 +1285,7 @@ export default function DealPage() {
 
 // CRM Р4а: этап воронки у сделки, заведённой в приложении. На телефоне карточку
 // не перетащить — этап меняется здесь. Отказ — прежней кнопкой «Отказ».
-function FunnelStage({ deal, stages, onChanged }: { deal: Deal; stages: string[]; onChanged: () => void }) {
+function FunnelStage({ deal, stages, onChanged, compact }: { deal: Deal; stages: string[]; onChanged: () => void; compact?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const current = deal.won_at ? stages[stages.length - 1] : deal.stage ?? ''
@@ -1183,15 +1298,15 @@ function FunnelStage({ deal, stages, onChanged }: { deal: Deal; stages: string[]
     onChanged()
   }
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px]">
-      <span className="text-[var(--mg-label3)]">Этап воронки</span>
+    <div className={`flex flex-wrap items-center gap-2 text-[12.5px] ${compact ? 'mt-1' : 'mt-2'}`}>
+      {!compact && <span className="text-[var(--mg-label3)]">Этап воронки</span>}
       <select value={current} disabled={busy || !!deal.lost_at} onChange={e => change(e.target.value)}
-        className="h-7 rounded-md border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[12.5px] disabled:opacity-50">
+        className={`h-7 rounded-md border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[12.5px] disabled:opacity-50 ${compact ? 'w-full font-medium' : ''}`}>
         {!stages.includes(current) && <option value={current}>{current || 'не задан'}</option>}
         {stages.map(s => <option key={s} value={s}>{s}</option>)}
       </select>
-      {(deal.tags ?? []).map(t => <span key={t} className="rounded bg-[var(--mg-fill2)] px-1.5 text-[11px] leading-5 text-[var(--mg-label2)]">{t}</span>)}
-      {deal.product && <span className="text-[var(--mg-label2)]">· {deal.product}</span>}
+      {!compact && (deal.tags ?? []).map(t => <span key={t} className="rounded bg-[var(--mg-fill2)] px-1.5 text-[11px] leading-5 text-[var(--mg-label2)]">{t}</span>)}
+      {!compact && deal.product && <span className="text-[var(--mg-label2)]">· {deal.product}</span>}
       {err && <span className="text-[var(--mg-red)]">{err}</span>}
     </div>
   )
