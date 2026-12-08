@@ -257,7 +257,7 @@ export default function PipelineClient() {
             {chips.map(([full, short]) => <span key={full} title={full} className="min-w-0 shrink truncate whitespace-nowrap rounded bg-[#ecece8] px-1.5 text-[12px]"><span className="md:hidden">{short}</span><span className="max-md:hidden">{full}</span></span>)}
             <input value={q} onChange={e => setQ(e.target.value)} onFocus={() => setOpen(true)}
               placeholder={chips.length ? '' : 'Поиск и фильтр'}
-              className="min-w-[40px] flex-1 bg-transparent text-[13px] outline-none placeholder:text-[#9a9a95]" />
+              className="w-0 min-w-[16px] flex-1 md:min-w-[40px] bg-transparent text-[13px] outline-none placeholder:text-[#9a9a95]" />
             {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="flex-none text-[12px] text-[#9a9a95] hover:text-[#111110]">сбросить</button>}
           </div>
           {open && board && (
