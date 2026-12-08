@@ -69,9 +69,11 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
         </button>
       )}
       {all && data.truncated && <p className="text-center text-[11.5px] text-[#9a9a95]">Показаны последние 200 событий; всё — во «Входящих».</p>}
-      <div className="max-h-[520px] overflow-y-auto rounded-xl bg-[#f5f5f3] px-3 py-2">
-        {shown.map(e => e.type === 'stage' ? <StageRow key={e.key} s={e.item} /> : <ActivityRow key={e.key} a={e.item} />)}
-      </div>
+      {shown.length > 0 && (
+        <div className="max-h-[520px] overflow-y-auto rounded-lg bg-[#f5f5f3] px-3 py-2">
+          {shown.map(e => e.type === 'stage' ? <StageRow key={e.key} s={e.item} /> : <ActivityRow key={e.key} a={e.item} />)}
+        </div>
+      )}
     </div>
   )
 }
@@ -79,7 +81,7 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
 function Pill({ children, red }: { children: React.ReactNode; red?: boolean }) {
   return (
     <div className="my-1.5 flex justify-center">
-      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-red-50 text-red-700' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>{children}</span>
+      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-[#fdecea] text-[#b42318]' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>{children}</span>
     </div>
   )
 }
