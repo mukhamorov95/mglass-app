@@ -280,7 +280,7 @@ function Help({ tip }: { tip: string }) {
   return (
     <span className="group relative inline-grid h-4 w-4 cursor-help place-items-center rounded-full border border-[var(--mg-separator)] text-[10px] text-[var(--mg-label3)]">
       ?
-      <span className="pointer-events-none absolute left-[-8px] top-5 z-20 hidden w-[240px] rounded-[8px] bg-[var(--mg-label)] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[#eee] group-hover:block">{tip}</span>
+      <span className="pointer-events-none absolute left-[-8px] top-5 z-20 hidden w-[240px] rounded-[8px] bg-[var(--mg-tint)] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[var(--mg-onTint)] group-hover:block">{tip}</span>
     </span>
   )
 }
@@ -332,7 +332,7 @@ function SpeedPanel() {
             <span className="text-[var(--mg-label2)]">за 15 мин</span>
             {tot.noCb > 0 && <span className="ml-auto rounded bg-[var(--mg-redBg)] px-1.5 py-px text-[11px] font-semibold text-[var(--mg-red)]">не перезвонили {tot.noCb}</span>}
           </div>
-          <div className="mb-2 mt-1.5 h-1.5 overflow-hidden rounded-[3px] bg-[var(--mg-fill2)]"><i className="block h-full bg-[var(--mg-label)]" style={{ width: `${tot.eps ? Math.round(tot.within / tot.eps * 100) : 0}%` }} /></div>
+          <div className="mb-2 mt-1.5 h-1.5 overflow-hidden rounded-[3px] bg-[var(--mg-fill2)]"><i className="block h-full bg-[var(--mg-tint)]" style={{ width: `${tot.eps ? Math.round(tot.within / tot.eps * 100) : 0}%` }} /></div>
           {list.length === 0 && <div className="text-[12px] text-[var(--mg-label3)]">{days === 1 ? 'Сегодня обращений ещё не было.' : 'Обращений не было.'}</div>}
           {list.map(m => {
             const share = m.episodes ? m.within / m.episodes : 0
@@ -495,7 +495,7 @@ function DealRow({ it, now, late, expanded, onToggle, onMove, onChanged }: {
               {quickDue(now).map(q => <option key={q.label} value={q.at}>{q.label}</option>)}
             </select>
           )}
-          <button onClick={onToggle} className={expanded ? BTN : 'inline-flex h-6 items-center rounded-[8px] border border-[var(--mg-label)] bg-[var(--mg-label)] px-2 text-[12px] text-white hover:bg-[var(--mg-label)]'}>
+          <button onClick={onToggle} className={expanded ? BTN : 'inline-flex h-6 items-center rounded-[8px] border border-[var(--mg-tint)] bg-[var(--mg-tint)] px-2 text-[12px] text-[var(--mg-onTint)] hover:bg-[var(--mg-tint)]'}>
             {expanded ? 'Свернуть' : task ? 'Выполнено' : 'Запланировать'}
           </button>
         </span>

@@ -328,7 +328,7 @@ export default function PipelineClient() {
               <div className="flex flex-none items-center justify-end gap-2 border-t border-[var(--mg-separator)] px-3 py-2">
                 <span className="mr-auto text-[12px] text-[var(--mg-label3)]">Найдено: {columns.reduce((a, c) => a + c.cards.length, 0)}</span>
                 <button onClick={reset} className="rounded px-3 py-1 text-[12.5px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]">Сбросить</button>
-                <button onClick={() => setOpen(false)} className="rounded bg-[var(--mg-label)] px-3 py-1 text-[12.5px] text-white">Готово</button>
+                <button onClick={() => setOpen(false)} className="rounded bg-[var(--mg-tint)] px-3 py-1 text-[12.5px] text-[var(--mg-onTint)]">Готово</button>
               </div>
             </div>
           )}
@@ -578,7 +578,7 @@ function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: Boa
         <div className="flex gap-2">
           <button onClick={onClose} className="rounded-[8px] px-3 py-1.5 text-[13px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]">Отмена</button>
           <button onClick={submit} disabled={busy || tags.length === 0 || (!f.client_name.trim() && !f.phone.trim())}
-            className="rounded-[8px] bg-[var(--mg-label)] px-3.5 py-1.5 text-[13px] font-medium text-white disabled:opacity-40">{busy ? 'Сохраняю…' : 'Создать'}</button>
+            className="rounded-[8px] bg-[var(--mg-tint)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--mg-onTint)] disabled:opacity-40">{busy ? 'Сохраняю…' : 'Создать'}</button>
         </div>
       </div>
     </Modal>
@@ -595,7 +595,7 @@ function LossModal({ reasons, onPick, onClose }: { reasons: string[]; onPick: (r
         ))}
         <div className="mt-1 flex gap-2 border-t border-[var(--mg-separator)] px-1 pt-2">
           <input value={own} onChange={e => setOwn(e.target.value)} placeholder="Своя причина" className="h-8 flex-1 rounded-[8px] border border-[var(--mg-separator)] px-2.5 text-[13px] outline-none" />
-          <button disabled={!own.trim()} onClick={() => onPick(own.trim())} className="rounded-[8px] bg-[var(--mg-label)] px-3 text-[13px] text-white disabled:opacity-40">Готово</button>
+          <button disabled={!own.trim()} onClick={() => onPick(own.trim())} className="rounded-[8px] bg-[var(--mg-tint)] px-3 text-[13px] text-[var(--mg-onTint)] disabled:opacity-40">Готово</button>
         </div>
       </div>
     </Modal>
