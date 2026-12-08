@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { withCronRun } from '@/lib/cronRuns'
-import { amoGetAll } from '@/lib/amocrm'
+import { amoGetAll, getPipelines } from '@/lib/amocrm'
+import { findSalesPipeline, salesStageMap } from '@/lib/salesZones'
 import type { AmoLeadLite } from '@/lib/marketing/channels'
 import { getDirectSpendToken, getMetrikaToken } from '@/lib/marketing/metrikaToken'
 import { SITES, type SiteEntry } from '@/lib/marketing/sites'
@@ -121,7 +122,14 @@ export async function GET(req: NextRequest) {
 
     try {
       const leads = await amoGetAll<AmoLeadLite>('/leads', { 'filter[created_at][from]': String(Date.parse(`${from}T00:00:00+03:00`) / 1000) }, 'leads')
-      rows.push(...channelRows(leads))
+      // Зона этапа — для «заявка с рекламы дошла до замера / до оплаты». Без воронки зоны не считаются, заявки — считаются.
+      let zones: ReturnType<typeof salesStageMap> = new Map()
+      try {
+        zones = salesStageMap(findSalesPipeline(await getPipelines()))
+      } catch (e) {
+        errors.push(`amo (воронки): ${e instanceof Error ? e.message : String(e)}`)
+      }
+      rows.push(...channelRows(leads, (id) => zones.get(id)?.zone ?? null))
     } catch (e) {
       errors.push(`amo: ${e instanceof Error ? e.message : String(e)}`)
     }
