@@ -78,3 +78,11 @@ describe('профиль продажника: передача и брифин�
     expect(b).toContain('уже ясно (не спрашивай): стекло')
   })
 })
+
+describe('база продаж как мозг Ивана', () => {
+  it('правила Ивана главнее опыта менеджеров: цена, замер, порядок вопросов', async () => {
+    const src = (await import('node:fs')).readFileSync('lib/ai-tools/avitoManagerRuntime.ts', 'utf8')
+    expect(src).toMatch(/Где база расходится с твоими правилами, главнее правила/)
+    expect(src).toMatch(/цену изделия ты не называешь/)
+  })
+})
