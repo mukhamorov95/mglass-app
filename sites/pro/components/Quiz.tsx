@@ -6,11 +6,13 @@ import { PRICES, PRICE_TERMS, type Kind, type Opening, type Tier } from "@/conte
 import { readUtm } from "@/lib/utm";
 
 // Квиз «Рассчитать стоимость»: те же вопросы, что на Tilda (вид, стекло, фурнитура, размеры),
-// но цена «от» показывается ДО телефона. Цену не считает браузер и не пишет модель:
+// но цена «от» показывается ДО телефона. Цена — изделия; замер и монтаж — опция «под ключ»,
+// без неё — свой монтаж по нашей схеме и доставка по России (владелец 08.12.2026). Цену не считает браузер и не пишет модель:
 // это строки content/prices.generated.ts, посчитанные движком душевых приложения.
 
 type KindChoice = Kind | "other";
 type Glass = "clear" | "extra" | "matte" | "tinted";
+type Install = "turnkey" | "self";
 
 // Первый шаг — само изделие с ценой «от»: человек сразу видит, сколько стоит каждое.
 const KINDS: { v: KindChoice; label: string; hint: string }[] = [
@@ -34,6 +36,11 @@ const GLASSES: { v: Glass; label: string; hint: string }[] = [
 const TIERS: { v: Tier; label: string; hint: string }[] = [
   { v: "budget", label: "Стандарт", hint: "Нержавейка, проверенные петли и крепления" },
   { v: "premium", label: "Премиум", hint: "Фурнитура Vetro, больше цветов: чёрный, золото, бронза" },
+];
+
+const INSTALLS: { v: Install; label: string; hint: string }[] = [
+  { v: "turnkey", label: "Под ключ", hint: "Наш замер и монтаж — Москва и область" },
+  { v: "self", label: "Установлю сам", hint: "Схема монтажа в комплекте, доставка по всей России" },
 ];
 
 type Ym = (id: number, method: string, ...args: unknown[]) => void;
@@ -80,12 +87,13 @@ export function Quiz({
   const [opening, setOpening] = useState<Opening | null>(defaultOpening ?? null);
   const [glass, setGlass] = useState<Glass | null>(null);
   const [tier, setTier] = useState<Tier | null>(null);
+  const [install, setInstall] = useState<Install | null>(null);
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
 
   const needsOpening = kind === "corner" || kind === "niche";
-  const steps = ["kind", ...(needsOpening ? ["opening"] : []), "glass", "tier", "size", "result"] as const;
+  const steps = ["kind", ...(needsOpening ? ["opening"] : []), "glass", "tier", "install", "size", "result"] as const;
   const current = steps[Math.min(step, steps.length - 1)];
   const total = steps.length;
 
@@ -99,6 +107,7 @@ export function Quiz({
     (current === "opening" && opening) ||
     (current === "glass" && glass) ||
     (current === "tier" && tier) ||
+    (current === "install" && install) ||
     current === "size";
 
   function next() {
@@ -112,7 +121,8 @@ export function Quiz({
     const k = KINDS.find((x) => x.v === kind)?.label;
     const o = needsOpening ? OPENINGS.find((x) => x.v === opening)?.label.toLowerCase() : "";
     const t = TIERS.find((x) => x.v === tier)?.label.toLowerCase();
-    return `Душевая: ${[k, o].filter(Boolean).join(", ")}; фурнитура ${t ?? "—"}`;
+    const i = install === "turnkey" ? "под ключ (замер и монтаж)" : install === "self" ? "без монтажа, сам по схеме" : "—";
+    return `Душевая: ${[k, o].filter(Boolean).join(", ")}; фурнитура ${t ?? "—"}; установка: ${i}`;
   }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -132,7 +142,9 @@ export function Quiz({
           name: form.get("name"),
           phone: form.get("phone"),
           sizes: width || height ? `${width || "?"} × ${height || "?"} мм` : "",
-          comment: [`Стекло: ${g}`, price ? `На сайте показана цена от ${rub(price.from)} (${price.model}, ${price.size})` : "Цену сайт не показал"].join(". "),
+          comment: [`Стекло: ${g}`, price
+            ? `На сайте показана цена изделия от ${rub(price.from)}${install === "turnkey" ? `, под ключ от ${rub(price.turnkeyFrom)}` : ""} (${price.model}, ${price.size})`
+            : "Цену сайт не показал"].join(". "),
           website: form.get("website"),
           consent: form.get("consent") === "on",
           product: describe(),
@@ -178,7 +190,7 @@ export function Quiz({
       {current === "kind" && (
         <fieldset>
           <legend className="mb-1 text-lg font-semibold">Что нужно?</legend>
-          <p className="mb-3 text-sm text-muted">Цена с замером и монтажом. Уточним её за пару шагов.</p>
+          <p className="mb-3 text-sm text-muted">Цена изделия. Замер и монтаж — по желанию, следующими шагами.</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {KINDS.map((o) => {
               const f = kindFrom(o.v);
@@ -226,10 +238,31 @@ export function Quiz({
           </div>
         </fieldset>
       )}
+      {current === "install" && (
+        <fieldset>
+          <legend className="mb-3 text-lg font-semibold">Как установить?</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {INSTALLS.map((o) => (
+              <Option
+                key={o.v}
+                active={install === o.v}
+                onClick={() => setInstall(o.v)}
+                label={o.label}
+                hint={o.hint}
+                price={price && o.v === "turnkey" ? `+ ${rub(price.turnkeyFrom - price.from)}` : undefined}
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
       {current === "size" && (
         <fieldset>
           <legend className="mb-1 text-lg font-semibold">Размеры перегородки</legend>
-          <p className="mb-3 text-sm text-muted">Если не знаете — пропустите, замерщик снимет размеры сам.</p>
+          <p className="mb-3 text-sm text-muted">
+            {install === "self"
+              ? "Примерные размеры, если знаете. Как точно замерить проём, подскажем и пришлём схему."
+              : "Если не знаете — пропустите, замерщик снимет размеры сам."}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm">
               <span>Ширина, мм</span>
@@ -246,13 +279,23 @@ export function Quiz({
         <div>
           {price ? (
             <div className="rounded-2xl bg-brass-soft p-5">
-              <div className="text-sm text-muted">Ваша душевая — ориентир по цене</div>
+              <div className="text-sm text-muted">Изделие без замера и монтажа</div>
               <div className="mt-1 text-3xl font-bold tabular-nums">от {rub(price.from)}</div>
+              {install === "turnkey" ? (
+                <div className="mt-3 border-t border-ink/10 pt-3">
+                  <div className="text-sm text-muted">Под ключ: с замером и монтажом</div>
+                  <div className="text-2xl font-bold tabular-nums">от {rub(price.turnkeyFrom)}</div>
+                </div>
+              ) : (
+                <p className="mt-3 border-t border-ink/10 pt-3 text-sm text-ink/75">
+                  Схема монтажа — в комплекте. Доставку по России посчитаем отдельно. Нужен наш замер и монтаж по Москве и области — от {rub(price.turnkeyFrom)} под ключ.
+                </p>
+              )}
               <p className="mt-2 text-sm text-ink/75">
                 Пример: {price.size}, {PRICE_TERMS}.
                 {kind === "walkin" ? " В комплекте: закалённое стекло, П-профиль, труба-стабилизатор 30 × 10 с креплением к стене." : ""}
                 {glass && glass !== "clear" ? " Осветлённое, матовое или тонированное стекло стоит дороже — посчитаем точно." : ""}
-                {" "}Точную цену по вашим размерам назовём после замера.
+                {" "}Точную цену по вашим размерам назовём после расчёта.
               </p>
             </div>
           ) : (

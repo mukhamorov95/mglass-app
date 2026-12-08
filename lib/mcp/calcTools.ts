@@ -79,6 +79,8 @@ async function showerQuote(a: Record<string, unknown>) {
     floors: num(a.floors),
     km: num(a.km),
     orderItems: num(a.order_items),
+    withMeasure: a.with_measure !== false,
+    withInstall: a.with_install !== false,
   })
   return { r, panes, model, dims }
 }
@@ -103,6 +105,8 @@ export const CALC_TOOLS: ToolDef[] = [
         floors: { type: 'number', description: 'Этаж (для подъёма без лифта)' },
         km: { type: 'number', description: 'Км за МКАД' },
         order_items: { type: 'number', description: 'Сколько изделий в заказе (делят замер и доставку)' },
+        with_measure: { type: 'boolean', description: 'С замером, по умолчанию да. false — цена изделия без замера' },
+        with_install: { type: 'boolean', description: 'С монтажом, по умолчанию да. false — без монтажа (клиент ставит сам по схеме)' },
       },
       required: ['model', 'width', 'height'],
     },

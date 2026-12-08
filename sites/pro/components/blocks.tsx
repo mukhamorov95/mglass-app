@@ -13,11 +13,17 @@ export function lowPrice(kinds?: Kind[], opening?: Opening): number {
   return Math.min(...rows.map((p) => p.from));
 }
 
+// То же под ключ — с нашим замером и монтажом.
+export function lowTurnkey(kinds?: Kind[], opening?: Opening): number {
+  const rows = PRICES.filter((p) => (!kinds || kinds.includes(p.kind)) && (!opening || p.opening === opening));
+  return Math.min(...rows.map((p) => p.turnkeyFrom));
+}
+
 export function PriceFrom({ kinds, opening, className = "" }: { kinds?: Kind[]; opening?: Opening; className?: string }) {
   return (
     <p className={`text-lg ${className}`}>
       <span className="font-bold tabular-nums">от {rub(lowPrice(kinds, opening))}</span>{" "}
-      <span className="text-sm text-muted">с замером и монтажом — цену по вашим параметрам покажет расчёт ниже</span>
+      <span className="text-sm text-muted">за изделие, замер и монтаж — по желанию. Цену по вашим параметрам покажет расчёт ниже</span>
     </p>
   );
 }
@@ -148,17 +154,18 @@ export function PriceTable() {
   return (
     <section className="py-12 sm:py-16">
       <Container>
-        <SectionTitle sub="Пример размера, прозрачное закалённое стекло 8 мм, с замером и монтажом, без доставки. Посчитано нашим калькулятором.">
+        <SectionTitle sub="Пример размера, прозрачное закалённое стекло 8 мм, без доставки. Изделие — со схемой монтажа; под ключ — с нашим замером и монтажом. Посчитано нашим калькулятором.">
           Сколько стоит душевая перегородка
         </SectionTitle>
         <div className="overflow-x-auto rounded-2xl border border-line bg-card">
-          <table className="w-full min-w-[560px] text-left text-sm">
+          <table className="w-full min-w-[680px] text-left text-sm">
             <thead className="border-b border-line text-muted">
               <tr>
                 <th className="px-4 py-3 font-medium">Вид</th>
                 <th className="px-4 py-3 font-medium">Размер</th>
                 <th className="px-4 py-3 font-medium">Стандарт</th>
                 <th className="px-4 py-3 font-medium">Премиум</th>
+                <th className="px-4 py-3 font-medium">Под ключ, стандарт</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -173,6 +180,7 @@ export function PriceTable() {
                     <td className="px-4 py-3 text-muted">{rows[0].size}</td>
                     <td className="px-4 py-3 tabular-nums">{b ? `от ${rub(b.from)}` : "—"}</td>
                     <td className="px-4 py-3 tabular-nums">{p ? `от ${rub(p.from)}` : "—"}</td>
+                    <td className="px-4 py-3 tabular-nums">{b ? `от ${rub(b.turnkeyFrom)}` : "—"}</td>
                   </tr>
                 );
               })}
