@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { createServiceClient } from '@/lib/supabase-service'
+import { loadWorkerStatus } from '@/lib/ownerTasks/worker'
 
 // Веб-очередь задач владельца (owner_tasks) + статус воркера (owner_task_workers).
 // Раньше очередь была видна только через CLI `node scripts/owner-tasks.mjs`.
@@ -13,16 +14,9 @@ type Task = {
   result_note: string | null; claimed_by: string | null
   created_at: string; updated_at: string | null
 }
-type Worker = { worker_id: string; machine: string | null; last_seen: string }
 
 const PRIO_ORDER: Record<string, number> = { high: 0, normal: 1, low: 2 }
 const fmt = (s: string | null) => s ? new Date(s).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
-// Date.now() вынесен из тела компонента (react-покомпонентная чистота); тут — обычная функция.
-function workerAlive(lastSeen: string | null | undefined): boolean {
-  if (!lastSeen) return false
-  return Date.now() - new Date(lastSeen).getTime() < 10 * 60 * 1000
-}
-
 function TaskCard({ t }: { t: Task }) {
   const prioColor = t.priority === 'high' ? 'bg-red-100 text-red-700' : t.priority === 'low' ? 'bg-gray-100 text-gray-500' : 'bg-amber-100 text-amber-700'
   return (
@@ -45,15 +39,12 @@ function TaskCard({ t }: { t: Task }) {
 
 export default async function OwnerTasksPage() {
   const svc = createServiceClient()
-  const [{ data: tasksRaw }, { data: workersRaw }] = await Promise.all([
+  const [{ data: tasksRaw }, worker] = await Promise.all([
     svc.from('owner_tasks').select('*').order('created_at', { ascending: false }).limit(200),
-    svc.from('owner_task_workers').select('*').order('last_seen', { ascending: false }),
+    loadWorkerStatus(svc),
   ])
   const tasks = (tasksRaw ?? []) as Task[]
-  const workers = (workersRaw ?? []) as Worker[]
-
-  const latest = workers[0]
-  const alive = workerAlive(latest?.last_seen)
+  const { latest, alive } = worker
 
   const queued = tasks.filter(t => t.status === 'queued').sort((a, b) => (PRIO_ORDER[a.priority ?? 'normal'] ?? 1) - (PRIO_ORDER[b.priority ?? 'normal'] ?? 1))
   const inProgress = tasks.filter(t => t.status === 'in_progress')
@@ -68,7 +59,7 @@ export default async function OwnerTasksPage() {
             <p className="text-[12px] text-[#9a9a95] mt-0.5">Очередь из Telegram-бота (owner_tasks). Раньше была видна только из терминала.</p>
           </div>
           <div className={`text-[13px] px-3 py-1.5 rounded-lg font-medium ${alive ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-            {alive ? '🟢 Воркер активен' : '⚪️ Воркер не запущен'}
+            {worker.cloud ? '🟢 Исполнитель на сервере' : alive ? '🟢 Воркер активен' : '⚪️ Исполнитель не отмечался'}
             {latest && <span className="text-[11px] opacity-70"> · {latest.machine ?? latest.worker_id} · {fmt(latest.last_seen)}</span>}
           </div>
         </div>
@@ -77,7 +68,7 @@ export default async function OwnerTasksPage() {
       <div className="px-5 pt-4 max-w-[820px] space-y-6">
         {!alive && queued.length > 0 && (
           <div className="px-4 py-3 bg-red-50 border border-red-200 rounded-xl text-[13px] text-red-700">
-            Воркер не активен, а в очереди {queued.length} задач(и) — они не выполняются. Запустите воркер: <code className="text-[12px]">node scripts/owner-tasks.mjs heartbeat</code>
+            Исполнитель не отмечался, а в очереди {queued.length} задач(и) — они не выполняются. Задачи разбирает облачная сессия Claude раз в час (расписание «Исполнитель задач владельца»); проверьте, что оно включено.
           </div>
         )}
 

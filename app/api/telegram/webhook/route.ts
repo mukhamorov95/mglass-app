@@ -14,6 +14,7 @@ import { isOwnerRole } from '@/lib/getRole'
 import { decideRecommendation, parseRecCallback, recKeyboard, recText, undecidedRecommendations } from '@/lib/ai/recTelegram'
 import { parseLinkCode, botMode, linkLocked, afterFailedLink, NOTIFY_ONLY_TEXT, type LinkAttempts } from '@/lib/telegramLink'
 import { AI_MODELS } from '@/lib/aiModels'
+import { loadWorkerStatus } from '@/lib/ownerTasks/worker'
 
 export const maxDuration = 60
 
@@ -934,9 +935,7 @@ async function handle(update: any, baseUrl: string) {
         source: transcription ? 'voice' : 'text', status: 'queued', created_by: tgUser.user_id,
       }).select('id').single()
       const { count } = await db().from('owner_tasks').select('id', { count: 'exact', head: true }).eq('status', 'queued')
-      const { data: liveWorkers } = await db().from('owner_task_workers')
-        .select('worker_id').gte('last_seen', new Date(Date.now() - 5 * 60_000).toISOString()).limit(1)
-      const workerAlive = (liveWorkers?.length ?? 0) > 0
+      const worker = await loadWorkerStatus(db())
       const text = [
         `✅ <b>Задача #${row?.id ?? '?'} в очереди</b> (в очереди: ${count ?? 1})`,
         '',
@@ -945,9 +944,11 @@ async function handle(update: any, baseUrl: string) {
         `<i>Категория: ${category} · приоритет: ${priority}</i>`,
         assessment ? `\n🧠 ${assessment}` : '',
         '',
-        workerAlive
-          ? '<i>🟢 Воркер активен — задача уйдёт в работу.</i>'
-          : '<i>⚪️ Воркер не запущен — подхватит при следующем старте. Можно открыть в ERP.</i>',
+        worker.cloud
+          ? '<i>🟢 Исполнитель на сервере — возьмёт в работу в течение часа.</i>'
+          : worker.alive
+            ? '<i>🟢 Воркер активен — задача уйдёт в работу.</i>'
+            : '<i>⚪️ Исполнитель не отмечался — подхватит при следующем запуске. Можно открыть в ERP.</i>',
       ].filter(Boolean).join('\n')
       const kb: InlineKeyboard = [
         [{ text: '📋 Открыть задачи в ERP', url: `${APP_URL}/vlad/tasks` }],
