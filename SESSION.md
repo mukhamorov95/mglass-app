@@ -1,3 +1,11 @@
+## Задача (08.12, вечер): перенос mglass.pro с Tilda на движок сайта зеркал — превью
+- План (Claude Doc) согласован: гарантия 18 мес., «5000+ заказов» + счётчик за год из crm_sales; calltracking и victorycorp убрать; «начни собирать превью».
+- `sites/pro` — копия движка `sites/zerkala`: главная и `/razdvizhnye` с теми же адресами/title/H1 (в description 3 года → 18 мес.), `/kontakty`, `/policy`; 301 `/promo`, `/page30665261.html` → `/`, `/policy-none` → `/policy` в `.htaccess`.
+- Квиз с ценой «от» до телефона: `content/prices.generated.ts` — 10 расчётов `shower_quote` (М1/М2/М10/М7/М8 × стандарт/премиум), заявка → `/api/configurator/lead`, `source: site-pro`.
+- Мессенджеры 925 с текстом «Пишу с сайта mglass.pro»; счётчик 113436523; Envybox по `NEXT_PUBLIC_ENVYBOX_CODE`.
+- Принципы сайтов → `docs/site-pro/PRINCIPLES.md`; счётчик заказов → `scripts/site-pro-stats.ts` (раз в неделю).
+Следующий шаг: владелец смотрит превью и даёт «да» на цены (`SITE.pricesApproved`) и тексты; фото душевых с объектов; затем — переключение домена только по его «да».
+
 ## Задача (08.12, день-6): исполнитель очереди задач владельца — на сервер
 - Ноутбучный воркер молчал с 07.12. Теперь задачи разбирает облачная сессия Claude по расписанию «Исполнитель задач владельца» (каждый час в :17, 8–22 МСК): `claim_owner_task` / `finish_owner_task` в коннекторе M-Glass (`lib/mcp/ownerTaskTools.ts`), живость по `owner_task_workers.alive_until` (`lib/ownerTasks/worker.ts`, миграция применена). PR #1383.
 - Задача #5 (Яндекс.Бизнес) переведена на владельца (claimed_by=owner): нужен код подтверждения и смена рубрики в кабинете.
