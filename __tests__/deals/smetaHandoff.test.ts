@@ -55,6 +55,10 @@ describe('смета сметчика по сделке — цену счита�
     expect(kp.items.reduce((t, i) => t + Number(i.sum), 0)).toBe(s.priceTarget)
     expect(kp.items[0].dimensions).toBe('1450×2200')
   })
+  it('КП для клиента — без себестоимости и маржи', () => {
+    const kp = JSON.stringify(kpContentFromSmeta(s, { name: 'Анна', phone: '+7', address: 'Москва' }))
+    for (const k of ['cost', 'margin', 'priceMin', 'lines', 'Стекло 8 мм', 'Фурнитура']) expect(kp).not.toContain(k)
+  })
   it('брак ложится только на изделия', () => {
     const noDefect = priceDealLines(lines, { ...IP_RATES, defectPct: 0 })
     expect(s.items[1].sum).toBe(noDefect.items[1].sum)

@@ -7,13 +7,13 @@ import { SmetaInputError } from '@/lib/deals/smetaHandoff'
 export const dynamic = 'force-dynamic'
 
 // Сметчик в карточке сделки.
-//   GET  — заявки и сметы по сделке. Себестоимость и строки — только руководству
-//          (инвариант: менеджер не видит себестоимость, docs/WORKING_RULES.md §1.3);
-//          менеджер видит статус, цену для клиента, минимум для скидки и черновик КП.
+//   GET  — заявки и сметы по сделке. Себестоимость и строки видят руководство, сметчик,
+//          менеджер и закупщик (решение владельца 08.12.2026); клиенту они не уходят нигде:
+//          в КП — только позиции и цены (kpContentFromSmeta), сделку клиент не открывает.
 //   POST — «Передать сметчику»: пакет сделки из CRM + проверка, чего не хватает.
 // Смету по строкам отдаёт сметчик через коннектор Claude (lib/mcp/tools.ts → smeta_estimate).
 
-const COST_ROLES = new Set(['admin', 'ceo', 'commercial', 'cfo'])
+const COST_ROLES = new Set(['admin', 'ceo', 'commercial', 'cfo', 'manager', 'buyer'])
 
 async function guard(id: string) {
   const actor = await requireDealActor()
