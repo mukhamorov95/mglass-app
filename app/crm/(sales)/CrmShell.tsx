@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SEARCH_OPEN_EVENT } from '@/lib/search'
 import { SOFT_LIMIT_MIN, workMinutesBetween } from '@/lib/crm/responseTimer'
 import { themeVars, type Theme } from '@/lib/design/tokens'
-import { Spark, IconMoon, IconSun } from '@/components/mg/icons'
+import { Spark, IconMoon, IconSun, IconCheck, IconUser, IconHome } from '@/components/mg/icons'
 
 // Тема CRM (дизайн B+C): светлая по умолчанию, выбор человека — в браузере.
 const THEME_KEY = 'mg-crm-theme'
@@ -19,6 +19,12 @@ const VIEWS = [
   { href: '/crm/inbox', label: 'Входящие', icon: InboxIcon },
 ] as const
 
+// Списки рядом с воронкой (на телефоне — только три главных раздела внизу).
+const LISTS = [
+  { href: '/crm/tasks', label: 'Задачи', icon: IconCheck },
+  { href: '/crm/clients', label: 'Клиенты', icon: IconUser },
+] as const
+
 // Красный счётчик у «Входящих» — срочные: пропущенные звонки и те, кто ждёт
 // первого ответа дольше норматива (15 рабочих минут), как на макете.
 function urgentCount(w: Waiting[], now: Date): number {
@@ -26,7 +32,7 @@ function urgentCount(w: Waiting[], now: Date): number {
     || (x.waiting_since && workMinutesBetween(new Date(x.waiting_since), now) >= SOFT_LIMIT_MIN)).length
 }
 
-export default function CrmShell({ userName, isOwner = false, children }: { userName: string; isOwner?: boolean; children: React.ReactNode }) {
+export default function CrmShell({ userName, isOwner = false, canObjects = false, children }: { userName: string; isOwner?: boolean; canObjects?: boolean; children: React.ReactNode }) {
   const path = usePathname()
   const [theme, setTheme] = useState<Theme>('light')
   useEffect(() => {
@@ -60,7 +66,7 @@ export default function CrmShell({ userName, isOwner = false, children }: { user
     return () => hidden.forEach(el => el.removeAttribute('inert'))
   }, [])
 
-  const active = VIEWS.find(v => path === v.href || path.startsWith(v.href + '/'))?.href
+  const active = [...VIEWS, ...LISTS].find(v => path === v.href || path.startsWith(v.href + '/'))?.href
   const when = now.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
   const initial = (userName[0] ?? '·').toUpperCase()
   const cnt = urgent ? <span className="min-w-[18px] rounded-full bg-[var(--mg-redBg)] px-[5px] text-center text-[11px] font-medium tabular-nums text-[var(--mg-red)]">{urgent}</span> : null
@@ -95,6 +101,22 @@ export default function CrmShell({ userName, isOwner = false, children }: { user
             </Link>
           )
         })}
+        <div className="mb-0.5 mt-4 px-2 text-[11px] font-medium text-[var(--mg-label3)]">Клиенты</div>
+        {LISTS.map(v => {
+          const Icon = v.icon
+          const on = active === v.href
+          return (
+            <Link key={v.href} href={v.href} aria-current={on ? 'page' : undefined}
+              className={`mt-0.5 flex h-8 items-center gap-2 rounded-[8px] px-2 ${on ? 'bg-[var(--mg-fill)] font-medium' : 'text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]'}`}>
+              <span className="grid w-4 place-items-center"><Icon s={15} /></span>{v.label}
+            </Link>
+          )
+        })}
+        {canObjects && (
+          <Link href="/sales/objects" className="mt-0.5 flex h-8 items-center gap-2 rounded-[8px] px-2 text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]">
+            <span className="grid w-4 place-items-center"><IconHome s={15} /></span>Объекты
+          </Link>
+        )}
         {isOwner && (
           <>
             <div className="mb-0.5 mt-4 px-2 text-[11px] font-medium text-[var(--mg-label3)]">ИИ</div>
