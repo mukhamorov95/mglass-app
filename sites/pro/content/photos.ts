@@ -41,3 +41,11 @@ export const WORKS: { img: StaticImageData; alt: string; caption: string }[] = [
   { img: w10455, alt: "Раздвижная душевая дверь на открытых роликах, стена под дерево и золотая лейка", caption: "Прямая раздвижная, открытый трек" },
   { img: w15432, alt: "Walk-in душевая с тонированным неподвижным стеклом и распоркой", caption: "Walk-in, тонированное стекло" },
 ];
+
+// Картинка у каждого вида в первом шаге квиза — человек выбирает глазами, а не по названию.
+export const KIND_PHOTOS: Record<"walkin" | "niche" | "corner" | "other", StaticImageData> = {
+  walkin: w6943,
+  niche: w14949,
+  corner: w12880,
+  other: w10454,
+};
