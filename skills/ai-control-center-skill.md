@@ -1,5 +1,9 @@
 # AI Control Center Skill — Навык центра управления AI
 
+> 08.12.2026: экран `/admin/ai-control-center` слит с «ИИ-агентами». Рекомендации — в карточке
+> `/admin/agents/recommendations` (components/admin/RecommendationsDesk.tsx), проверка справочников
+> и «Всё ли работает» — `/admin/health-check`. Старый адрес перенаправляет.
+
 ## Назначение
 Анализировать работу всей системы MGlass через Claude AI, генерировать приоритизированные рекомендации по 4 перспективам (owner/sales/operations/pricing), отслеживать их внедрение. Управлять AI-агентами, запускаемыми по расписанию.
 

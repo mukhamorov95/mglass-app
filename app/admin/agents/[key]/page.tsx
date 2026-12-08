@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { FORMULA_LABEL, type AgentFormula } from '@/lib/agents/registry'
 import type { AgentDetail } from '@/lib/agents/load'
 import { STATE_STYLE } from '../stateStyle'
+import RecommendationsDesk from '@/components/admin/RecommendationsDesk'
 
 const RUNNABLE = new Set(['ceo', 'revenue', 'production', 'catalog'])
 
@@ -159,6 +160,12 @@ export default function AgentDetailPage() {
             {a.planned.map((p, i) => <li key={i} className="text-[12px] text-[#111110] leading-snug">• {p}</li>)}
           </ul>
         </Section>
+
+        {a.def.key === 'recommendations' && (
+          <Section title="Рекомендации на решение">
+            <RecommendationsDesk />
+          </Section>
+        )}
 
         {a.pendingApprovals && a.pendingApprovals.length > 0 && (
           <Section title={`Ждут одобрения · ${a.pendingApprovals.length}`}>

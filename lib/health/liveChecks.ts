@@ -14,7 +14,7 @@ export type LiveStatus = 'ok' | 'warn' | 'fail'
 export type LiveCheck = { id: string; title: string; status: LiveStatus; detail: string; action?: string }
 type Verdict = Omit<LiveCheck, 'id' | 'title'>
 
-export const AI_FEATURES = 'AI-чат менеджера, распознавание дизайн-проектов, чертежей, замеров и КП, генерация КП, Telegram-бот, агенты-аналитики, рекомендации AI Control Center'
+export const AI_FEATURES = 'AI-чат менеджера, распознавание дизайн-проектов, чертежей, замеров и КП, генерация КП, Telegram-бот, агенты-аналитики, рекомендации агента «Рекомендации»'
 
 // Ошибка Anthropic → что сломалось и что делать. Сырой JSON на экране («credit
 // balance is too low») владелец прочитать не обязан.

@@ -14,7 +14,7 @@ export type AgentKind = 'background' | 'on-demand' | 'claude-code'
 /** Откуда экран берёт «работает / сделал сегодня». */
 export type StatusSource =
   | 'agent_settings'  // agent_settings + agent_logs (кроны-агенты, отчёты по вызову)
-  | 'cron_runs'       // журнал cron_runs (кроны без модели и AI Control Center)
+  | 'cron_runs'       // журнал cron_runs (кроны без модели и «Рекомендации»)
   | 'ivan'            // события Ивана в crm_lead_events
 
 export type AgentFormula = {
@@ -142,7 +142,7 @@ export const AGENTS: AgentDef[] = [
     status: 'agent_settings',
   },
   {
-    key: 'recommendations', name: 'AI Control Center', emoji: '🎯',
+    key: 'recommendations', name: 'Рекомендации', emoji: '🎯',
     role: 'Предложения изменений в бизнесе с доказательствами из данных; решает владелец кнопкой',
     kind: 'background', writesOutside: false,
     formula: {

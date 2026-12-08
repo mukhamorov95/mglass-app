@@ -193,7 +193,7 @@ const ADMIN_SYSTEM: NavItem[] = [
   // Мерилка обучения: без неё эффект ролика не отличить от того, что на неделе
   // просто пришли другие чертежи.
   { href: '/admin/quote-quality',       label: 'Полнота просчёта', icon: '📐' },
-  { href: '/admin/agents',              label: 'AI-агенты',      icon: '⚡' },
+  { href: '/admin/agents',              label: 'ИИ-агенты',      icon: '⚡' },
   { href: '/admin/architecture',        label: 'Карта данных',   icon: '🗺️' },
 ]
 
@@ -342,7 +342,7 @@ const PRODUCTION_NAV_REFERRAL: NavItem[] = [
 // Аналитика, Bonus Center, Sales Center, Финдиректор (есть в CFO), B2B Development —
 // по ссылке открываются. Страницы, куда вели только плитки Owner Center, — здесь и в B2B.
 const OWNER_CENTER: NavItem[] = [
-  { href: '/admin/ai-control-center',     label: 'AI Control Center', icon: '🎛️' },
+  { href: '/admin/agents',                label: 'ИИ-агенты',         icon: '⚡' },
   { href: '/admin/owner-tasks',           label: 'Задачи владельца',  icon: '📋' },
   { href: '/cfo',                         label: 'CFO Center',        icon: '💼' },
   { href: '/admin/sales-control',         label: 'Контроль продаж',   icon: '🎯' },
@@ -422,7 +422,7 @@ function autoOpenAdmin(pathname: string, mode: ViewMode): string[] {
     if (inSection(pathname, ['/production-app', '/b2b-production'])) open.push('prod_shop')
     if (inSection(pathname, ['/production-app/guide'])) open.push('prod_learn')
   } else if (mode === 'ceo') {
-    if (inSection(pathname, ['/admin/ai-control-center', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
+    if (inSection(pathname, ['/admin/agents', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
     // /marketing/promo принадлежит «Продвижению», а не «Маркетингу» —
     // иначе по общему префиксу раскроется чужая группа.
     if (inSection(pathname, ['/marketing/promo', '/marketing/video-factory', '/marketing/media-library'])) open.push('promo')
@@ -467,7 +467,7 @@ function autoOpenRole(pathname: string, role: Role): string[] {
     else if (inSection(pathname, ['/marketing'])) open.push('marketing')
     if (inSection(pathname, ['/ai-assistant', '/kp-generator', '/vladislav'])) open.push('ai')
   } else if (role === 'ceo') {
-    if (inSection(pathname, ['/admin/ai-control-center', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
+    if (inSection(pathname, ['/admin/agents', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
     if (inSection(pathname, ['/b2b-analytics', '/vladislav', '/marketing', '/ai-stats', '/amo-analysis', '/ai-sales'])) open.push('analytics')
     if (inSection(pathname, ['/admin/pricing-manual', '/admin/owner-questionnaire', '/admin/roadmap'])) open.push('system')
   }
@@ -483,7 +483,7 @@ function detectModeFromPath(pathname: string): ViewMode {
     pathname.startsWith('/b2b-production')
   ) return 'production'
   if (
-    pathname.startsWith('/admin/ai-control-center') ||
+    pathname.startsWith('/admin/agents') ||
     pathname.startsWith('/admin/owner') || pathname.startsWith('/admin/dashboard') ||
     pathname.startsWith('/admin/pnl')   || pathname.startsWith('/admin/analytics-mglass') ||
     pathname.startsWith('/admin/bonus-center') || pathname.startsWith('/admin/sales-center') ||

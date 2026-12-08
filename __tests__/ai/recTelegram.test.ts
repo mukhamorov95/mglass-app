@@ -51,7 +51,7 @@ describe('recKeyboard', () => {
   it('после решения — «Вернуть» и страница; у сделанной — только страница', () => {
     const inWork = recKeyboard(rec({ status: 'in_work' }))[0]
     expect(inWork[0].callback_data).toBe(`rec:new:${ID}`)
-    expect(inWork[1].url).toMatch(/\/admin\/ai-control-center$/)
+    expect(inWork[1].url).toMatch(/\/admin\/agents\/recommendations$/)
     expect(recKeyboard(rec({ status: 'done' }))).toEqual([[expect.objectContaining({ text: 'Открыть' })]])
   })
 })
