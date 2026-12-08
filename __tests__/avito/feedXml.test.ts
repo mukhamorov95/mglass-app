@@ -171,3 +171,21 @@ describe('цена целевого действия', () => {
     expect(validateAd(ad({ promo: PROMO }))).toEqual([])
   })
 })
+
+describe('снятые категории', () => {
+  it('у полок и столов стоит «Под заказ» — иначе Авито требует размеры', () => {
+    for (const key of ['Мебель и интерьер → Шкафы, комоды и стеллажи', 'Мебель и интерьер → Столы и стулья']) {
+      const p = CATEGORY_PARAMS[key]
+      expect(p, key).toBeTruthy()
+      expect(p.Availability, key).toBe('Под заказ')
+      // Общий обязательный набор этих шаблонов: без любого из них объявление отклонят.
+      for (const field of ['Category', 'GoodsType', 'GoodsSubType', 'AdType', 'Condition', 'CountryExpedition']) {
+        expect(p[field], `${key}: ${field}`).toBeTruthy()
+      }
+    }
+  })
+
+  it('рубрики сетки и снятые категории не разъезжаются', () => {
+    for (const entry of FEED_ENTRIES) expect(CATEGORY_PARAMS[entry.rubric], entry.rubric).toBeTruthy()
+  })
+})

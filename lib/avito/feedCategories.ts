@@ -14,7 +14,14 @@ export const PHOTO_BASE = 'https://app.mglass.pro/avito'
  *
  * «Под заказ», а не «В наличии», — осознанно: по документации у зеркал поля Width, Height,
  * Backlight, FurnitureShape, Frame и Color обязательны только при «В наличии», а размеры
- * у нас задаёт заказчик, и выдуманные 60×100 были бы неправдой в карточке.
+ * у нас задаёт заказчик, и выдуманные 60×100 были бы неправдой в карточке. У полок и столов
+ * (шаблоны 68079 и 68088, сняты 08.12.2026) то же самое: при «В наличии» становятся
+ * обязательными Material, Width, Height и Depth, при «Под заказ» — нет.
+ *
+ * «Оборудование для бизнеса → Витрины» (шаблон 108315) не снято намеренно: там сверх общего
+ * набора обязательны FurnitureType, Purpose, Material и три поля гарантии
+ * (WarrantyProvider, WarrantyDuration, WarrantyDurationUnit). Гарантию на стекло для витрин
+ * назначает владелец, выдумывать её нельзя.
  */
 export const CATEGORY_PARAMS: Record<string, Record<string, string>> = {
   'Мебель и интерьер → Зеркала': {
@@ -27,6 +34,24 @@ export const CATEGORY_PARAMS: Record<string, Record<string, string>> = {
     CountryExpedition: 'Россия',
     MirrorType: 'Интерьерное',
     MirrorPlacement: 'Настенное',
+  },
+  'Мебель и интерьер → Шкафы, комоды и стеллажи': {
+    Category: 'Мебель и интерьер',
+    GoodsType: 'Шкафы, комоды и стеллажи',
+    GoodsSubType: 'Полки',
+    AdType: 'Товар произведён мной',
+    Condition: 'Новое',
+    Availability: 'Под заказ',
+    CountryExpedition: 'Россия',
+  },
+  'Мебель и интерьер → Столы и стулья': {
+    Category: 'Мебель и интерьер',
+    GoodsType: 'Столы и стулья',
+    GoodsSubType: 'Столы',
+    AdType: 'Товар произведён мной',
+    Condition: 'Новое',
+    Availability: 'Под заказ',
+    CountryExpedition: 'Россия',
   },
   'Услуги → Обработка материалов': {
     Category: 'Предложение услуг',
