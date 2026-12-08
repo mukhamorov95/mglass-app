@@ -17,14 +17,14 @@ type Signal = { c: number; n: string | null; s: 'missed' | 'waiting' | 'ball' | 
 
 type Board = {
   columns: BoardColumn[]; people: string[]; stages: string[]; staff: { id: string; name: string }[]
-  lossReasons: string[]; fetchedAt: string; closedDays: number
+  lossReasons: string[]; fetchedAt: string; closedDays: number; canPullAmo?: boolean
   me?: { uuid: string | null; amoId: number | null }
   seeAll?: boolean
 }
 
 const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 const dt = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' })
-const tm = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
+const tm = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
 
 const AVA = ['#5b7db1', '#8a6bb0', '#3f8f7a', '#b0704a', '#7a8a3f', '#b04a6b', '#4a8ab0', 'var(--mg-label2)']
 const TAG_TONES = [
@@ -360,7 +360,7 @@ export default function PipelineClient() {
         {board && (
           <span className="ml-auto hidden items-center gap-1.5 whitespace-nowrap tabular-nums text-[var(--mg-label2)] lg:flex">
             {shownOpen} {plural(shownOpen)}: {rub(openCols.reduce((a, c) => a + columnTotal(c.cards), 0))}
-            <button onClick={refresh} disabled={loading} title={`amo только чтение · данные на ${tm(board.fetchedAt)} — обновить`}
+            <button onClick={refresh} disabled={loading} title={board.canPullAmo ? `Сделки amo — снимок на ${tm(board.fetchedAt)}. Нажать — заново забрать из amo (до 20 с)` : `Сделки amo — снимок на ${tm(board.fetchedAt)}. Нажать — обновить экран`}
               className="grid h-7 w-7 place-items-center rounded-[8px] text-[var(--mg-label3)] hover:bg-[var(--mg-fill2)] hover:text-[var(--mg-label)] disabled:animate-spin">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M13.5 8a5.5 5.5 0 11-1.6-3.9" /><path d="M13.5 2.5v3h-3" /></svg>
             </button>

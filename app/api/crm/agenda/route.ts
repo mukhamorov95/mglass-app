@@ -3,6 +3,8 @@ import { requireCrmActor } from '@/lib/crm/crmActor'
 import { amoGetAll, getDomain } from '@/lib/amocrm'
 import { getAmoUserNames } from '@/lib/amoPeople'
 import { createServiceClient } from '@/lib/supabase-service'
+import { isOwnerRole } from '@/lib/getRole'
+import { readSnapshot, snapshotAt, writeSnapshot } from '@/lib/crm/snapshots'
 
 // «Задачи» CRM: открытые задачи amo (только GET — закрываются в amo) и задачи сделок приложения.
 // Менеджер видит свои: amo — по responsible_user_id = его id в amo, приложения — по исполнителю.
@@ -26,8 +28,22 @@ export type AgendaTask = {
 }
 
 const AMO_KIND: Record<number, string> = { 1: 'call', 2: 'meeting', 3: 'message' }
-const CACHE_MS = 60_000
-let cache: { at: number; rows: AgendaTask[] } | null = null
+// Задачи amo — тоже точка отсчёта (08.12): снимок в crm_snapshots, из amo — только кнопкой владельца
+// или если снимка ещё нет. Задачи приложения читаются на каждый запрос.
+const KEY = 'amo_tasks'
+let amoSnap: { at: number; rows: AgendaTask[] } | null = null
+
+async function amoRows(pull: boolean): Promise<{ at: number; rows: AgendaTask[] }> {
+  if (!pull && amoSnap && (await snapshotAt(KEY)) === amoSnap.at) return amoSnap
+  if (!pull) {
+    const saved = await readSnapshot<AgendaTask[]>(KEY)
+    if (saved) return (amoSnap = { at: saved.at, rows: saved.data })
+  }
+  const rows = await amoTasks()
+  const at = Date.now()
+  await writeSnapshot(KEY, rows, at)
+  return (amoSnap = { at, rows })
+}
 
 async function amoTasks(): Promise<AgendaTask[]> {
   const [tasks, people] = await Promise.all([
@@ -68,25 +84,25 @@ async function appTasks(): Promise<AgendaTask[]> {
     .map(t => ({
       key: `app-${t.id}`, origin: 'app' as const, text: t.title, kind: t.kind, dueAt: t.due_at,
       who: t.assignee_name, whoAmoId: null, whoUuid: t.assignee,
-      dealName: t.deals?.title || t.deals?.client_name || null, url: `/deal/${t.deal_id}`,
+      dealName: t.deals?.title || t.deals?.client_name || null, url: `/crm/deal/${t.deal_id}`,
     }))
 }
 
 export async function GET(req: Request) {
   const actor = await requireCrmActor()
   if (actor instanceof NextResponse) return actor
-  const fresh = new URL(req.url).searchParams.get('fresh') === '1'
+  const fresh = new URL(req.url).searchParams.get('fresh') === '1' && isOwnerRole(actor.role)
   try {
-    if (fresh || !cache || Date.now() - cache.at > CACHE_MS) {
-      const [a, b] = await Promise.all([amoTasks(), appTasks()])
-      cache = { at: Date.now(), rows: [...a, ...b].sort((x, y) => Date.parse(x.dueAt) - Date.parse(y.dueAt)) }
-    }
+    const [amo, app] = await Promise.all([amoRows(fresh), appTasks()])
+    const all = [...amo.rows, ...app].sort((x, y) => Date.parse(x.dueAt) - Date.parse(y.dueAt))
     const mine = (t: AgendaTask) => t.origin === 'amo' ? actor.amoUserId != null && t.whoAmoId === actor.amoUserId : t.whoUuid === actor.userId
-    const rows = actor.seeAll ? cache.rows : cache.rows.filter(mine)
+    const rows = actor.seeAll ? all : all.filter(mine)
     return NextResponse.json({
       rows: rows.map(r => ({ ...r, mine: mine(r) })),
       seeAll: actor.seeAll,
-      fetchedAt: new Date(cache.at).toISOString(),
+      fetchedAt: new Date(amo.at).toISOString(),
+      amoAt: new Date(amo.at).toISOString(),
+      canPullAmo: isOwnerRole(actor.role),
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (e) {
     return NextResponse.json({ error: `Задачи не собрались: ${(e as Error).message.slice(0, 200)}` }, { status: 502 })
