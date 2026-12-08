@@ -23,6 +23,11 @@ export type Funnel = {
   contactsAd: number
   crm: number
   crmPaid: number
+  // Из заявок с рекламы: дошли до замера (зона 2+), до оплаты (зона 3 или «Успешно»), «Успешно», «Провал»
+  paidMeasure: number
+  paidDeal: number
+  paidWon: number
+  paidLost: number
   won: number
   lost: number
   open: number
@@ -44,6 +49,8 @@ export const FUNNEL_LINES: { key: FunnelKey; label: string; sub?: boolean; money
   { key: 'contactsAd', label: 'из них с рекламы', sub: true },
   { key: 'crm', label: 'Заявки в CRM' },
   { key: 'crmPaid', label: 'с рекламы (по меткам)', sub: true },
+  { key: 'paidMeasure', label: 'с рекламы — дошли до замера', sub: true },
+  { key: 'paidDeal', label: 'с рекламы — дошли до оплаты', sub: true },
   { key: 'won', label: 'Успешно' },
   { key: 'lost', label: 'Провал' },
   { key: 'open', label: 'В работе' },
@@ -82,6 +89,10 @@ export function buildFunnel(rows: DailyRow[], site: Pick<SiteEntry, 'slug' | 'ch
     contactsAd: sum(siteRows, 'lead_ad') + sum(siteRows, 'phone_ad') + sum(siteRows, 'messenger_ad'),
     crm: sum(crmRows, 'total'),
     crmPaid: sum(crmRows, 'paid'),
+    paidMeasure: sum(crmRows, 'paidMeasure'),
+    paidDeal: sum(crmRows, 'paidDeal'),
+    paidWon: sum(crmRows, 'paidWon'),
+    paidLost: sum(crmRows, 'paidLost'),
     won: sum(crmRows, 'won'),
     lost: sum(crmRows, 'lost'),
     open: sum(crmRows, 'open'),
@@ -108,4 +119,19 @@ export function share(part: number, whole: number): number | null {
 export function unitCost(spend: number | null, count: number): number | null {
   if (spend === null || !count) return null
   return Math.round(spend / count)
+}
+
+// Стоимость по рекламе: расход Директа на каждое звено цепочки заявок с меткой.
+// null — расхода нет (не подключён) или звено пустое: «—», а не ноль и не бесконечность.
+export type AdCost = { key: string; label: string; count: number; cost: number | null }
+
+export function adCosts(f: Pick<Funnel, 'spend' | 'adVisits' | 'contactsAd' | 'crmPaid' | 'paidMeasure' | 'paidDeal'>): AdCost[] {
+  const line = (key: string, label: string, count: number): AdCost => ({ key, label, count, cost: unitCost(f.spend, count) })
+  return [
+    line('visit', 'визит с рекламы', f.adVisits),
+    line('contact', 'обращение на сайте с рекламы', f.contactsAd),
+    line('lead', 'заявка в CRM с рекламы', f.crmPaid),
+    line('measure', 'заявка, дошедшая до замера', f.paidMeasure),
+    line('deal', 'сделка с оплатой', f.paidDeal),
+  ]
 }

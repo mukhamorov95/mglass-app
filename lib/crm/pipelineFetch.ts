@@ -27,7 +27,7 @@ export type Board = {
   closedDays: number
 }
 
-const APP_DEAL_COLS = 'id, title, client_name, phone, stage, price, product, tags, source, manager_id, created_by, created_at, updated_at, stage_changed_at, next_contact_at, lost_at, lost_reason, won_at'
+const APP_DEAL_COLS = 'id, title, client_name, phone, stage, price, product, tags, source, manager_id, created_by, created_at, updated_at, stage_changed_at, next_contact_at, lost_at, lost_reason, won_at, order_no'
 
 function statusFilter(pipelineId: number, ids: number[]): Record<string, string> {
   const p: Record<string, string> = {}
@@ -93,6 +93,16 @@ async function appDeals(now: number): Promise<{ rows: AppDealRow[]; staff: { id:
       .in('deal_id', rows.map(r => r.id)).is('done_at', null).order('due_at', { ascending: true }).limit(5000)
     if (error) throw new Error(`задачи сделок: ${error.message}`)
     for (const t of (tasks ?? []) as (NextStep & { deal_id: number })[]) if (!next.has(t.deal_id)) next.set(t.deal_id, t)
+    // № заказа не вписан — берём номер первого договора, как в карточке сделки.
+    const noNo = rows.filter(r => !r.order_no).map(r => r.id)
+    if (noNo.length) {
+      const { data: cons, error: cErr } = await svc.from('contracts').select('deal_id, number')
+        .in('deal_id', noNo).not('number', 'is', null).order('created_at', { ascending: true }).limit(5000)
+      if (cErr) throw new Error(`договоры сделок: ${cErr.message}`)
+      const first = new Map<number, string>()
+      for (const c of (cons ?? []) as { deal_id: number; number: string }[]) if (!first.has(c.deal_id)) first.set(c.deal_id, c.number)
+      for (const r of rows) if (!r.order_no) r.order_no = first.get(r.id) ?? null
+    }
   }
   return { rows, staff, next }
 }

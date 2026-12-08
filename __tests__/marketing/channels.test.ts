@@ -46,4 +46,13 @@ describe('aggregate', () => {
     expect(chat).toMatchObject({ total: 2, open: 1, lost: 1, won: 0, stuckQualification: 1 })
     for (const r of rows) expect(r.open + r.won + r.lost).toBe(r.total)
   })
+
+  it('сумма успешных — по бюджету amo; успешные без бюджета считаются отдельно', () => {
+    const rows = aggregate([
+      lead({ _embedded: tag('сайт-зеркала'), status_id: 142, price: 24500 }),
+      lead({ _embedded: tag('сайт-зеркала'), status_id: 142, price: 0 }),
+      lead({ _embedded: tag('сайт-зеркала'), status_id: 143, price: 99000 }),
+    ])
+    expect(rows.find((r) => r.key === 'zerkala')).toMatchObject({ won: 2, wonSum: 24500, wonNoPrice: 1 })
+  })
 })
