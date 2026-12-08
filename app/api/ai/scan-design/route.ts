@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { markAgentRun } from '@/lib/agentMemory'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { requirePageAccess } from '@/lib/apiAuth'
@@ -138,9 +139,11 @@ export async function POST(req: Request) {
         },
       })
     }
+    await markAgentRun('scan-design', 'success', `Проект: ${pages.length} стр., найдено позиций: ${items.length}`, { name: 'Сканер дизайн-проектов' })
     return NextResponse.json({ items })
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e)
+    await markAgentRun('scan-design', 'error', `Скан не удался: ${detail.slice(0, 200)}`, { name: 'Сканер дизайн-проектов' })
     return NextResponse.json({ error: 'scan_failed', detail: detail.slice(0, 200) }, { status: 502 })
   }
 }

@@ -7,6 +7,8 @@ import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { buildSalesManagerPrompt } from '@/lib/salesManagerPrompt'
 import { requireAnyPageAccess } from '@/lib/apiAuth'
 import { AI_MODELS } from '@/lib/aiModels'
+import { markAgentRun } from '@/lib/agentMemory'
+import { sanitizeHistory } from '@/lib/ai/chatHistory'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -31,6 +33,7 @@ async function getSystemPrompt(): Promise<string> {
   }
 }
 
+const MAX_TOOL_STEPS = 8
 export async function POST(req: Request) {
   const guard = await requireAnyPageAccess(['/ai-assistant', '/ai-sales'])
   if (guard instanceof NextResponse) return guard
@@ -50,13 +53,18 @@ export async function POST(req: Request) {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`))
 
       try {
-        let currentMessages: MessageParam[] = messages
+        // История приходит из браузера: берём только текстовые реплики user/assistant
+        // и не больше 40 — чужие блоки tool_use/tool_result подделать нельзя.
+        let currentMessages: MessageParam[] = sanitizeHistory(messages)
+        let steps = 0
+        let toolCalls = 0
 
         while (true) {
           const apiStream = anthropic.messages.stream({
             model: AI_MODELS.smart,
             max_tokens: 4096,
-            system: systemPrompt,
+            // Системный промпт большой и одинаковый — кэшируем.
+            system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
             messages: currentMessages,
             tools: AI_TOOLS,
           })
@@ -66,11 +74,17 @@ export async function POST(req: Request) {
           const message = await apiStream.finalMessage()
 
           if (message.stop_reason !== 'tool_use') break
+          // Предел цикла: без него модель могла гонять инструменты бесконечно.
+          if (++steps >= MAX_TOOL_STEPS) {
+            send({ type: 'text', text: '\n\n(Остановился: слишком много шагов. Уточните вопрос.)' })
+            break
+          }
 
           const toolUseBlocks = message.content.filter(
             (b): b is ToolUseBlock => b.type === 'tool_use'
           )
 
+          toolCalls += toolUseBlocks.length
           send({ type: 'tool_call', tools: toolUseBlocks.map((t) => t.name) })
 
           const toolResults = await Promise.all(
@@ -89,8 +103,10 @@ export async function POST(req: Request) {
         }
 
         controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+        await markAgentRun('manager-assistant', 'info', `Ответ менеджеру: шагов ${steps + 1}, инструментов ${toolCalls}`, { name: 'Ассистент менеджера' })
       } catch (err) {
         send({ type: 'error', error: err instanceof Error ? err.message : 'Ошибка сервера' })
+        await markAgentRun('manager-assistant', 'error', `Ошибка ответа: ${(err instanceof Error ? err.message : 'сервер').slice(0, 200)}`, { name: 'Ассистент менеджера' })
       } finally {
         controller.close()
       }

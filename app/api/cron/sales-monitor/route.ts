@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { markAgentRun } from '@/lib/agentMemory'
 import { collectAllMetrics, buildReport } from '@/lib/salesMonitor'
 import { notifyAdmins } from '@/lib/telegram'
 import { createClient } from '@supabase/supabase-js'
@@ -49,10 +50,12 @@ export async function GET(req: Request) {
     await supabase.from('sales_monitor_daily').upsert(rows, { onConflict: 'date,amo_user_id' })
 
     await notifyAdmins(buildReport(metrics))
+    await markAgentRun('sales-monitor', 'success', `Отчёт по ${metrics.length} менеджерам отправлен`, { name: 'Монитор продаж' })
     return NextResponse.json({ ok: true, managers: metrics.length })
   } catch (err) {
     const msg = String(err)
     await notifyAdmins(`❌ Sales monitor ошибка: ${msg}`).catch(() => {})
+    await markAgentRun('sales-monitor', 'error', msg.slice(0, 300), { name: 'Монитор продаж' })
     return NextResponse.json({ error: msg }, { status: 500 })
   }
 }

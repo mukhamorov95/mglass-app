@@ -8,6 +8,7 @@ import { readPaged, readIn } from '@/lib/production/paged'
 import { isLiveShopOrder } from '@/lib/production/liveOrder'
 import { mskDayKey } from '@/lib/time'
 import { AI_MODELS } from '@/lib/aiModels'
+import { numberWarning } from '@/lib/agents/numberCheck'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -15,6 +16,21 @@ export const maxDuration = 60
 function db() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }
+
+// Роль, а не имя человека: агент — про цех, кто им руководит — меняется.
+const PRODUCTION_SYSTEM = `Ты — агент производства M-Glass. Твоя одна функция — сроки и узкие места цеха:
+просроченные отгрузки, проблемные этапы (андон), перегрузка. Деньги и продажи — не твоя тема,
+их владелец видит в утреннем брифинге и у CEO-агента.
+
+Цифры бери только из данных сообщения: код сверит каждое число и пометит выдуманное.
+
+Формат ответа:
+🔴 КРИТИЧНО: … (только если есть просрочки или стоп дольше суток, иначе строку пропусти)
+🟡 ВНИМАНИЕ: узкое место, риск, нагрузка
+🟢 НОРМАЛЬНО: что идёт хорошо
+👁 ДЕЙСТВИЕ: одно конкретное действие прямо сейчас
+
+Коротко, без вводных слов.`
 
 export async function GET(req: Request) {
   if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -96,9 +112,7 @@ export async function GET(req: Request) {
     }
 
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const prompt = `Ты — директор производства MGlass (Максим). Монитори производство, выяви проблемы.
-
-ДАННЫЕ (источник — реальные задачи цеха production_tasks):
+    const prompt = `ДАННЫЕ (источник — реальные задачи цеха production_tasks):
 - Заказов в цехе (есть открытые этапы): ${shopOrderIds.length}
 - Открытых этапов всего: ${openTasks.length}
 - Этапов с проблемой (андон): ${problemCount}
@@ -106,23 +120,18 @@ export async function GET(req: Request) {
 - Просрочена отгрузка: ${overdueB2b.length} заказов${overdueB2b.length ? ` (${overdueB2b.slice(0, 5).map(o => o.custom_number?.trim() || `#${o.id}`).join(', ')})` : ''}
 - Розница: в работе ${retailInWork}, ожидают запуска ${retailWaiting}
 - Новых заказов за 24ч: ${newToday} (${newRevenue.toLocaleString('ru-RU')} ₽)
-- Предыдущие проблемы: ${memory.known_issues?.slice(-3).join('; ') || 'нет'}
-
-Формат ответа — строго такой:
-🔴 КРИТИЧНО: [если есть просрочки или стоп > 24ч, иначе пропусти]
-🟡 ВНИМАНИЕ: [bottleneck, риск, нагрузка]
-🟢 НОРМАЛЬНО: [что идёт хорошо]
-👁 ДЕЙСТВИЕ: [одно конкретное действие прямо сейчас]
-
-Без лишних слов. Факты и числа.`
+- Предыдущие проблемы: ${memory.known_issues?.slice(-3).join('; ') || 'нет'}`
 
     let analysis = ''
     try {
       const resp = await anthropic.messages.create({
-        model: AI_MODELS.fast, max_tokens: 250,
+        model: AI_MODELS.fast, max_tokens: 400,
+        system: PRODUCTION_SYSTEM,
         messages: [{ role: 'user', content: prompt }],
       })
       analysis = resp.content.find(b => b.type === 'text')?.text?.trim() ?? ''
+      const warn = numberWarning(analysis, prompt)
+      if (warn) analysis += `\n${warn}`
     } catch {
       analysis = 'Анализ недоступен'
     }

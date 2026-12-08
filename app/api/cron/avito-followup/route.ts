@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { markAgentRun } from '@/lib/agentMemory'
 import { createServiceClient } from '@/lib/supabase-service'
 import { isBotEnabled } from '@/lib/aiKillSwitch'
 import { avitoSendMessage, isAvitoConfigured } from '@/lib/avito'
@@ -133,5 +134,8 @@ export async function GET(req: NextRequest) {
   if (totalSent > 0) {
     await notifyAdmins(`🔁 Иван напомнил о себе ${totalSent} клиентам (Авито): ${taskStat.fired} по задачам-себе, ${stat.sent} общих`).catch(() => {})
   }
+  await markAgentRun('ivan', stat.errors.length ? 'warn' : 'info',
+    `Напоминания замолчавшим: ${totalSent} отправлено${stat.errors.length ? `, ошибок ${stat.errors.length}` : ''}`,
+    { name: 'Иван, Авито' })
   return NextResponse.json({ ok: true, ...stat, tasks: taskStat })
 }

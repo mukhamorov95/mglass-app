@@ -3,6 +3,8 @@ import Anthropic from '@anthropic-ai/sdk'
 import { vladDb } from '@/lib/vlad/vladClient'
 import { simulatePayoff, monthlyLoad, totalDebt, type Obligation } from '@/lib/vlad/debtMath'
 import { AI_MODELS } from '@/lib/aiModels'
+import { numberWarning } from '@/lib/agents/numberCheck'
+import { markAgentRun } from '@/lib/agentMemory'
 
 export const maxDuration = 120
 
@@ -21,9 +23,8 @@ const SYSTEM = `Ты — личный финансовый директор и �
 посчитаны кодом — НЕ пересчитывай), задачи по ролям (CEO/менеджер/финансы/
 производство/отец/муж/сын/брат), входящее, спорт-дисциплину.
 
-Верни СТРОГО JSON: {"title": "заголовок разбора одной фразой", "items": [
- {"point": "короткий тезис", "detail": "2-4 предложения конкретики: что вижу в цифрах и что предлагаю обсудить/сделать", "kind": "finance"|"tasks"|"discipline"|"idea"}
-]}
+Ответ — вызовом инструмента advice: заголовок разбора одной фразой и пункты
+(короткий тезис + 2–4 предложения конкретики: что видишь в цифрах и что предлагаешь).
 
 Правила:
 - 3-6 пунктов, самое важное первым. Опирайся ТОЛЬКО на данные снимка, цифры не выдумывай.
@@ -34,6 +35,30 @@ const SYSTEM = `Ты — личный финансовый директор и �
   (рефинансировать, что гасить) подавай как варианты с цифрами, решает он.
 - Тон: прямой, поддерживающий, без воды и морализаторства. Он в тяжёлом периоде
   и хочет не сдаться — помогай видеть прогресс и следующий шаг.`
+
+const ADVICE_TOOL = {
+  name: 'advice',
+  description: 'Разбор личного контура владельца.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      title: { type: 'string', description: 'Заголовок разбора одной фразой' },
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            point: { type: 'string' },
+            detail: { type: 'string' },
+            kind: { type: 'string', enum: ['finance', 'tasks', 'discipline', 'idea'] },
+          },
+          required: ['point', 'detail', 'kind'],
+        },
+      },
+    },
+    required: ['title', 'items'],
+  },
+}
 
 export async function GET(req: NextRequest) {
   if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -90,14 +115,18 @@ export async function GET(req: NextRequest) {
 
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+    const snapshotText = `Снимок (${slot === 'morning' ? 'утро' : 'вечер'}):\n${JSON.stringify(snapshot, null, 1)}`
     const msg = await anthropic.messages.create({
       model: AI_MODELS.flagship,
       max_tokens: 3000,
       system: SYSTEM,
-      messages: [{ role: 'user', content: `Снимок (${slot === 'morning' ? 'утро' : 'вечер'}):\n${JSON.stringify(snapshot, null, 1)}` }],
+      tools: [ADVICE_TOOL],
+      // Схема вместо «верни СТРОГО JSON» и вырезания скобок из текста.
+      tool_choice: { type: 'tool', name: 'advice' },
+      messages: [{ role: 'user', content: snapshotText }],
     })
-    const text = msg.content.find(b => b.type === 'text')?.text ?? '{}'
-    const parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as { title?: string; items?: unknown[] }
+    const tu = msg.content.find(b => b.type === 'tool_use')
+    const parsed = (tu && tu.type === 'tool_use' ? tu.input : {}) as { title?: string; items?: unknown[] }
     const title = String(parsed.title ?? 'Разбор').slice(0, 200)
     const items = (Array.isArray(parsed.items) ? parsed.items : []).flatMap(i => {
       const o = i as Record<string, unknown>
@@ -110,10 +139,19 @@ export async function GET(req: NextRequest) {
     })
     if (items.length === 0) throw new Error('Пустой разбор')
 
+    // Цифры разбора — только из снимка: выдуманное число помечаем отдельным пунктом.
+    const warn = numberWarning(items.map(i => `${i.point} ${i.detail}`).join(' '), snapshotText)
+    if (warn) items.push({ point: 'Проверьте цифры', detail: warn, kind: 'idea' })
+
     const { error } = await db.from('vlad_advice').insert({ slot, title, items, snapshot })
     if (error) throw new Error(error.message)
+    // В отчёт экрана агентов — без цифр и подробностей личного контура.
+    await markAgentRun('vlad', warn ? 'warn' : 'success',
+      `Разбор (${slot === 'morning' ? 'утро' : 'вечер'}): ${items.length} пунктов${warn ? ', есть цифры не из снимка' : ''}`,
+      { name: 'Личный советник' })
     return NextResponse.json({ ok: true, slot, items: items.length })
   } catch (e) {
+    await markAgentRun('vlad', 'error', `Разбор не получился: ${e instanceof Error ? e.message : 'fail'}`, { name: 'Личный советник' })
     return NextResponse.json({ error: e instanceof Error ? e.message : 'fail' }, { status: 500 })
   }
 }

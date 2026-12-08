@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireOwner } from '@/lib/apiAuth'
 import { internalAppUrl } from '@/lib/appUrl'
 
-const ALLOWED_KEYS = ['revenue', 'analyst', 'production', 'catalog']
+const ALLOWED_KEYS = ['ceo', 'revenue', 'production', 'catalog']
 
 export async function POST(
   _req: Request,

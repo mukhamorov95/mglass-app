@@ -1,4 +1,5 @@
 import { createClient } from './supabase-browser'
+import { AGENT_BY_KEY } from '@/lib/agents/registry'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -539,7 +540,9 @@ export async function runChecks(
   await check('agents_fresh', async () => {
     const { data, error } = await sb.from('agent_settings').select('agent_key, enabled, last_run_at')
     if (error) return { status: 'error', detail: error.message }
-    const enabled = (data ?? []).filter(a => a.enabled)
+    // Только фоновые агенты из реестра: «по вызову» и Claude Code молчат законно,
+    // а строки слитых агентов (analyst) остаются в таблице как история.
+    const enabled = (data ?? []).filter(a => a.enabled && AGENT_BY_KEY[a.agent_key as string]?.kind === 'background')
     if (!enabled.length) return { status: 'ok', detail: 'Нет включённых агентов' }
     const STALE_MS = 2 * 24 * 60 * 60 * 1000
     const stale = enabled.filter(a => !a.last_run_at || Date.now() - new Date(a.last_run_at as string).getTime() > STALE_MS)

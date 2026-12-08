@@ -5,6 +5,7 @@ import * as tg from '@/lib/telegram'
 import { calcTypeLabel, calcDetail } from '@/lib/calcLabel'
 import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from '@/lib/agentMemory'
 import { AI_MODELS } from '@/lib/aiModels'
+import { unverifiedInAnswer } from '@/lib/agents/numberCheck'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -31,14 +32,21 @@ async function generateMessage(calc: Record<string, unknown>): Promise<string> {
   const price = ((calc.final_price as number) ?? 0).toLocaleString('ru-RU')
   const name = (calc.client_name as string | null)?.split(' ')[0] ?? ''
 
+  const facts = `Продукт: ${product} ${dims}, цена: ${price} ₽, имя: ${name || 'не указано'}.`
   const resp = await anthropic.messages.create({
-    model: AI_MODELS.fast, max_tokens: 150,
-    messages: [{ role: 'user', content:
-      `Ты — менеджер MGlass. Напиши WhatsApp клиенту (2-3 предложения, без давления).
-Продукт: ${product} ${dims}, цена: ${price} ₽, имя: ${name || 'не указано'}.
-Расчёт вчера, не ответил. Напомни и спроси есть ли вопросы. Только текст.` }],
+    model: AI_MODELS.fast, max_tokens: 300,
+    system: `Ты помогаешь менеджеру M-Glass: пишешь черновик короткого сообщения в WhatsApp клиенту,
+который вчера получил расчёт и не ответил. Отправит менеджер сам, после проверки.
+2–3 предложения, без давления: напомнить о расчёте и спросить, остались ли вопросы.
+Цена и размеры — только из данных, других чисел не пиши. Верни только текст сообщения.`,
+    messages: [{ role: 'user', content: facts }],
   })
-  return resp.content.find(b => b.type === 'text')?.text?.trim() ?? ''
+  const text = resp.content.find(b => b.type === 'text')?.text?.trim() ?? ''
+  // Модель не придумывает цен: если в черновике число не из расчёта — берём шаблон.
+  if (unverifiedInAnswer(text, facts).length) {
+    return `${name ? name + ', добрый день' : 'Добрый день'}! Вчера мы подготовили расчёт: ${product} ${dims} — ${price} ₽. Остались ли вопросы? С радостью помогу.`
+  }
+  return text
 }
 
 export async function GET(req: Request) {
