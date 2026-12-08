@@ -435,6 +435,7 @@ function BoardView({ variant, stages, cards, now, onOpen, press, sort }: { varia
     <div className="mg-scroll mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scroll-padding:16px]">
       {stages.map(s => {
         const list = cards.filter(c => c.stageId === s.id).sort(sort)
+        if (list.length === 0) return null
         return (
           <section key={s.id} className="w-[86%] shrink-0 snap-start">
             <div className="mb-2 flex items-baseline gap-2 px-1">
