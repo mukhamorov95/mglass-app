@@ -16,7 +16,9 @@ import { askSmetaQuestions, dealImages, loadDealBrief, requestSmeta, saveDealSme
 import { briefMissing, SmetaInputError, type SmetaLineInput } from '@/lib/deals/smetaHandoff'
 import type { McpPrincipal } from './oauth'
 import { ToolInputError } from './errors'
+import { isWorkerAlive, loadWorkerStatus } from '@/lib/ownerTasks/worker'
 import { CALC_TOOLS } from './calcTools'
+import { OWNER_TASK_TOOLS } from './ownerTaskTools'
 
 type Args = Record<string, unknown>
 export type ToolDef = {
@@ -242,14 +244,14 @@ export const TOOLS: ToolDef[] = [
       const db = svc()
       const [crons, workers] = await Promise.all([
         db.from('cron_runs').select('job, last_started_at, last_ok_at, last_error, last_error_at, last_ms').order('job'),
-        db.from('owner_task_workers').select('worker_id, last_seen').order('last_seen', { ascending: false }).limit(5),
+        loadWorkerStatus(db),
       ])
       const jobs = ((crons.data ?? []) as { job: string; last_ok_at: string | null; last_error_at: string | null }[])
         .map(c => ({ ...c, failing: !!c.last_error_at && (!c.last_ok_at || c.last_error_at > c.last_ok_at) }))
       return {
         jobs,
         ai_agents_runnable: AGENT_KEYS,
-        task_workers: (workers.data ?? []).map(w => ({ ...w, alive: Date.now() - new Date((w as { last_seen: string }).last_seen).getTime() < 5 * 60_000 })),
+        task_workers: workers.latest ? [workers.latest, ...workers.live.filter(w => w.worker_id !== workers.latest!.worker_id)].map(w => ({ ...w, alive: isWorkerAlive(w) })) : [],
       }
     },
   },
@@ -607,5 +609,6 @@ export const TOOLS: ToolDef[] = [
 ]
 
 TOOLS.splice(TOOLS.findIndex(t => !t.readOnly), 0, ...CALC_TOOLS)
+TOOLS.push(...OWNER_TASK_TOOLS)
 
 export const TOOL_BY_NAME = new Map(TOOLS.map(t => [t.name, t]))

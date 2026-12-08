@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
+import { loadWorkerStatus } from '@/lib/ownerTasks/worker'
 
 // Очередь задач владельца из Telegram-бота. Доступ — только личный аккаунт владельца (как /vlad).
 async function guardOwner() {
@@ -19,11 +20,8 @@ export async function GET() {
     .order('created_at', { ascending: false })
     .limit(200)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  const { data: workers } = await svc.from('owner_task_workers')
-    .select('worker_id, last_seen').order('last_seen', { ascending: false }).limit(5)
-  const now = Date.now()
-  const alive = (workers ?? []).filter(w => now - new Date(w.last_seen as string).getTime() < 5 * 60_000)
-  return NextResponse.json({ tasks: data ?? [], worker: { alive: alive.length > 0, list: alive } })
+  const worker = await loadWorkerStatus(svc)
+  return NextResponse.json({ tasks: data ?? [], worker: { alive: worker.alive, cloud: worker.cloud, list: worker.live } })
 }
 
 export async function PATCH(req: Request) {

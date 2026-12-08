@@ -5,6 +5,7 @@ import { companyFixed } from '@/lib/breakeven'
 import { withCronRun } from '@/lib/cronRuns'
 import { loadReceivables } from '@/lib/money/receivablesLoad'
 import { expectedInflow } from '@/lib/money/receivables'
+import { loadWorkerStatus } from '@/lib/ownerTasks/worker'
 import { digestErrors, digestLines, type ErrorRow, type CronState } from '@/lib/integrationErrors'
 
 export const runtime = 'nodejs'
@@ -106,16 +107,17 @@ async function run(req: Request) {
     // Воркер задач владельца: если не отмечался >30 мин, а в очереди есть задачи —
     // они не выполняются, предупреждаем (раньше это было видно только из терминала).
     try {
-      const [{ data: w }, { count: qCount }] = await Promise.all([
-        sb.from('owner_task_workers').select('last_seen, machine').order('last_seen', { ascending: false }).limit(1),
+      const [worker, { count: qCount }] = await Promise.all([
+        loadWorkerStatus(sb),
         sb.from('owner_tasks').select('id', { count: 'exact', head: true }).eq('status', 'queued'),
       ])
-      const lastSeen = w?.[0]?.last_seen ? new Date(w[0].last_seen).getTime() : 0
+      const lastSeen = worker.latest ? new Date(worker.latest.last_seen).getTime() : 0
       const staleMin = lastSeen ? Math.round((Date.now() - lastSeen) / 60000) : Infinity
       const queued = qCount ?? 0
-      if (staleMin > 30 && queued > 0) {
+      // Облачный исполнитель ходит раз в час с 8 до 22 МСК — ночная пауза не авария.
+      if (!worker.alive && staleMin > 12 * 60 && queued > 0) {
         lines.push('')
-        lines.push(`🟠 <b>Воркер задач не активен</b> (${lastSeen ? `${staleMin} мин` : 'ни разу'}), а в очереди ${queued} задач(и) — не выполняются. Запустите: node scripts/owner-tasks.mjs heartbeat · /admin/owner-tasks`)
+        lines.push(`🟠 <b>Исполнитель задач не отмечался</b> (${lastSeen ? `${staleMin} мин` : 'ни разу'}), а в очереди ${queued} задач(и) — не выполняются. Проверьте расписание «Исполнитель задач владельца» в Claude · /admin/owner-tasks`)
       }
     } catch { /* не валим дайджест из-за проверки воркера */ }
 
