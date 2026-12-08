@@ -45,3 +45,35 @@ export function responseStats(eps: Episode[]): ResponseStats {
       .sort((a, b) => b.replied - a.replied),
   }
 }
+
+// Разбивка для РОПа (08.12): по менеджеру, отвечающему за клиента. Клиент без ответственного —
+// тому, кто ответил; нет ни того, ни другого — «без ответственного». Замер 08.12 за 7 дней: у 266
+// из 463 обращений клиент не закреплён (мессенджеры без сверки с amo), отвечали им менеджеры.
+export type OwnedEpisode = Episode & { owner: string | null }
+export type ManagerRow = {
+  name: string; episodes: number; replied: number; within: number; medianMin: number | null
+  noReply: number; missedCalls: number; missedNoCallback: number; byReplier: number
+}
+export const NO_OWNER = 'без ответственного'
+
+export function statsByManager(eps: OwnedEpisode[]): ManagerRow[] {
+  const by = new Map<string, { eps: OwnedEpisode[]; byReplier: number }>()
+  for (const e of eps) {
+    const viaReplier = !e.owner && !!e.replied_by && e.replied_by !== 'звонок'
+    const name = e.owner ?? (viaReplier ? e.replied_by! : NO_OWNER)
+    const g = by.get(name) ?? { eps: [], byReplier: 0 }
+    g.eps.push(e)
+    if (viaReplier) g.byReplier++
+    by.set(name, g)
+  }
+  return [...by.entries()].map(([name, g]) => {
+    const replied = g.eps.filter(e => e.replied_at)
+    const mins = replied.map(e => workMinutesBetween(new Date(e.started_at), new Date(e.replied_at!)))
+    const calls = g.eps.filter(e => e.start_kind === 'call')
+    return {
+      name, episodes: g.eps.length, replied: replied.length, within: mins.filter(m => m < SOFT_LIMIT_MIN).length,
+      medianMin: median(mins), noReply: g.eps.length - replied.length,
+      missedCalls: calls.length, missedNoCallback: calls.filter(e => !e.replied_at).length, byReplier: g.byReplier,
+    }
+  }).sort((a, b) => (a.name === NO_OWNER ? 1 : 0) - (b.name === NO_OWNER ? 1 : 0) || b.episodes - a.episodes)
+}

@@ -3,6 +3,7 @@ import { landingsByCluster } from "@/content/landings";
 import { outbound } from "@/lib/outbound";
 import { SITE } from "@/lib/site";
 import { MenuCloser } from "./MenuCloser";
+import { MESSENGERS, MessengerLinks } from "./Messengers";
 import { Container } from "./ui";
 
 // Душевые делаем на соседнем сайте; ссылка с метками, клик считает цель Метрики out_mglass_pro.
@@ -100,6 +101,7 @@ export function Header() {
                 <Link href="/raboty">Наши работы</Link>
                 <Link href="/kontakty">Контакты</Link>
                 <a href={SITE.phone.href} className="font-semibold">{SITE.phone.display}</a>
+                <MessengerLinks />
               </div>
             </div>
           </details>
@@ -123,7 +125,8 @@ export function Footer() {
           <a href={SITE.phone.href} className="mt-4 block text-lg font-semibold">
             {SITE.phone.display}
           </a>
-          <p className="mt-2 text-sm text-muted">{SITE.address.full}</p>
+          <MessengerLinks className="mt-3" />
+          <p className="mt-3 text-sm text-muted">{SITE.address.full}</p>
         </div>
         {clusters.slice(0, 3).map((c) => (
           <div key={c.key}>
@@ -159,10 +162,25 @@ export function Footer() {
 
 export function MobileActionBar() {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-2 border-t border-line bg-paper/95 p-3 backdrop-blur md:hidden">
+    <div className={`fixed inset-x-0 bottom-0 z-30 grid gap-2 border-t border-line bg-paper/95 p-3 backdrop-blur md:hidden ${MESSENGERS.length ? "grid-cols-3" : "grid-cols-2"}`}>
       <a href={SITE.phone.href} className="flex min-h-12 items-center justify-center rounded-full border border-line bg-card text-sm font-semibold">
         Позвонить
       </a>
+      {MESSENGERS.length > 0 && (
+        <details className="group relative">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-center rounded-full border border-line bg-card text-sm font-semibold">
+            Написать
+          </summary>
+          <div className="absolute bottom-full left-1/2 mb-2 flex w-48 -translate-x-1/2 flex-col gap-1 rounded-2xl border border-line bg-paper p-2 shadow-lg">
+            {MESSENGERS.map((m) => (
+              <a key={m.key} href={m.href} target="_blank" rel="noopener" className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-semibold hover:bg-card">
+                <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${m.dot}`} />
+                {m.label}
+              </a>
+            ))}
+          </div>
+        </details>
+      )}
       <a href="#zayavka" className="flex min-h-12 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
         Рассчитать
       </a>

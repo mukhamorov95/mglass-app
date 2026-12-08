@@ -25,6 +25,7 @@ type Line = { role: string; label: string; qty: number; unit: string; unitPrice:
 type Quote = {
   areaM2: number; perimeterM: number; lightingM: number
   lines: Line[]; hardwareCost: number; glassCost: number; directCost: number
+  laborLines?: Line[]; laborCost?: number
   missing: { role: string; label: string; reason: string }[]
   complete: boolean; mirrorSource: string | null; quantity: number
 }
@@ -299,6 +300,14 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
               </div>
             )}
           </div>
+          {!!quote?.laborCost && (
+            <div className="flex justify-between gap-2">
+              <span className="text-[#6b6b66] min-w-0">Сборка и комплектующие
+                <span className="text-[10.5px] text-[#9a9a95]"> · {quote.laborLines?.map(l => `${l.label}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join(', ')}</span>
+              </span>
+              <span className="font-mono whitespace-nowrap">{RUB(quote.laborCost)}</span>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-2 pt-1">
             <div><label className={lbl}>Маржа, %</label><input type="number" className={fld} value={margin} onChange={e => { marginTouched.current = true; setMargin(e.target.value) }} /></div>

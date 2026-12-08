@@ -67,8 +67,8 @@ export function websiteSchema() {
   };
 }
 
-// Цены в Offer появятся в С3 — из движка расчёта, не руками.
-export function serviceSchema(opts: { name: string; serviceType: string; description: string; path: string; image?: string }) {
+// Цена в Offer — только из движка расчёта (lib/prices), не руками; нет цены — нет Offer.
+export function serviceSchema(opts: { name: string; serviceType: string; description: string; path: string; image?: string; lowPrice?: number }) {
   return {
     "@context": "https://schema.org",
     "@type": "Service",
@@ -78,6 +78,9 @@ export function serviceSchema(opts: { name: string; serviceType: string; descrip
     url: abs(opts.path),
     image: opts.image ? abs(opts.image) : undefined,
     provider: { "@id": ORG_ID },
+    offers: opts.lowPrice
+      ? { "@type": "Offer", priceSpecification: { "@type": "PriceSpecification", minPrice: opts.lowPrice, priceCurrency: "RUB" } }
+      : undefined,
     areaServed: [
       { "@type": "City", name: "Москва" },
       { "@type": "AdministrativeArea", name: "Московская область" },

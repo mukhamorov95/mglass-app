@@ -1,11 +1,9 @@
 import { after, NextResponse } from 'next/server'
-import { requireOwner } from '@/lib/apiAuth'
-import { getSessionUser } from '@/lib/getRole'
-import { createServiceClient } from '@/lib/supabase-service'
+import { requireCrmActor } from '@/lib/crm/crmActor'
 import { buildSalesBoard, fetchAmoSnapshot, type AmoSnapshot } from '@/lib/crm/pipelineFetch'
 
-// Воронка «Продажи»: сделки amo (только GET) + сделки приложения. Пилот — только владелец
-// (admin, ceo): карточки всех менеджеров, изоляция менеджеров появится вместе с доступом (Р8).
+// Воронка «Продажи»: сделки amo (только GET) + сделки приложения. Владелец и РОП видят всех,
+// менеджер — только свои (lib/crm/crmActor.ts).
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
@@ -23,8 +21,8 @@ function refresh(): Promise<AmoSnapshot> {
 }
 
 export async function GET(req: Request) {
-  const guard = await requireOwner()
-  if (guard instanceof NextResponse) return guard
+  const actor = await requireCrmActor()
+  if (actor instanceof NextResponse) return actor
   const fresh = new URL(req.url).searchParams.get('fresh') === '1'
   try {
     const age = snap ? Date.now() - snap.at : Infinity
@@ -33,10 +31,18 @@ export async function GET(req: Request) {
     else if (!fresh && snap && age < STALE_MS) { use = snap; after(() => refresh().then(() => undefined, () => undefined)) }
     else use = await refresh()
     // «Только мои»: сделки amo — по id пользователя amo, сделки приложения — по uuid.
-    const user = await getSessionUser()
-    const { data: prof } = user ? await createServiceClient().from('users').select('amo_user_id').eq('id', user.id).maybeSingle() : { data: null }
-    const me = { uuid: user?.id ?? null, amoId: (prof as { amo_user_id: number | null } | null)?.amo_user_id ?? null }
-    return NextResponse.json({ ...(await buildSalesBoard(use)), me })
+    const me = { uuid: actor.userId, amoId: actor.amoUserId }
+    const board = await buildSalesBoard(use)
+    // Менеджер видит только свои сделки: amo — где он ответственный, приложения — где ответственный или автор.
+    if (!actor.seeAll) {
+      board.columns = board.columns.map(col => ({
+        ...col,
+        cards: col.cards.filter(c => c.origin === 'app'
+          ? c.responsibleUuid === actor.userId || c.createdByUuid === actor.userId
+          : me.amoId != null && c.responsibleId === me.amoId),
+      }))
+    }
+    return NextResponse.json({ ...board, me, seeAll: actor.seeAll })
   } catch (e) {
     return NextResponse.json({ error: `Воронка не собралась: ${(e as Error).message.slice(0, 200)}` }, { status: 502 })
   }

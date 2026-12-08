@@ -15,12 +15,10 @@ const MGLASS: NavEntry[] = [
   { groupLabel: 'Главное' },
   { href: '/',                   label: 'Главная · утро команды', icon: '🏠' },
   { groupLabel: 'Продажи' },
-  // CRM Э1: пилот на владельце, экран сам пускает только admin/ceo
-  { href: '/crm/inbox',          label: 'Входящие · пилот',  icon: '📥' },
-  { href: '/crm/today',          label: 'Сегодня · пилот',   icon: '☀️' },
-  { href: '/crm/pipeline',       label: 'Воронка amo · пилот', icon: '🗂️' },
+  // Розничная CRM: воронка, «Сегодня», «Входящие» — вкладки внутри одного экрана
+  { href: '/crm',                label: 'CRM',               icon: '📊' },
   { href: '/deals',              label: 'Сделки',            icon: '🤝' },
-  { href: '/crm',                label: 'Воронка продаж',    icon: '📊' },
+  { href: '/crm/leads',          label: 'Лиды Авито (старая воронка)', icon: '🗃️' },
   { href: '/clients',            label: 'Клиенты',           icon: '👤' },
   { href: '/manager',            label: 'Сделки в AmoCRM',   icon: '🎯' },
   { sectionLabel: 'Калькулятор', icon: '🧮', items: [

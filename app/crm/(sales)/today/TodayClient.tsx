@@ -5,11 +5,18 @@ import { useCallback, useEffect, useState } from 'react'
 import DealTasks from '@/app/deal/[id]/DealTasks'
 import CallButton from '@/app/crm/CallButton'
 import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
-import { formatWait, timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
+import { cleanName } from '@/lib/crm/clientCard'
+import { timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
+import { waitLabel } from '@/lib/crm/waitLabel'
+import { NO_RESP, STUCK_DAYS, stuckByZone, type StuckSummary } from '@/lib/crm/stuckDeals'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
+import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
-type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean }
-type Data = TodayLists & { waiting: Person[] | null; ball: Person[] | null; seeAll: boolean; mine: boolean; openDeals: number; at: string }
+type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean; owner: string | null }
+type Staff = { id: string; name: string }
+type Reminder = { id: number; contact_id: number; title: string; due_at: string; assignee_name: string | null; name: string | null; phone: string | null }
+type Data = TodayLists & { waiting: Person[] | null; ball: Person[] | null; reminders?: Reminder[]; seeAll: boolean; mine: boolean; openDeals: number; at: string }
 type Health = {
   silent: { channel: string; lastInAt: string | null; perDay: number; silentWorkDays: number }[]
   channels?: { channel: string; lastInAt: string | null }[]
@@ -48,7 +55,7 @@ const BTN = 'inline-flex h-6 items-center whitespace-nowrap rounded-md border bo
 
 function greeting(d: Date) {
   const h = Number(d.toLocaleString('ru-RU', { hour: 'numeric', hour12: false, timeZone: MSK }))
-  return h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
+  return h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
 }
 
 // «Сегодня» по утверждённому макету: три большие плитки-фильтра, один список по разделам,
@@ -56,20 +63,44 @@ function greeting(d: Date) {
 export default function TodayClient({ userName }: { userName: string }) {
   const [data, setData] = useState<Data | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
+  const [healthErr, setHealthErr] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [mine, setMine] = useState(false)
   const [big, setBig] = useState<Big | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const [staff, setStaff] = useState<Staff[]>([])
+  const [assigning, setAssigning] = useState<number | null>(null)
 
   const load = useCallback(() =>
-    fetch(`/api/crm/today${mine ? '?scope=mine' : ''}`, { cache: 'no-store' })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j as Data })
-      .then(d => { setData(d); setErr(null); setNow(Date.now()) }, e => setErr((e as Error).message)), [mine])
+    loadJson<Data>(`/api/crm/today${mine ? '?scope=mine' : ''}`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); setNow(Date.now()) }), [mine])
   useEffect(() => { load() }, [load])
+  const loadHealth = useCallback(() =>
+    loadJson<Health>('/api/crm/inbox/health', { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setHealthErr(r.error); return } setHealth(r.data); setHealthErr(null) }), [])
+  useEffect(() => { loadHealth() }, [loadHealth])
+  const seeAll = !!data?.seeAll
   useEffect(() => {
-    fetch('/api/crm/inbox/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(setHealth, () => setHealth(null))
-  }, [])
+    if (!seeAll) return
+    loadJson<{ staff: Staff[] }>('/api/crm/inbox/staff', { cache: 'no-store' }).then(r => setStaff(r.error === null ? r.data.staff : []))
+  }, [seeAll])
+
+  // Ничей клиент → ответственный тем же действием, что в карточке «Входящих» (пишется только наша база).
+  const assign = async (contactId: number, userId: string) => {
+    if (!userId || assigning) return
+    setAssigning(contactId)
+    const res = await fetch(`/api/crm/inbox/${contactId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'assign', userId }) })
+    setAssigning(null)
+    if (!res.ok) { const j = await res.json().catch(() => ({})); setErr(j.error ?? `Не назначилось: ошибка ${res.status}`); return }
+    await load()
+  }
+
+  const remAct = async (r: Reminder, body: Record<string, unknown>) => {
+    const res = await fetch(`/api/crm/inbox/${r.contact_id}/reminders`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, ...body }) })
+    if (!res.ok) { const j = await res.json().catch(() => ({})); setErr(j.error ?? `Не сохранилось: ошибка ${res.status}`); return }
+    await load()
+  }
 
   const move = async (taskId: number, at: string) => {
     const r = await fetch(`/api/crm/tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ due_at: at }) })
@@ -82,10 +113,13 @@ export default function TodayClient({ userName }: { userName: string }) {
   const missed = data?.waiting?.filter(w => w.state === 'missed') ?? []
   const waiting = data?.waiting?.filter(w => w.state !== 'missed') ?? []
   const ball = data?.ball ?? []
-  const dealsN = data ? data.late.length + data.today.length + data.noStep.length : 0
+  const reminders = data?.reminders ?? []
+  const remLate = reminders.filter(r => Date.parse(r.due_at) < now).length
+  const dealsN = data ? data.late.length + data.today.length + data.noStep.length + reminders.length : 0
   const show = (k: Big) => !big || big === k
   const first = (userName.split(/\s+/)[0] || '').trim()
 
+  const orphan = (p: Person) => !!data?.seeAll && !mine && !p.owner && staff.length > 0
   const personRow = (p: Person, kind: 'missed' | 'wait' | 'ball') => {
     const mins = p.waiting_since ? workMinutesBetween(new Date(p.waiting_since), d) : 0
     const level = timerLevel(mins, kind === 'missed' ? 'missed' : p.fresh ? 'new' : 'repeat')
@@ -106,13 +140,23 @@ export default function TodayClient({ userName }: { userName: string }) {
         <span className="col-start-3 row-start-1 md:col-start-4">
           {kind === 'ball'
             ? <span className="whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold text-[#a15c07] bg-[#fdf3e1]">{ballDays} дн. молчит</span>
-            : <span title="рабочие минуты: 9–18 МСК, выходные не считаются" className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold tabular-nums ${T_CLS[level]}`}>{formatWait(mins)}</span>}
+            : <span title="рабочие минуты: 9–18 МСК, выходные не считаются" className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold tabular-nums ${T_CLS[level]}`}>{waitLabel(mins, p.waiting_since, d)}</span>}
         </span>
         <span className="hidden md:block">
           {kind === 'missed' && p.phone
             ? <CallButton phone={`+7${p.phone}`} primary noMobile />
             : <Link href={href} className={BTN}>{kind === 'ball' ? 'Напомнить' : 'Ответить'}</Link>}
         </span>
+        {orphan(p) && (
+          <label className="col-span-2 col-start-2 flex items-center gap-2 text-[12px] md:col-span-3 md:col-start-3">
+            <span className="whitespace-nowrap rounded bg-[#fdf3e1] px-1.5 py-px text-[11px] font-semibold text-[#a15c07]">без ответственного</span>
+            <select value="" disabled={assigning != null} onChange={e => assign(p.contact_id, e.target.value)}
+              aria-label="Назначить ответственного" className="h-6 min-w-0 max-w-[220px] flex-1 rounded-md border border-[#e4e4e0] bg-white px-1.5 text-[12px]">
+              <option value="">{assigning === p.contact_id ? 'Назначаю…' : 'Назначить…'}</option>
+              {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     )
   }
@@ -148,24 +192,59 @@ export default function TodayClient({ userName }: { userName: string }) {
             )}
           </div>
 
-          {err && <p className="mb-3 rounded-lg border border-[#f4c9c4] bg-[#fdecea] px-3 py-2 text-[#b42318]">{err}</p>}
-          {!data && !err && <p className="text-[#9a9a95]">Загружаю…</p>}
+          {err && <LoadFail title={data ? 'Не получилось' : 'Не загрузилось'} reason={err} onRetry={() => { setErr(null); load() }} className="mb-3" />}
+          {!data && !err && (
+            <>
+              <div className="mb-4 grid grid-cols-2 gap-1.5 md:mb-[18px] md:grid-cols-4 md:gap-3">
+                {[0, 1, 2, 3].map(i => (
+                  <div key={i} className="flex flex-col gap-2 rounded-lg border border-[#e4e4e0] bg-white p-2.5 md:px-4 md:py-3.5">
+                    <Bar w={44} h={30} /><Bar w="70%" h={11} /><Bar w="85%" h={9} className="hidden md:block" />
+                  </div>
+                ))}
+              </div>
+              <div className="overflow-hidden rounded-lg border border-[#e4e4e0] bg-white">
+                <div className="border-b border-[#e4e4e0] bg-[#fafaf8] px-3.5 py-2.5"><Bar w={110} h={9} /></div>
+                <SkeletonRows n={6} />
+              </div>
+            </>
+          )}
 
           {data && (
             <>
               <div className="mb-4 grid grid-cols-2 gap-1.5 md:mb-[18px] md:grid-cols-4 md:gap-3">
                 <BigTile on={big === 'call'} onClick={() => setBig(big === 'call' ? null : 'call')} n={missed.length} tone="red" l="Перезвонить" d="пропущенные звонки без ответа" />
                 <BigTile on={big === 'wait'} onClick={() => setBig(big === 'wait' ? null : 'wait')} n={waiting.length} l="Ждут ответа"
-                  d={`из них новых клиентов ${waiting.filter(w => w.fresh).length}`} />
+                  d={`из них новых клиентов ${waiting.filter(w => w.fresh).length}${data.seeAll && !mine ? ` · без ответственного ${waiting.filter(w => !w.owner).length}` : ''}`} />
                 <BigTile on={big === 'ball'} onClick={() => setBig(big === 'ball' ? null : 'ball')} n={ball.length} tone="amber" l="Мяч у клиента — пора напомнить" d="последнее слово ваше, молчат 3+ дня" />
-                <BigTile on={big === 'deals'} onClick={() => setBig(big === 'deals' ? null : 'deals')} n={dealsN} tone={data.late.length ? 'red' : undefined} l="Дела по сделкам"
-                  d={`просрочено ${data.late.length}, на сегодня ${data.today.length}, без шага ${data.noStep.length}`} />
+                <BigTile on={big === 'deals'} onClick={() => setBig(big === 'deals' ? null : 'deals')} n={dealsN} tone={data.late.length || remLate ? 'red' : undefined} l="Дела и напоминания"
+                  d={`просрочено ${data.late.length + remLate}, на сегодня ${data.today.length + reminders.length - remLate}, без шага ${data.noStep.length}`} />
               </div>
 
               <div className="overflow-hidden rounded-lg border border-[#e4e4e0] bg-white">
                 {show('call') && missed.length > 0 && <>{sec('Перезвонить', missed.length, 'Пропущенные входящие, на которые ещё не перезвонили. «Позвонить» — через АТС: она звонит вам, вы берёте трубку, АТС набирает клиента.')}{missed.map(p => personRow(p, 'missed'))}</>}
                 {show('wait') && waiting.length > 0 && <>{sec('Ждут ответа', waiting.length, 'Таймер считает рабочие минуты: 9:00–18:00 МСК, выходные не считаются. Красный — новый клиент ждёт больше 15 мин.')}{waiting.map(p => personRow(p, 'wait'))}</>}
                 {show('ball') && ball.length > 0 && <>{sec('Мяч у клиента · пора напомнить', ball.length, 'Последнее слово ваше (цена, КП, вопрос), клиент молчит 3 дня и больше. Смотрим обращения за 14 дней.')}{ball.map(p => personRow(p, 'ball'))}</>}
+                {show('deals') && reminders.length > 0 && <>
+                  {sec('Напомнить клиентам', reminders.length, 'Напоминания по клиентам без сделки в приложении: просроченные и на сегодня. Ставятся в карточке клиента во «Входящих» — «Напомнить…».')}
+                  {reminders.map(r => {
+                    const late = Date.parse(r.due_at) < now
+                    const href = `/crm/inbox?c=${r.contact_id}`
+                    return (
+                      <div key={`rem-${r.id}`} className="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1 border-b border-[#efefeb] px-3 py-2.5 last:border-b-0 hover:bg-[#fafaf8] md:grid-cols-[190px_1fr_auto_auto] md:gap-3 md:px-3.5 md:py-[9px]">
+                        <Link href={href} className="min-w-0">
+                          <b className="block truncate font-semibold">{cleanName(r.name) ?? (r.phone ? fmtPhone(r.phone) : 'Без имени')}</b>
+                          {data.seeAll && !mine && r.assignee_name && <span className="text-[11px] text-[#9a9a95]">{r.assignee_name}</span>}
+                        </Link>
+                        <Link href={href} className="col-span-2 row-start-2 truncate text-[#5f5f5a] md:col-span-1 md:col-start-2 md:row-start-1">{r.title}</Link>
+                        <span className={`col-start-2 row-start-1 whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold md:col-start-3 ${late ? 'bg-[#fdecea] text-[#b42318]' : 'text-[#5f5f5a]'}`}>{fmtDue(r.due_at, now)}</span>
+                        <span className="col-span-2 flex gap-1.5 md:col-span-1">
+                          <button onClick={() => remAct(r, { done: true })} className={BTN}>Сделано</button>
+                          <button onClick={() => remAct(r, { due_at: quickDue(now).find(q => q.label === 'Завтра 10:00')?.at })} className={BTN}>На завтра</button>
+                        </span>
+                      </div>
+                    )
+                  })}
+                </>}
                 {show('deals') && dealSections.map(s => (
                   <div key={s.key}>
                     {sec(s.title, s.items.length)}
@@ -188,8 +267,9 @@ export default function TodayClient({ userName }: { userName: string }) {
         </div>
 
         <aside className="flex flex-col gap-3">
-          <SpeedPanel h={health} />
-          <ChannelsPanel h={health} now={now} />
+          {data?.seeAll && <SpeedPanel />}
+          {data?.seeAll && <StuckPanel />}
+          <ChannelsPanel h={health} err={healthErr} onRetry={() => { setHealthErr(null); loadHealth() }} now={now} />
         </aside>
       </div>
     </div>
@@ -216,28 +296,121 @@ function BigTile({ n, l, d, tone, on, onClick }: { n: number; l: string; d: stri
   )
 }
 
-function SpeedPanel({ h }: { h: Health | null }) {
-  const s = h?.stats
+type ManagerRow = { name: string; episodes: number; replied: number; within: number; medianMin: number | null; noReply: number; missedCalls: number; missedNoCallback: number; byReplier: number }
+
+// Скорость ответа по менеджерам для РОПа: за сегодня или 7 дней. Менеджер — ответственный за клиента,
+// у незакреплённого клиента — тот, кто ответил (правило statsByManager в lib/crm/responseStats.ts).
+function SpeedPanel() {
+  const [days, setDays] = useState<1 | 7>(7)
+  const [rows, setRows] = useState<{ days: number; list: ManagerRow[]; truncated: boolean } | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    loadJson<{ byOwner?: ManagerRow[]; truncated?: boolean }>(`/api/crm/inbox/health${days === 1 ? '?days=1' : ''}`, { cache: 'no-store' })
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setRows({ days, list: r.data.byOwner ?? [], truncated: !!r.data.truncated }); setErr(null) })
+  }, [days, tick])
+  const list = rows?.days === days ? rows.list : null
+  const tot = list?.reduce((a, r) => ({ eps: a.eps + r.episodes, within: a.within + r.within, noCb: a.noCb + r.missedNoCallback }), { eps: 0, within: 0, noCb: 0 })
   return (
     <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
       <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
-        Скорость ответа <Help tip="Первый ответ на обращение в рабочих минутах, норматив 15 минут. Знаменатель — все обращения за 7 дней." />
+        Скорость ответа
+        <Help tip="Первый ответ на обращение в рабочих минутах (9–18 МСК, будни), норматив 15 минут. Менеджер — ответственный за клиента; если клиент не закреплён — тот, кто ответил. «Без ответа» — обращения, на которые ещё никто не ответил, «не перезвонили» — пропущенные звонки без перезвона." />
+        <span className="ml-auto inline-flex rounded-md bg-[#efefec] p-0.5 normal-case tracking-normal">
+          {([[1, 'Сегодня'], [7, '7 дней']] as const).map(([v, l]) => (
+            <button key={v} onClick={() => setDays(v)} className={`rounded px-2 py-px text-[11px] ${days === v ? 'bg-white font-semibold text-[#111110] shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[#5f5f5a]'}`}>{l}</button>
+          ))}
+        </span>
       </div>
-      {!s ? <div className="mt-2 text-[12px] text-[#9a9a95]">{h === null ? 'Загружаю…' : 'Нет данных'}</div> : (
+      {err && <LoadFail reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="mt-2 text-[12px]" />}
+      {!list && !err && <PanelSkeleton rows={4} />}
+      {list && tot && (
         <>
           <div className="mb-0.5 mt-1.5 flex items-baseline gap-1.5">
-            <b className="text-[22px] font-semibold tabular-nums">{s.within}</b>
-            <span className="tabular-nums text-[#9a9a95]">из {s.episodes}</span>
-            <span className="text-[#5f5f5a]">ответили за 15 мин · 7 дней</span>
+            <b className="text-[22px] font-semibold tabular-nums">{tot.within}</b>
+            <span className="tabular-nums text-[#9a9a95]">из {tot.eps}</span>
+            <span className="text-[#5f5f5a]">за 15 мин</span>
+            {tot.noCb > 0 && <span className="ml-auto rounded bg-[#fdecea] px-1.5 py-px text-[11px] font-semibold text-[#b42318]">не перезвонили {tot.noCb}</span>}
           </div>
-          <div className="mb-2 mt-1.5 h-1.5 overflow-hidden rounded-[3px] bg-[#f5f5f3]"><i className="block h-full bg-[#111110]" style={{ width: `${s.episodes ? Math.round(s.within / s.episodes * 100) : 0}%` }} /></div>
-          {s.byManager.map(m => (
-            <div key={m.name} className="grid grid-cols-[20px_1fr_auto] items-center gap-2 py-1 text-[12px]">
-              <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{m.name[0]}</span>
-              <span className="truncate">{m.name}</span>
-              <span className="tabular-nums text-[#5f5f5a]">{m.within} из {m.replied}</span>
+          <div className="mb-2 mt-1.5 h-1.5 overflow-hidden rounded-[3px] bg-[#f5f5f3]"><i className="block h-full bg-[#111110]" style={{ width: `${tot.eps ? Math.round(tot.within / tot.eps * 100) : 0}%` }} /></div>
+          {list.length === 0 && <div className="text-[12px] text-[#9a9a95]">{days === 1 ? 'Сегодня обращений ещё не было.' : 'Обращений не было.'}</div>}
+          {list.map(m => {
+            const share = m.episodes ? m.within / m.episodes : 0
+            return (
+              <div key={m.name} className="border-t border-[#f0f0ec] py-1.5 text-[12px] first-of-type:border-t-0">
+                <div className="flex items-center gap-2">
+                  <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{m.name[0]?.toUpperCase()}</span>
+                  <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                  <span className={`tabular-nums ${m.episodes >= 5 && share < 0.5 ? 'font-semibold text-[#b42318]' : 'text-[#111110]'}`}>{m.within} из {m.episodes}</span>
+                </div>
+                <div className="ml-[26px] text-[11px] text-[#9a9a95]">
+                  {m.medianMin != null ? `медиана ${m.medianMin} мин` : 'ответов нет'}
+                  {m.noReply > 0 && <> · <span className="text-[#a15c07]">без ответа {m.noReply}</span></>}
+                  {m.missedNoCallback > 0 && <> · <span className="text-[#b42318]">не перезвонили {m.missedNoCallback} из {m.missedCalls}</span></>}
+                  {m.byReplier > 0 && <span title="Клиент не закреплён — засчитано тому, кто ответил"> · {m.byReplier} по ответу</span>}
+                </div>
+              </div>
+            )
+          })}
+          {rows?.truncated && <div className="mt-1 text-[11px] text-[#a15c07]">Данные неполные: обращений больше 1000.</div>}
+        </>
+      )}
+    </div>
+  )
+}
+
+const ZONE_NAME: Record<string, string> = { '1': 'Квалификация', '2': 'Продажа', '3': 'Производство', null: 'Этап вне таблицы зон' }
+
+// РОП: открытые сделки воронки без изменений STUCK_DAYS дней — по зонам и по ответственным.
+// Данные — тот же ответ, что у воронки (/api/crm/pipeline, кэш снимка amo), только чтение.
+function StuckPanel() {
+  const [s, setS] = useState<StuckSummary | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const [all, setAll] = useState(false)
+  useEffect(() => {
+    loadJson<{ columns?: Parameters<typeof stuckByZone>[0] }>('/api/crm/pipeline')
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setS(stuckByZone(r.data.columns ?? [], Date.now())); setErr(null) })
+  }, [tick])
+  const people = s ? (all ? s.people : s.people.filter(p => p.stuck > 0 || p.noTask > 0).slice(0, 6)) : []
+  return (
+    <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
+        Зависшие сделки
+        <Help tip={`Открытая сделка воронки «Продажи», в которой ничего не менялось ${STUCK_DAYS} дней и больше (по дате последнего изменения в amo или в приложении). Знаменатель — все открытые сделки зоны или менеджера. Зона — по таблице этапов (SYSTEM.md).`} />
+      </div>
+      {err && <LoadFail reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="mt-2 text-[12px]" />}
+      {!s && !err && <PanelSkeleton rows={4} />}
+      {s && (
+        <>
+          <div className="mb-1 mt-1.5 flex items-baseline gap-1.5">
+            <Link href="/crm/pipeline?preset=stuck" title="Открыть в воронке" className="text-[22px] font-semibold tabular-nums hover:underline">{s.total.stuck}</Link>
+            <span className="tabular-nums text-[#9a9a95]">из {s.total.open}</span>
+            <span className="text-[#5f5f5a]">без движения {STUCK_DAYS}+ дн</span>
+          </div>
+          {s.zones.map(z => (
+            <div key={String(z.zone)} className="flex items-center gap-2 border-t border-[#f0f0ec] py-1 text-[12px] first-of-type:border-t-0">
+              <span className="min-w-0 flex-1 truncate">{z.zone ? `${z.zone} · ` : ''}{ZONE_NAME[String(z.zone)]}</span>
+              <span className={`tabular-nums ${z.stuck ? 'text-[#111110]' : 'text-[#9a9a95]'}`}>{z.stuck} из {z.open}</span>
             </div>
           ))}
+          <div className="mt-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">По ответственным</div>
+          {people.length === 0 && <div className="text-[12px] text-[#9a9a95]">Зависших и сделок без задач нет.</div>}
+          {people.map(p => (
+            <div key={p.name} className="flex items-center gap-2 py-1 text-[12px]">
+              <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{p.name[0]?.toUpperCase()}</span>
+              <span className="min-w-0 flex-1 truncate" title={p.name}>{p.name}</span>
+              {p.noTask > 0 && (p.name === NO_RESP
+                ? <span className="whitespace-nowrap text-[11px] text-[#a15c07]">без задач {p.noTask}</span>
+                : <Link href={`/crm/pipeline?task=none&resp=${encodeURIComponent(p.name)}`} title="Открытые сделки без задачи — открыть в воронке" className="whitespace-nowrap text-[11px] text-[#a15c07] hover:underline">без задач {p.noTask}</Link>)}
+              {p.name === NO_RESP
+                ? <span className="tabular-nums text-[#111110]">{p.stuck} из {p.open}</span>
+                : <Link href={`/crm/pipeline?preset=stuck&resp=${encodeURIComponent(p.name)}`} title="Зависшие — открыть в воронке" className="tabular-nums text-[#111110] hover:underline">{p.stuck} из {p.open}</Link>}
+            </div>
+          ))}
+          {s.people.length > people.length || all
+            ? <button onClick={() => setAll(v => !v)} className="mt-1 text-[12px] text-[#5f5f5a] hover:text-[#111110]">{all ? 'Свернуть' : `Все ответственные (${s.people.length})`}</button>
+            : null}
         </>
       )}
     </div>
@@ -246,7 +419,17 @@ function SpeedPanel({ h }: { h: Health | null }) {
 
 const CH_NAME: Record<string, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', avito: 'Авито', phone: 'Звонки', site: 'Сайт', email: 'Почта' }
 
-function ChannelsPanel({ h, now }: { h: Health | null; now: number }) {
+function PanelSkeleton({ rows }: { rows: number }) {
+  return (
+    <div role="status" aria-label="Загружаю" className="mt-2.5 space-y-2.5">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-2"><Bar w={16} h={16} className="rounded-full" /><Bar w={`${40 + ((i * 19) % 30)}%`} h={10} /><Bar w={44} h={10} className="ml-auto" /></div>
+      ))}
+    </div>
+  )
+}
+
+function ChannelsPanel({ h, err, onRetry, now }: { h: Health | null; err: string | null; onRetry: () => void; now: number }) {
   const when = (iso: string | null) => {
     if (!iso) return 'нет'
     const t = Date.parse(iso)
@@ -258,7 +441,7 @@ function ChannelsPanel({ h, now }: { h: Health | null; now: number }) {
   return (
     <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
       <div className="text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Каналы</div>
-      {!h ? <div className="mt-2 text-[12px] text-[#9a9a95]">Загружаю…</div> : (
+      {!h ? (err ? <LoadFail reason={err} onRetry={onRetry} className="mt-2 text-[12px]" /> : <PanelSkeleton rows={5} />) : (
         <>
           <div className="mt-1.5">
             {(h.channels ?? []).map(c => (

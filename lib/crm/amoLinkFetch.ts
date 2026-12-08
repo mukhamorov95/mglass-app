@@ -15,11 +15,22 @@ export async function findAmoContacts(phoneKey: string): Promise<AmoContactRaw[]
   )
 }
 
+type WithFields = AmoContactRaw & { custom_fields_values?: { field_code?: string; values?: { value?: string }[] }[] | null }
+/** Первая почта из поля EMAIL контактов amo — для «Написать на почту» во «Входящих». */
+function contactEmail(contacts: AmoContactRaw[]): string | null {
+  for (const c of contacts as WithFields[]) for (const f of c.custom_fields_values ?? []) {
+    if (f.field_code !== 'EMAIL') continue
+    const v = (f.values ?? []).map(x => String(x.value ?? '').trim()).find(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))
+    if (v) return v
+  }
+  return null
+}
+
 /** Сделки и ответственный клиента в amo по его телефонам. Пусто — номера в amo нет. */
-export async function amoDealsByPhones(phoneKeys: string[]): Promise<{ amoContactId: number | null; deals: AmoDeal[]; responsibleAmoId: number | null }> {
+export async function amoDealsByPhones(phoneKeys: string[]): Promise<{ amoContactId: number | null; amoContactName: string | null; amoEmail: string | null; deals: AmoDeal[]; responsibleAmoId: number | null }> {
   const contacts: AmoContactRaw[] = []
   for (const k of [...new Set(phoneKeys)].slice(0, 3)) contacts.push(...await findAmoContacts(k))
-  if (contacts.length === 0) return { amoContactId: null, deals: [], responsibleAmoId: null }
+  if (contacts.length === 0) return { amoContactId: null, amoContactName: null, amoEmail: null, deals: [], responsibleAmoId: null }
 
   const leadIds = [...new Set(contacts.flatMap(c => (c._embedded?.leads ?? []).map(l => l.id)))].slice(0, 50)
   const [leads, pipelines, users] = await Promise.all([
@@ -31,5 +42,5 @@ export async function amoDealsByPhones(phoneKeys: string[]): Promise<{ amoContac
   for (const p of pipelines) for (const s of p._embedded.statuses) stages.set(`${p.id}:${s.id}`, { pipeline: p.name, stage: s.name })
   const names = new Map(users.map(u => [u.id, u.name]))
   const deals = toDeals(leads, stages, names, getDomain())
-  return { amoContactId: contacts[0].id, deals, responsibleAmoId: amoResponsible(deals, contacts[0].responsible_user_id) }
+  return { amoContactId: contacts[0].id, amoContactName: contacts[0].name ?? null, amoEmail: contactEmail(contacts), deals, responsibleAmoId: amoResponsible(deals, contacts[0].responsible_user_id) }
 }

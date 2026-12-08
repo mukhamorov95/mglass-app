@@ -71,3 +71,11 @@ button, a, [role="button"] {
    выходящего за край окна, было не докрутиться. Убрано: горизонтальный скролл
    страницы восстановлен. Случайный сдвиг вбок гасим на уровне контейнеров
    (у широких блоков — overflow-x-auto), а не отключением скролла у всей страницы. */
+
+/* CRM: панель фильтра и окна появляются за 140 мс, без сдвига соседей (только opacity/transform). */
+@keyframes crmIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+.crm-in { animation: crmIn 0.14s ease-out; }
+@media (prefers-reduced-motion: reduce) { .crm-in { animation: none; } }
