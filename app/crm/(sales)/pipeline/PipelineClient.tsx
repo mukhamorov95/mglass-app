@@ -11,6 +11,7 @@ import { waitLabel } from '@/lib/crm/waitLabel'
 import { STUCK_DAYS } from '@/lib/crm/stuckDeals'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
+import { siteSourceLabel } from '@/lib/crm/siteSource'
 
 // Клиент из «Входящих» по телефону карточки: куда открыть и что с ним сейчас.
 type Signal = { c: number; n: string | null; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
@@ -143,10 +144,11 @@ export default function PipelineClient() {
     if (!fromInbox) return
     fetch(`/api/crm/inbox/${fromInbox}`, { cache: 'no-store' })
       .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Ошибка ${r.status}`); return j })
-      .then((j: { contact: { name: string | null }; channels: { kind: string; value: string }[]; items: { channel: string | null }[] }) => {
+      .then((j: { contact: { name: string | null; source_site?: string | null }; channels: { kind: string; value: string }[]; items: { channel: string | null }[] }) => {
         const ph = j.channels.find(c => c.kind === 'phone') ?? j.channels.find(c => c.kind === 'whatsapp')
         const first = j.items.find(i => i.channel)?.channel ?? null
-        const src = first ? CHANNEL_SOURCE[first] : undefined
+        // Написал по кнопке с сайта — источник сайт, а не канал первого обращения.
+        const src = j.contact.source_site ? siteSourceLabel(j.contact.source_site) : first ? CHANNEL_SOURCE[first] : undefined
         setPrefill({ contactId: fromInbox, client_name: j.contact.name ?? '', phone: ph ? `+7${ph.value}` : '', tags: src ? [src] : [] })
         setCreating(true)
       }, e => setMoveErr(`Клиент из «Входящих» не загрузился: ${(e as Error).message}`))
