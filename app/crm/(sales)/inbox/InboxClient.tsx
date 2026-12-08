@@ -8,6 +8,7 @@ import { stageZone } from '@/lib/salesZones'
 import CallButton from '@/app/crm/CallButton'
 import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCard'
 import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
+import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -164,6 +165,7 @@ export default function InboxClient() {
   const [actErr, setActErr] = useState<string | null>(null)
   const [amo, setAmo] = useState<AmoInfo | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
+  const [healthFail, setHealthFail] = useState(false)
   const [pane, setPane] = useState<'chat' | 'card'>('chat')
   const [closeOpen, setCloseOpen] = useState(false)
   const [cursor, setCursor] = useState<number | null>(null)
@@ -174,7 +176,7 @@ export default function InboxClient() {
 
   // Сторож каналов и скорость первого ответа — раз в 5 минут, этого достаточно для сводки.
   useEffect(() => {
-    const load = () => getJson<Health>('/api/crm/inbox/health').then(setHealth, () => setHealth(null))
+    const load = () => getJson<Health>('/api/crm/inbox/health').then(h => { setHealth(h); setHealthFail(false) }, () => { setHealth(null); setHealthFail(true) })
     load()
     const t = setInterval(load, 300_000)
     return () => clearInterval(t)
@@ -322,7 +324,8 @@ export default function InboxClient() {
           <div className="flex items-center gap-2 border-b border-[#e4e4e0] px-3 py-1.5 text-[12px] text-[#9a9a95]">
             {health
               ? <span>за 7 дней ответили <b className="tabular-nums text-[#111110]">{health.stats.within} из {health.stats.episodes}</b> за {SOFT_LIMIT_MIN} мин{health.truncated ? ' · данные неполные' : ''}</span>
-              : <span>скорость ответа загружается…</span>}
+              : healthFail ? <span>скорость ответа не загрузилась — обновится через 5 минут</span>
+                : <Bar w={210} h={10} />}
             <Help tip={`Таймер — рабочие минуты (${WORK_HOURS.start}–${WORK_HOURS.end} МСК, выходные не считаются). Новый клиент краснеет после ${SOFT_LIMIT_MIN} мин, повторный — янтарный. Без перезвона дольше ${STALE_MISSED_DAYS} дней пропущенный уходит из списка. «Мяч у клиента» — последним было ваше сообщение (не звонок и не «спасибо»), клиент молчит ${BALL_DAYS}+ дня.`} />
           </div>
           {health?.silent.map(c => (
@@ -333,8 +336,8 @@ export default function InboxClient() {
           ))}
 
           <div className="flex-1 overflow-y-auto">
-            {err && <p className="m-4 rounded-md bg-[#fdecea] p-3 text-[#b42318]">Не загрузилось: {err}</p>}
-            {!rows && !err && <p className="p-4 text-[#9a9a95]">Загружаю…</p>}
+            {err && <LoadFail title={rows ? 'Не обновилось' : 'Не загрузилось'} reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="m-3" />}
+            {!rows && !err && <SkeletonRows n={8} />}
             {rows && shown.length === 0 && (
               <p className="p-6 text-center text-[#9a9a95]">{filter === 'missed' ? 'Все пропущенные перезвонены.' : filter === 'waiting' ? 'Никто не ждёт ответа.' : filter === 'ball' ? 'Никто не молчит после вашего ответа.' : 'За 14 дней обращений нет.'}</p>
             )}
@@ -450,6 +453,16 @@ export default function InboxClient() {
           </div>
         </div>
 
+        {!loaded && feedErr?.id !== selected && (
+          <div role="status" aria-label="Загружаю карточку" className="space-y-5 px-3.5 py-3.5">
+            {[4, 3, 2].map((n, i) => (
+              <div key={i} className="space-y-2.5">
+                <Bar w={90} h={9} />
+                {Array.from({ length: n }, (_, j) => <div key={j} className="flex gap-3"><Bar w={86} h={10} /><Bar w={`${45 + ((i + j) * 13) % 40}%`} h={10} /></div>)}
+              </div>
+            ))}
+          </div>
+        )}
         {loaded && (
           <NowPanel
             line={nowLine({
@@ -551,8 +564,8 @@ export default function InboxClient() {
         </header>
 
         <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto p-3 md:px-5 md:py-4">
-          {feedErr?.id === selected && <p className="rounded-md bg-[#fdecea] p-3 text-[#b42318]">Не загрузилось: {feedErr.text}</p>}
-          {feedLoading && <p className="text-[#9a9a95]">Загружаю…</p>}
+          {feedErr?.id === selected && <LoadFail title="Переписка не загрузилась" reason={feedErr.text} onRetry={() => { setFeedErr(null); setTick(t => t + 1) }} />}
+          {feedLoading && <FeedSkeleton />}
           {loaded && (
             <>
               {feed.hasMore && <p className="self-center text-[11px] text-[#9a9a95]">Показаны последние 300 событий</p>}
@@ -887,3 +900,17 @@ function SummaryPanel({ id, st, onWritten }: { id: number; st: SummaryState | nu
 }
 
 const CH_NAME: Record<string, string> = { whatsapp: 'WhatsApp', telegram: 'Telegram', max: 'MAX', avito: 'Авито', phone: 'Звонки', site: 'Сайт', email: 'Почта' }
+
+// Пузыри переписки той же формы, что лента: входящие слева, наши справа.
+function FeedSkeleton() {
+  return (
+    <div role="status" aria-label="Загружаю переписку" className="flex flex-col gap-2">
+      <span className="self-center"><Bar w={80} h={9} /></span>
+      {[['l', 62], ['l', 40], ['r', 55], ['l', 48], ['r', 34], ['l', 58]].map(([side, w], i) => (
+        <div key={i} className={`rounded-[10px] border border-[#e4e4e0] bg-white px-2.5 py-2 ${side === 'r' ? 'self-end' : 'self-start'}`} style={{ width: `${w}%` }}>
+          <Bar w="90%" h={10} /><Bar w="55%" h={10} className="mt-1.5" />
+        </div>
+      ))}
+    </div>
+  )
+}
