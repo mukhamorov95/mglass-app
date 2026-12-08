@@ -295,7 +295,7 @@ export function LandingCard({ l }: { l: Landing }) {
 
 export function LeadSection({ title = "Рассчитаем зеркало по вашим размерам", product }: { title?: string; product?: string }) {
   return (
-    <section id="zayavka" className="scroll-mt-20 py-12 sm:py-16 md:scroll-mt-28">
+    <section id="zayavka" className="scroll-mt-28 py-12 sm:py-16">
       <Container>
         <div className="grid gap-8 rounded-3xl bg-ink p-6 text-white sm:p-10 lg:grid-cols-[1fr_1.2fr]">
           <div>
