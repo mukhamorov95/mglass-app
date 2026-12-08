@@ -34,6 +34,8 @@ export type KpContent = {
   key_stat_caption?: string
   key_headline?: string
   key_text?: string
+  // КП по ссылке: адрес и QR-картинка (data:URL). Есть только у КП с душевой из «Расчёта».
+  client_link?: { url: string; qr: string } | null
 }
 
 const RUB = (v: number | string | undefined): string => {
@@ -196,6 +198,12 @@ export default function KpDocument({ kp }: { kp: KpContent }) {
         })()}
         <div className="kp-paybar"><span className="l">ИТОГО К ОПЛАТЕ</span><span className="r">{RUB(kp.total_pay ?? kp.total)} ₽</span></div>
         {kp.vat_note && <div className="kp-vat">{kp.vat_note}</div>}
+        {kp.client_link && (
+          <div className="kp-online">
+            <b>Ваша душевая онлайн.</b> На последней странице QR-код: откройте модель своей душевой,
+            поменяйте размеры и цвет фурнитуры — цена пересчитается сразу.
+          </div>
+        )}
 
         <Foot kp={kp} page={1} />
         </div>
@@ -279,15 +287,33 @@ export default function KpDocument({ kp }: { kp: KpContent }) {
         </div>
         <div className="kp-note">Схема носит ознакомительный характер. Итоговая конфигурация и расположение элементов уточняются по результатам замера на объекте.</div>
 
-        <Sec n="08" title="ЧТО ЕЩЁ МОЖНО ЗАКАЗАТЬ" meta="НАПРАВЛЕНИЯ" />
-        <div className="kp-cards4">
-          {CROSS.map((c, i) => (
-            <div className="card" key={i}>
-              <div className="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 21V9" /></svg></div>
-              <h3>{c.t}</h3><p>{c.d}</p>
+        {kp.client_link ? (
+          <>
+            {/* КП по ссылке: на этом месте была «Что ещё можно заказать» — лист 3 не растёт. */}
+            <Sec n="08" title="ВАША ДУШЕВАЯ ОНЛАЙН" meta="КОНФИГУРАТОР" />
+            <div className="kp-qr">
+              {/* eslint-disable-next-line @next/next/no-img-element -- data:URL QR, next/image не нужен */}
+              <img src={kp.client_link.qr} alt="QR-код на конфигуратор душевой" />
+              <div>
+                <h3>Наведите камеру телефона на код</h3>
+                <p>Откроется модель вашей душевой с размерами из этого предложения. Меняйте ширину, высоту и цвет фурнитуры: цена пересчитается сразу, а подсказки объяснят, что конструкции нужно при выбранных размерах. Понравившийся вариант можно сохранить, и менеджер пришлёт уточнённое КП.</p>
+                <p className="u">{kp.client_link.url}</p>
+              </div>
             </div>
-          ))}
-        </div>
+          </>
+        ) : (
+          <>
+            <Sec n="08" title="ЧТО ЕЩЁ МОЖНО ЗАКАЗАТЬ" meta="НАПРАВЛЕНИЯ" />
+            <div className="kp-cards4">
+              {CROSS.map((c, i) => (
+                <div className="card" key={i}>
+                  <div className="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 21V9" /></svg></div>
+                  <h3>{c.t}</h3><p>{c.d}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         <Sec n="09" title="ОФОРМЛЕНИЕ ЗАКАЗА" meta="СЛЕДУЮЩИЙ ШАГ" />
         <div className="kp-cta">

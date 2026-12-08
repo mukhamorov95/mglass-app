@@ -40,7 +40,7 @@ export async function GET() {
   // RLS сам ограничит выборку: менеджер — только свои, owner — все.
   const { data, error } = await sb
     .from('commercial_proposals')
-    .select('id, number, client_name, total, status, manager_name, created_at, content')
+    .select('id, number, client_name, total, status, manager_name, created_at, content, public_opened_at, client_variant, client_response')
     .order('created_at', { ascending: false })
     // История на экране — последние 1000 (потолок PostgREST); при ~330 КП в год (07.10) это годы.
     .limit(1000)
