@@ -10,6 +10,7 @@ import { ROLE_META, isRole } from '@/lib/configurator/kit'
 import type { KitPriceResult, KitChoices } from '@/lib/configurator/kit'
 import type { SmetaQuote } from '@/lib/configurator/smetaQuote'
 import type { QuoteAdvice } from '@/lib/configurator/quoteContract'
+import type { KpConfig } from '@/lib/kp/configurator'
 
 type Quote = { full: boolean; price?: KitPriceResult; smeta?: SmetaQuote; advice?: QuoteAdvice[]; total?: number; clientFrom?: number; complete?: boolean }
 
@@ -106,21 +107,26 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Клиентский визуализатор на 9 моделях М1–М12 (раскладка — lib/configurator/arrangement).
 // Раскладка экрана: модель (сворачивается) слева · 3D по центру (sticky, всегда виден) ·
 // габариты/стекло/цвет + спецификация + цена справа. variant='embed' — публичный виджет.
-export function ConfiguratorClient({ variant = 'internal', initialModel }: {
+export function ConfiguratorClient({ variant = 'internal', initialModel, initial, onSaveVariant }: {
   variant?: 'internal' | 'embed'
   initialModel?: string      // пришли из карточки вида — модель уже выбрана
+  // КП по ссылке: конфигуратор открывается на размерах и комплектации из КП, а вместо
+  // заявки клиент сохраняет свой вариант (цену посчитает сервер).
+  initial?: KpConfig | null
+  onSaveVariant?: (config: KpConfig) => Promise<boolean>
 }) {
   const embed = variant === 'embed'
-  const [code, setCode] = useState<string>(initialModel ?? 'М7')
-  const [dims, setDims] = useState<MDims>(() => defaultsFor(getModel(initialModel ?? 'М7')))
+  const startModel = initial?.model ?? initialModel ?? 'М7'
+  const [code, setCode] = useState<string>(startModel)
+  const [dims, setDims] = useState<MDims>(() => initial?.dims ?? defaultsFor(getModel(startModel)))
   const [tier, setTier] = useState<Tier>('budget')
-  const [finishId, setFinishId] = useState<FinishId>('chrome')
-  const [glassId, setGlassId] = useState<string>('clear')
+  const [finishId, setFinishId] = useState<FinishId>((initial?.finishId as FinishId | undefined) ?? 'chrome')
+  const [glassId, setGlassId] = useState<string>(initial?.glassType ?? 'clear')
   const [modelOpen, setModelOpen] = useState(true)
   // Виджет на сайте ведёт клиента так же, как «Расчёт» ведёт менеджера: сначала
   // выбор модели крупными карточками, потом отдельный экран сборки. Одним экраном
   // человек с улицы видит сразу всё и не понимает, с чего начать.
-  const [screen, setScreen] = useState<'models' | 'build'>(variant === 'embed' && !initialModel ? 'models' : 'build')
+  const [screen, setScreen] = useState<'models' | 'build'>(variant === 'embed' && !initialModel && !initial ? 'models' : 'build')
   const [doorOpen, setDoorOpen] = useState(true)
   const [sent, setSent] = useState(false)
   // Заявка (Ш3): телефон обязателен — без него менеджеру некуда звонить, и раньше кнопка
@@ -128,10 +134,11 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
   const [leadForm, setLeadForm] = useState<{ open: boolean; name: string; phone: string; website: string; sending: boolean; error: string | null }>(
     { open: false, name: '', phone: '', website: '', sending: false, error: null })
   const [kitChoices, setKitChoices] = useState<KitChoices | null>(null)
-  const [choice, setChoice] = useState<Record<string, string>>({})       // роль → itemId позиции
-  const [qtyChoice, setQtyChoice] = useState<Record<string, number>>({}) // роль → количество (петли 2/3)
-  const [hingesPerDoor, setHingesPerDoor] = useState<number | null>(null) // клиент добавил петлю по подсказке
-  const [m1var, setM1var] = useState<MVariant>({ mount: 'perp90', profileFrame: 'partial' })
+  const [choice, setChoice] = useState<Record<string, string>>(initial?.choice ?? {})       // роль → itemId позиции
+  const [qtyChoice, setQtyChoice] = useState<Record<string, number>>(initial?.qtyChoice ?? {}) // роль → количество (петли 2/3)
+  const [hingesPerDoor, setHingesPerDoor] = useState<number | null>(initial?.hingesPerDoor ?? null) // клиент добавил петлю по подсказке
+  const [m1var, setM1var] = useState<MVariant>(initial?.variant ?? { mount: 'perp90', profileFrame: 'partial' })
+  const [variantSave, setVariantSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   // Разметка (только внутренний режим): клик по детали → что это за узел и чем он нарисован.
   const [picked, setPicked] = useState<PickedNode | null>(null)
   // R7 · Кадр на печать: тот же вид, но в высоком разрешении — для КП и каталога.
@@ -684,7 +691,30 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4 text-[13px] text-[#9a9a95]">Считаем цену…</div>
           )}
 
-          {embed && (
+          {onSaveVariant && (
+            <div className="space-y-1.5">
+              <button disabled={variantSave === 'saving'}
+                onClick={async () => {
+                  setVariantSave('saving')
+                  const ok = await onSaveVariant({
+                    model: code, dims, finishId, glassType: glassId, choice, qtyChoice,
+                    ...(Object.keys(mVariant).length ? { variant: mVariant } : {}),
+                    ...(hingesPerDoor ? { hingesPerDoor } : {}),
+                  })
+                  setVariantSave(ok ? 'saved' : 'error')
+                }}
+                className="w-full bg-[#111110] text-white text-[14px] font-medium py-3 rounded-lg hover:bg-[#2a2a28] disabled:opacity-50">
+                {variantSave === 'saving' ? 'Сохраняем…' : 'Сохранить мой вариант'}
+              </button>
+              <p className="text-[12px] text-center text-[#6b6b66]">
+                {variantSave === 'saved' ? 'Вариант сохранён, менеджер увидит его и пришлёт уточнённое КП.'
+                  : variantSave === 'error' ? 'Не получилось сохранить. Попробуйте ещё раз.'
+                  : 'Менеджер получит ваши размеры и цвет и пришлёт уточнённое КП.'}
+              </p>
+            </div>
+          )}
+
+          {embed && !onSaveVariant && (
             sent ? (
               <div className="bg-[#f0f7f0] border border-[#cfe6cf] rounded-xl p-4 text-center">
                 <p className="text-[14px] font-semibold text-[#256029]">Заявка отправлена</p>
