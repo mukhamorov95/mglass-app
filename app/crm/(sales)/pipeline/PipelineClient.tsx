@@ -235,7 +235,7 @@ export default function PipelineClient() {
             {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">сбросить</button>}
           </div>
           {open && board && (
-            <div className="absolute left-0 top-10 z-40 flex max-h-[calc(100vh-130px)] w-[1040px] max-w-[96vw] flex-col rounded-lg border border-[#e4e4e0] bg-white shadow-[0_12px_32px_rgba(0,0,0,.12)]">
+            <div className="crm-in absolute left-0 top-10 z-40 flex max-h-[calc(100vh-130px)] w-[1040px] max-w-[96vw] flex-col rounded-lg border border-[#e4e4e0] bg-white shadow-[0_12px_32px_rgba(0,0,0,.12)]">
               <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[210px_1fr_280px] md:overflow-hidden">
                 <div className="border-b border-[#e4e4e0] p-2 md:overflow-y-auto md:border-b-0 md:border-r">
                   {PRESETS.map(p => (
@@ -469,7 +469,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   }, [onClose])
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="max-h-[92vh] w-[520px] max-w-full overflow-y-auto rounded-lg bg-white shadow-[0_16px_48px_rgba(0,0,0,.2)]">
+      <div className="crm-in max-h-[92vh] w-[520px] max-w-full overflow-y-auto rounded-lg bg-white shadow-[0_16px_48px_rgba(0,0,0,.2)]">
         <div className="flex items-center justify-between border-b border-[#e4e4e0] px-4 py-3">
           <div className="text-[15px] font-semibold">{title}</div>
           <button onClick={onClose} className="text-[18px] leading-none text-[#9a9a95] hover:text-[#111110]">×</button>
