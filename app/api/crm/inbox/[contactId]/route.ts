@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ contactI
 
   const sb = createServiceClient()
   const [contact, channels, deals] = await Promise.all([
-    sb.from('contacts').select('id, name, segment, owner_user_id, amo_contact_id, created_at, last_activity_at, owner:users!contacts_owner_user_id_fkey(name)').eq('id', id).maybeSingle(),
+    sb.from('contacts').select('id, name, segment, owner_user_id, amo_contact_id, source_site, created_at, last_activity_at, owner:users!contacts_owner_user_id_fkey(name)').eq('id', id).maybeSingle(),
     sb.from('contact_channels').select('kind, value, label').eq('contact_id', id).order('id'),
     sb.from('deals').select('id, client_name, title, stage, lost_at, won_at, archived_at, amo_lead_id, system_of_record, created_at').eq('contact_id', id).order('created_at', { ascending: false }).limit(20),
   ])

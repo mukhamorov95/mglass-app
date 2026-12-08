@@ -16,6 +16,7 @@ import { loadJson } from '@/lib/toast'
 import { chatOptions, defaultChat, mailtoHref, type ChatKind } from '@/lib/crm/composer'
 import { MAX_NOTE_FILES, type NoteFile } from '@/lib/crm/noteFiles'
 import { PHOTO_JPEG_QUALITY, photoScale } from '@/lib/partner/drawingFiles'
+import { siteSourceLabel } from '@/lib/crm/siteSource'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -36,6 +37,7 @@ type Row = {
   last_text: string | null
   last_meta: Record<string, unknown> | null
   channels: Channel[]
+  source_site?: string | null
 }
 type Item = {
   id: number
@@ -50,7 +52,7 @@ type Item = {
   occurred_at: string
 }
 type Feed = {
-  contact: { id: number; name: string | null; owner_user_id: string | null; owner: { name: string | null } | null; created_at?: string }
+  contact: { id: number; name: string | null; owner_user_id: string | null; owner: { name: string | null } | null; created_at?: string; source_site?: string | null }
   channels: Channel[]; items: Item[]; hasMore: boolean; replyEnabled?: boolean
   deals?: AppDeal[]
 }
@@ -378,6 +380,7 @@ export default function InboxClient() {
                     {isNew && <span className="shrink-0 rounded bg-[var(--mg-tint)] px-1.5 py-px text-[11px] font-normal text-[var(--mg-onTint)]">новый</span>}
                     {!r.owner_name && <span className="shrink-0 rounded bg-[var(--mg-orangeBg)] px-1.5 py-px text-[11px] font-normal text-[var(--mg-orange)]">без отв.</span>}
                     {r.owner_name && <span className="shrink-0 truncate text-[11px] font-normal text-[var(--mg-label3)]">{r.owner_name}</span>}
+                    {r.source_site && <span title={`Написал по кнопке на сайте ${r.source_site}`} className="shrink-0 truncate rounded border border-[#a9c8e2] bg-[#eef5fb] px-1.5 py-px text-[11px] font-normal text-[#2f6a9a]">{r.source_site}</span>}
                   </span>
                   {r.waiting_since
                     ? <WaitBadge row={r} now={now} />
@@ -441,7 +444,7 @@ export default function InboxClient() {
           </div>
           {loaded && (
             <div className="truncate text-[12px] tabular-nums text-[var(--mg-label3)]">
-              {[...phones.map(p => fmtPhone(p.value)), ...[...new Set(feed.channels.filter(c => c.kind !== 'phone').map(c => CH[c.kind]?.label ?? c.kind))]].join(' · ')}
+              {[...phones.map(p => fmtPhone(p.value)), ...[...new Set(feed.channels.filter(c => c.kind !== 'phone').map(c => CH[c.kind]?.label ?? c.kind))], ...(feed.contact.source_site ? [siteSourceLabel(feed.contact.source_site)] : [])].join(' · ')}
             </div>
           )}
           {orderLine && <div className="mt-2.5 truncate font-semibold text-[var(--mg-onTint)]" title={orderLine}>{orderLine}</div>}

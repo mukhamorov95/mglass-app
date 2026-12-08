@@ -112,6 +112,21 @@ export async function writeBatch(sb: SupabaseClient, items: ProjectedItem[]): Pr
     .upsert(rows, { onConflict: 'source,external_id', ignoreDuplicates: true })
     .select('id')
   if (error) throw new Error(`activities: ${error.message}`)
+
+  // Источник клиента — сайт из первого сообщения с готовым текстом кнопки. Ставим только
+  // пустой: первый сайт не перезаписываем, ручной источник тоже.
+  const sites = new Map<number, string>()
+  for (const a of plan.activities) {
+    const site = a.activity.direction === 'in' ? a.activity.meta?.site : null
+    const id = resolve(a.contact)
+    if (typeof site === 'string' && !sites.has(id)) sites.set(id, site)
+  }
+  for (const [id, site] of sites) {
+    const { error: sErr } = await sb.from('contacts')
+      .update({ source_site: site, source_at: new Date().toISOString() })
+      .eq('id', id).is('source_site', null)
+    if (sErr) throw new Error(`contacts.source_site: ${sErr.message}`)
+  }
   return (data ?? []).length
 }
 

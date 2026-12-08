@@ -96,7 +96,9 @@ export const FACTS = {
   messengers: {
     value: {
       whatsapp: `https://wa.me/79257885837?text=${encodeURIComponent("Здравствуйте! Пишу с сайта mglass-zerkala.ru, хочу рассчитать зеркало.")}`,
-      telegram: "https://t.me/+79257885837",
+      // Telegram подставляет готовый текст и по ссылке на номер (?text=, core.telegram.org/api/links
+      // «Phone number links») — по нему CRM приложения ставит клиенту источник «Сайт mglass-zerkala.ru».
+      telegram: `https://t.me/+79257885837?text=${encodeURIComponent("Здравствуйте! Пишу с сайта mglass-zerkala.ru, хочу рассчитать зеркало.")}`,
       max: "https://max.ru/u/f9LHodD0cOLhvxTCrUAc3aqv83meYNV8k8tDdiBAKW-zArzb_5sa9OsfwvU",
     },
     source: "слова владельца 08.12.2026: «Добавь кнопку вотсап и Телеграм на сайт и можно ещё Макс»; Wazzup /v3/channels 08.12.2026: номер 925 подключён к CRM в WhatsApp («MGlass 1»), Telegram и MAX, все три активны; ссылка MAX — прислал владелец с рабочего телефона 925, 08.12.2026",

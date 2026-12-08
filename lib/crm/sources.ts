@@ -10,6 +10,7 @@
 //   site_leads                — формы сайтов, конструктор, Envybox
 
 import { phoneKey } from '@/lib/b2c/phoneKey'
+import { siteFromText } from './siteSource'
 
 export type ChannelKind = 'phone' | 'whatsapp' | 'telegram' | 'max' | 'avito' | 'email'
 export type Channel = { kind: ChannelKind; value: string; label?: string | null }
@@ -95,7 +96,9 @@ export function fromWazzupIncoming(r: WazzupInRow): ProjectedItem | null {
       author_name: str(r.contact_name),
       text: str(r.text),
       attachments: Array.isArray(r.attachments_json) && r.attachments_json.length ? r.attachments_json : null,
-      meta: { message_type: r.message_type },
+      // site — домен из готового текста кнопки на сайте («Пишу с сайта mglass.pro»),
+      // по нему writeBatch ставит клиенту источник (contacts.source_site).
+      meta: { message_type: r.message_type, ...(siteFromText(r.text) ? { site: siteFromText(r.text) } : {}) },
       source: 'wazzup',
       external_id: str(r.wazzup_message_id) ?? `raw:${r.id}`,
       occurred_at: iso(r.raw_payload_json?.dateTime, r.received_at, r.created_at),

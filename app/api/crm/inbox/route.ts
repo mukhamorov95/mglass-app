@@ -28,6 +28,8 @@ export type InboxRow = {
   last_text: string | null
   last_meta: Record<string, unknown> | null
   channels: { kind: string; value: string; label: string | null }[]
+  // Сайт, с которого клиент написал по кнопке мессенджера (contacts.source_site).
+  source_site?: string | null
 }
 
 // Новое обращение — серия сообщений клиента без перерыва дольше BURST_GAP. Если клиент писал в мае,
@@ -91,13 +93,21 @@ export async function GET(req: Request) {
   let burst: Map<number, string>
   try { burst = await lastBurst(sb, raw) } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
 
+  // Источник-сайт: отдельным запросом, чтобы не трогать функцию crm_inbox. Пачками по 200 id.
+  const site = new Map<number, string>()
+  const ids = raw.map(r => r.contact_id)
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: s } = await sb.from('contacts').select('id, source_site').in('id', ids.slice(i, i + 200)).not('source_site', 'is', null)
+    for (const c of (s ?? []) as { id: number; source_site: string }[]) site.set(c.id, c.source_site)
+  }
+
   const now = new Date()
   // Пропущенный звонок без перезвона дольше 15 дней из «Входящих» уходит (решение владельца 07.12).
   const rows: InboxRow[] = raw
     .map(r => {
       const b = burst.get(r.contact_id)
       const x = b ? { ...r, waiting_since: b } : r
-      return { ...x, has_history: !!b, state: inboxState(x, now) }
+      return { ...x, source_site: site.get(r.contact_id) ?? null, has_history: !!b, state: inboxState(x, now) }
     })
     .filter(r => archive || r.state !== 'stale')
   // Свежие сверху (владелец 08.12): ждущие — по последнему сообщению клиента, остальные — по последнему событию.
