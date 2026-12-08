@@ -16,10 +16,12 @@ const DEFAULTS: Record<Entity, SmetaRates> = { ip: IP_RATES, ooo: OOO_RATES }
 // Ключи, которые ядро читает у каждого юрлица. Остальные строки справочника — для людей.
 export const SMETA_KEYS: Record<Entity, string[]> = {
   ip: ['vat_pct', 'turnover_tax_pct', 'manager_pct', 'realization_pct', 'partner_pct', 'partner_known_pct', 'acquiring_pct', 'other_pct',
-    'measure_per_visit', 'measure_conversion', 'drawing_per_shower', 'install_per_glass', 'delivery_moscow', 'delivery_region',
-    'margin_target', 'margin_target_install', 'margin_target_delivery', 'margin_min', 'margin_floor'],
+    'measure_per_visit', 'measure_per_km_mkad', 'measure_conversion',
+    'drawing_per_shower', 'drawing_per_mirror', 'drawing_per_mirror_frame', 'drawing_per_loft_min', 'drawing_per_loft_max', 'install_per_glass', 'delivery_moscow', 'delivery_region',
+    'margin_target', 'margin_target_install', 'margin_target_delivery', 'margin_min', 'margin_floor', 'defect_pct'],
   ooo: ['vat_pct', 'turnover_tax_pct', 'model_tax_load_pct', 'manager_pct', 'acquiring_pct', 'deferral_annual_pct',
-    'margin_target', 'margin_target_install', 'margin_target_delivery', 'margin_min', 'margin_floor'],
+    'margin_target', 'margin_target_install', 'margin_target_delivery', 'margin_min', 'margin_floor', 'defect_pct',
+    'client_delivery_mkad', 'client_delivery_30km', 'client_delivery_per_km'],
 }
 
 function defaultOf(entity: Entity, key: string): number {
@@ -29,11 +31,16 @@ function defaultOf(entity: Entity, key: string): number {
     manager_pct: d.percents.manager, realization_pct: d.percents.realization, partner_pct: d.percents.partner,
     partner_known_pct: d.partnerKnownPct, acquiring_pct: d.percents.acquiring ?? 0, other_pct: d.percents.other,
     deferral_annual_pct: 0,
-    measure_per_visit: d.measure?.perVisit, measure_conversion: d.measure?.conversion,
-    drawing_per_shower: d.drawingPerShower, install_per_glass: d.installPerGlass,
+    measure_per_visit: d.measure?.perVisit, measure_per_km_mkad: d.measure?.perKmOutsideMkad, measure_conversion: d.measure?.conversion,
+    drawing_per_shower: d.drawing?.shower, drawing_per_mirror: d.drawing?.mirror, drawing_per_mirror_frame: d.drawing?.mirror_frame,
+    drawing_per_loft_min: d.drawing?.loft, drawing_per_loft_max: d.drawingLoftMax,
+    install_per_glass: d.installPerGlass,
     delivery_moscow: d.deliveryPerOrder?.moscow, delivery_region: d.deliveryPerOrder?.region,
     margin_target: d.margin.target.product, margin_target_install: d.margin.target.install,
     margin_target_delivery: d.margin.target.delivery, margin_min: d.margin.min, margin_floor: d.margin.floor,
+    defect_pct: d.defectPct,
+    client_delivery_mkad: d.clientDelivery?.insideMkad, client_delivery_30km: d.clientDelivery?.upTo30km,
+    client_delivery_per_km: d.clientDelivery?.perKmOver30,
   }
   return Number(map[key] ?? 0)
 }
@@ -69,11 +76,16 @@ export function smetaRatesFromRows(entity: Entity, rows: SmetaRateRow[] | null |
       target: { product: pick('margin_target'), install: pick('margin_target_install'), delivery: pick('margin_target_delivery') },
       min: pick('margin_min'), floor: pick('margin_floor'),
     },
-    measure: entity === 'ip' ? { perVisit: pick('measure_per_visit'), conversion: pick('measure_conversion') } : null,
-    drawingPerShower: entity === 'ip' ? pick('drawing_per_shower') : null,
+    measure: entity === 'ip' ? { perVisit: pick('measure_per_visit'), perKmOutsideMkad: pick('measure_per_km_mkad'), conversion: pick('measure_conversion') } : null,
+    drawing: entity === 'ip' ? { shower: pick('drawing_per_shower'), mirror: pick('drawing_per_mirror'), mirror_frame: pick('drawing_per_mirror_frame'), loft: pick('drawing_per_loft_min') } : null,
+    drawingLoftMax: entity === 'ip' ? pick('drawing_per_loft_max') : null,
     installPerGlass: entity === 'ip' ? pick('install_per_glass') : null,
     deliveryPerOrder: entity === 'ip' ? { moscow: pick('delivery_moscow'), region: pick('delivery_region') } : null,
     turnoverTaxForModelPct: entity === 'ooo' ? pick('model_tax_load_pct') : null,
+    defectPct: pick('defect_pct'),
+    clientDelivery: entity === 'ooo'
+      ? { insideMkad: pick('client_delivery_mkad'), upTo30km: pick('client_delivery_30km'), perKmOver30: pick('client_delivery_per_km') }
+      : null,
   }
   return { rates, missing, asOf }
 }
@@ -84,6 +96,9 @@ export function validateSmetaRate(entity: Entity, key: string, value: number, cu
   if (!Number.isFinite(value) || value < 0) return 'Нужно число не меньше нуля'
   if (key.endsWith('_pct') && value >= 100) return 'Процент должен быть меньше 100'
   if (key === 'measure_conversion' && (value <= 0 || value > 1)) return 'Конверсия — доля от 0 до 1, например 0,8'
+  const lo = key === 'drawing_per_loft_min' ? value : current.get('drawing_per_loft_min')
+  const hi = key === 'drawing_per_loft_max' ? value : current.get('drawing_per_loft_max')
+  if (lo != null && hi != null && lo > hi) return `Чертёж лофта: нижняя граница (${lo} ₽) выше верхней (${hi} ₽)`
   const m = (k: string) => k === key ? value : current.get(k)
   const floor = m('margin_floor'), min = m('margin_min'), target = m('margin_target')
   if (floor != null && min != null && floor > min) return `Пол маржи (${floor}%) выше минимума (${min}%)`

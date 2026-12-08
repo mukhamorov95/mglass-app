@@ -17,7 +17,7 @@ const ENTITY: Record<'ip' | 'ooo', { title: string; note: string }> = {
   ip: { title: 'Розница — ИП', note: 'НДС 5% без вычетов и УСН с нового рубля. Стекло от ООО — затрата с НДС 22%.' },
   ooo: { title: 'Опт — ООО', note: 'НДС 22%: исходящий минус входящий по стеклу, закалке и подрядным услугам.' },
 }
-const BASE: Record<string, string> = { rub: '₽', check: '% чека с НДС', revenue_ex_vat: '% выручки без НДС', ratio: 'доля' }
+const BASE: Record<string, string> = { rub: '₽', check: '% чека с НДС', revenue_ex_vat: '% выручки без НДС', cost: '% переменных изделий', ratio: 'доля' }
 
 const fmtWhen = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''

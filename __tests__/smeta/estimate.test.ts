@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { estimate, priceAtMargin, b2bCostLines, showerCostLines, IP_RATES, OOO_RATES, checkTaxPct, measurePerSale, deferralPct, type EstimateInput, type CostLine } from '@/lib/smeta'
+import { estimate, priceAtMargin, b2bCostLines, b2bClientDelivery, showerCostLines, retailCostLines, IP_RATES, OOO_RATES, checkTaxPct, measurePerSale, deferralPct, type EstimateInput, type CostLine } from '@/lib/smeta'
 import { orderContribution } from '@/lib/unitEconomics'
 
 // Эталоны сметчика (docs/smetchik/PLAN.md, этап 1). Позиции заказов — из b2b_orders как есть,
@@ -77,18 +77,19 @@ describe('#5479 — опт, расход по норме', () => {
 })
 
 // 0245 (01.10.2026): две душевые одного заказа, по три стекла, Подмосковье. Стекло от ООО,
-// фурнитура обеих сразу. Маршрут SHOWROOM_COST_ROUTE при налоге 12%, менеджере 3% и замере
-// без конверсии давал остаток 19,4% / 21,4% чека.
+// фурнитура обеих сразу. Маршрут SHOWROOM_COST_ROUTE при налоге 12% и замере 2 500 на каждую
+// душевую давал остаток 19,4% / 21,4% чека. Сейчас: налог 7,62%, менеджер 3% (08.12), один
+// выезд замера 2 500 / 0,8 на заказ — делится на две душевые.
 describe('0245 — розница, ИП', () => {
   const shower = (glass: number, hardware: number) =>
-    showerCostLines({ glass, hardware, glassCount: 3, orderItems: 2, zone: 'region' }, IP_RATES)
+    showerCostLines({ glass, hardware, glassCount: 3, orderItems: 2, zone: 'region', kmOutsideMkad: 0 }, IP_RATES)
   const m4 = estimate(ip(shower(16_344, 15_866).lines, 89_104))
   const m7 = estimate(ip(shower(27_030, 15_120).lines, 109_813))
 
-  it('сдельная: чертёж 1 500, замер 3 125, монтаж 13 500, доставка 2 500', () => {
+  it('сдельная: чертёж 1 500, замер 3 125 на двоих, монтаж 13 500, доставка 2 500', () => {
     const by = Object.fromEntries(m4.lines.map(l => [l.key, l.amount]))
-    expect(by).toMatchObject({ drawing: 1500, measure: 3125, install: 13_500, delivery: 2500 })
-    expect(m4.cost).toBe(52_835)
+    expect(by).toMatchObject({ drawing: 1500, measure: 1563, install: 13_500, delivery: 2500 })
+    expect(m4.cost).toBe(51_273)
   })
 
   it('налог 7,62% чека: НДС 5% + УСН 3% с нового рубля', () => {
@@ -96,22 +97,28 @@ describe('0245 — розница, ИП', () => {
     expect(Math.abs(m4.atPrice!.taxTotal - 89_104 * 0.0762)).toBeLessThan(2)
   })
 
-  it('остаток М4 — 24,1% чека (как в методике), маржа 25,3% без НДС', () => {
-    expect(m4.atPrice!.contribution).toBe(21_461)
-    expect(m4.atPrice!.remainsPctOfCheck).toBe(24.1)
-    expect(m4.atPrice!.marginPct).toBe(25.3)
+  it('остаток М4 — 24,8% чека, маржа 26,1% без НДС', () => {
+    expect(m4.atPrice!.contribution).toBe(22_132)
+    expect(m4.atPrice!.remainsPctOfCheck).toBe(24.8)
+    expect(m4.atPrice!.marginPct).toBe(26.1)
     expect(m4.atPrice!.light).toBe('red')
   })
 
-  it('остаток М7 — 26,2% чека, маржа 27,5%', () => {
-    expect(m7.atPrice!.remainsPctOfCheck).toBe(26.2)
-    expect(m7.atPrice!.marginPct).toBe(27.5)
+  it('остаток М7 — 26,6% чека, маржа 28%', () => {
+    expect(m7.atPrice!.remainsPctOfCheck).toBe(26.6)
+    expect(m7.atPrice!.marginPct).toBe(28)
   })
 
-  it('цена для цели: изделие 40%, монтаж и доставка 25% — 108 198 и 130 148 ₽', () => {
-    expect(m4.groups.map(g => [g.group, g.priceForTarget])).toEqual([['product', 81_339], ['install', 22_662], ['delivery', 4197]])
-    expect(m4.priceForTarget).toBe(108_198)
-    expect(m7.priceForTarget).toBe(130_148)
+  it('цена для цели: изделие 40%, монтаж и доставка 25% — 106 966 и 129 411 ₽', () => {
+    expect(m4.groups.map(g => [g.group, g.priceForTarget])).toEqual([['product', 79_649], ['install', 23_049], ['delivery', 4268]])
+    expect(m4.priceForTarget).toBe(106_966)
+    expect(m7.priceForTarget).toBe(129_411)
+  })
+
+  it('с браком 3% цена для цели М4 — 109 355 ₽', () => {
+    const e = estimate({ ...ip(shower(16_344, 15_866).lines), defectPct: 3 })
+    expect(e.lines.find(l => l.key === 'defect')?.amount).toBe(Math.round((16_344 + 15_866 + 1500 + 1563) * 0.03))
+    expect(e.priceForTarget).toBe(109_355)
   })
 })
 
@@ -152,8 +159,9 @@ describe('инварианты ядра', () => {
     expect(priceAtMargin(1000, 99, OOO_RATES.tax, 1)).toBeNull()
   })
 
-  it('замер на проданную душевую и отсрочка', () => {
+  it('замер на проданное изделие: Москва и область с км от МКАД; отсрочка', () => {
     expect(measurePerSale(IP_RATES.measure)).toBe(3125)
+    expect(measurePerSale(IP_RATES.measure, 20)).toBe(Math.round((2500 + 100 * 20) / 0.8))
     expect(deferralPct(30, 18)).toBe(1.48)
   })
 })
@@ -192,8 +200,42 @@ describe('справочник smeta_rates → ставки ядра', () => {
     const { SMETA_KEYS } = await import('@/lib/smeta/ratesStore')
     const sql = readFileSync('supabase/migrations/20261211_smeta_rates.sql', 'utf8')
     for (const e of ['ip', 'ooo'] as const) {
-      const seeded = [...sql.matchAll(new RegExp(`\\('${e}',\\s*'([a-z_]+)',`, 'g'))].map(m => m[1]).sort()
+      const seeded = [...sql.matchAll(new RegExp(`\\('${e}',\\s*'([a-z0-9_]+)',`, 'g'))].map(m => m[1]).sort()
       expect(seeded).toEqual([...SMETA_KEYS[e]].sort())
     }
+  })
+})
+
+describe('ответы владельца 08.12.2026', () => {
+  it('чертёж по изделию: зеркало 1 000, в раме 1 500, лофт по верху диапазона 5 000', () => {
+    const d = (kind: 'mirror' | 'mirror_frame' | 'loft', loftDrawing?: number) =>
+      retailCostLines({ kind, materials: [{ key: 'm', label: 'м', amount: 1000 }], withInstall: false, loftDrawing }, IP_RATES)
+        .lines.find(l => l.key === 'drawing')?.amount
+    expect([d('mirror'), d('mirror_frame'), d('loft'), d('loft', 3500), d('loft', 9000), d('loft', 1000)]).toEqual([1000, 1500, 5000, 3500, 5000, 3000])
+  })
+
+  it('монтажа зеркал и лофта ещё нет — смета говорит об этом, а не ставит ноль', () => {
+    const r = retailCostLines({ kind: 'mirror', materials: [{ key: 'm', label: 'м', amount: 1000 }] }, IP_RATES)
+    expect(r.missing).toContain('монтаж (зеркало)')
+    expect(r.lines.some(l => l.key === 'install')).toBe(false)
+  })
+
+  it('замер по области без километров — в missing', () => {
+    expect(showerCostLines({ glass: 1, hardware: 1, glassCount: 2, zone: 'region' }, IP_RATES).missing).toContain('км от МКАД для замера')
+  })
+
+  it('B2B: вырезы и матовка — свой цех, не переменные; пескоструй — подрядчик', () => {
+    const lines = b2bCostLines([{ category: 'стекло', costMaterial: 1000, services: [
+      { name: 'Вырез внешний I категории', costPrice: 200 },
+      { name: 'Матовка под сенсорную кнопку', costPrice: 200 },
+      { name: 'Пескоструй по трафарету (рисунок/частичное)', costPrice: 500 },
+    ] }])
+    expect(lines.find(l => l.key === 'own_services')).toMatchObject({ amount: 400, own: true })
+    expect(lines.find(l => l.key === 'services')?.amount).toBe(500)
+  })
+
+  it('B2B: доставка клиенту по зонам (черновик)', () => {
+    const z = OOO_RATES.clientDelivery!
+    expect([b2bClientDelivery(z, 0), b2bClientDelivery(z, 25), b2bClientDelivery(z, 50)]).toEqual([3500, 5000, 7000])
   })
 })

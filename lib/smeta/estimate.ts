@@ -54,6 +54,7 @@ export type EstimateInput = {
   lines: CostLine[]
   percents: Partial<Record<PercentKey, number>>   // % от чека с НДС
   margin: MarginPolicy
+  defectPct?: number | null      // брак и переделки, % от переменных изделий (без монтажа и доставки)
   price?: number | null          // чек с НДС после скидки — посчитать маржу при этой цене
   listPrice?: number | null      // цена до скидки — для потолка скидки (по умолчанию = price)
 }
@@ -119,7 +120,14 @@ export function priceAtMargin(costNet: number, marginPct: number, tax: EntityTax
 export function estimate(input: EstimateInput): Estimate {
   const { tax, margin } = input
   const missing: string[] = []
-  const variable = input.lines.filter(l => !l.own && l.amount > 0)
+  const base = input.lines.filter(l => !l.own && l.amount > 0)
+  // Брак и переделки — доля переменных изделий, без входного НДС: переделка — это повтор закупки,
+  // но вычет по ней не гарантирован, считаем осторожно.
+  const productCost = base.filter(l => (l.group ?? 'product') === 'product').reduce((s, l) => s + l.amount, 0)
+  const defect = Number(input.defectPct) > 0 ? r(productCost * Number(input.defectPct) / 100) : 0
+  const variable = defect > 0
+    ? [...base, { key: 'defect', label: 'Брак и переделки', amount: defect, how: `${input.defectPct}% от переменных изделий` }]
+    : base
   const own = input.lines.filter(l => l.own && l.amount > 0)
 
   const vatInOf = (l: CostLine) => tax.inputVatDeductible && l.inputVat ? vatPart(l.amount, tax.vatPct) : 0
