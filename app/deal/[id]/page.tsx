@@ -2,6 +2,7 @@
 
 import DealTasks from './DealTasks'
 import DealFeed from './DealFeed'
+import DealDocuments, { newContractHref } from './DealDocuments'
 import CallButton from '@/app/crm/CallButton'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -577,7 +578,11 @@ export default function DealPage() {
           className={`${BTN_PRI} max-md:h-8 font-semibold`}>
           Сделать КП
         </button>
-        <Link href="/contracts" className={`${BTN} max-md:h-8`}>
+        {/* Договор — из КП этой сделки (клиент и сумма подставятся); есть договор — открыть его. */}
+        <Link href={docs?.contracts[0] ? `/contracts?edit=${docs.contracts[0].id}`
+            : docs?.kps[0] ? newContractHref(id, docs.kps[0].id, { name: deal.client_name, phone: deal.phone })
+            : '/contracts'}
+          className={`${BTN} max-md:h-8`}>
           Договор
         </Link>
         <button onClick={() => setMeasureForm(f => f ? null : { kind: priorMeasure ? 'repeat' : 'new', address: deal.address ?? '', scope: '', visit_price: '', payer: '', measurer_fee: '', notes: '' })}
@@ -857,6 +862,20 @@ export default function DealPage() {
 
       {tab === 'docs' && (
         <div className="space-y-4">
+          {docs && (
+            <DealDocuments
+              dealId={id}
+              client={{ name: deal.client_name, phone: deal.phone }}
+              kps={docs.kps} contracts={docs.contracts} invoices={invoices} money={money}
+              won={!!deal.won_at}
+              canMakeKp={calcs.length > 0}
+              onMakeKp={makeKp}
+              onIssueInvoice={() => { setTab('money'); setInvOpen(true) }}
+            />
+          )}
+          {docs && (docs.kps.length + docs.contracts.length) > 0 && (
+            <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider px-1">Все версии</p>
+          )}
           <div className="bg-white border border-[#e4e4e0] rounded-lg overflow-hidden divide-y divide-[#f0f0ec]">
             {docs === null ? (loadErr.docs ? <LoadError what="документы" reason={loadErr.docs} /> : <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Загрузка…</p>)
             : (docs.kps.length === 0 && docs.contracts.length === 0) ? (
