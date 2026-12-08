@@ -23,7 +23,7 @@ type ViewMode = 'manager' | 'admin' | 'ceo' | 'cfo' | 'production' | 'measurer'
 const ROLE_CAPTION: Partial<Record<Role, string>> = {
   manager: 'Менеджер', production: 'Производство', seo: 'SEO', cfo: 'CFO', commercial: 'Коммерческий',
   ceo: 'CEO', buyer: 'Закупки', measurer: 'Замерщик', accountant: 'Бухгалтерия',
-  office: 'Офис', logist: 'Логистика', partner: 'Партнёр',
+  office: 'Офис', logist: 'Логистика', partner: 'Партнёр', installer: 'Монтажник',
 }
 
 // ─── Buyer role ───────────────────────────────────────────────────────────────
@@ -254,6 +254,8 @@ const ADMIN_OPERATIONS: NavEntry[] = [
     { href: '/measurer-earnings', label: 'Заработок замерщиков', icon: '💰' },
   ] },
   { href: '/installations',       label: 'Монтажи',          icon: '🔧' },
+  { href: '/installers',          label: 'Монтажники',       icon: '🪛' },
+  { href: '/installer',           label: 'Кабинет монтажника', icon: '🧰' },
   { href: '/inventory',            label: 'Склад',           icon: '🏬' },
   { href: '/admin/route-sheet',    label: 'Маршрутный лист', icon: '🚚' },
   { href: '/admin/brigades',       label: 'Бригады',         icon: '👷' },
@@ -837,6 +839,16 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {navItem({ href: '/measurer-cabinet',  label: 'Кабинет замерщика', icon: '📏' }, 'bg-indigo-50 text-indigo-700 font-medium')}
           {navItem({ href: '/measure-calendar',  label: 'Календарь замеров', icon: '🗓️' }, 'bg-indigo-50 text-indigo-700 font-medium')}
           {navItem({ href: '/measurer-earnings', label: 'Заработок',         icon: '💰' }, 'bg-indigo-50 text-indigo-700 font-medium')}
+        </div>
+      </>
+    )
+
+    // Монтажник: только свой кабинет — неделя вперёд и своя статистика
+    if (role === 'installer') return (
+      <>
+        <div className="px-2.5 pt-1 pb-1.5 text-[9px] font-bold uppercase tracking-widest text-sky-700">Монтаж</div>
+        <div className="space-y-px">
+          {navItem({ href: '/installer', label: 'Мои выезды', icon: '🧰' }, 'bg-sky-50 text-sky-800 font-medium')}
         </div>
       </>
     )

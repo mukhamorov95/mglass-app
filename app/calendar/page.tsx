@@ -33,7 +33,7 @@ type InstRow = {
   time_from:      string | null
   time_to:        string | null
   crew_id:        number | null
-  status:         'planned' | 'done' | 'canceled'
+  status:         'planned' | 'done' | 'canceled' | 'unfinished'
 }
 
 // Единое событие календаря: и замер/монтаж из appointments, и монтаж из installations
@@ -202,7 +202,7 @@ export default function CalendarPage() {
       kind:    'installation' as const,
       source:  'installation' as const,
       at:      new Date(`${i.scheduled_date ?? ''}T${i.time_from || '10:00'}:00`),
-      status:  (i.status === 'canceled' ? 'cancelled' : i.status) as AppointmentStatus,
+      status:  (i.status === 'canceled' ? 'cancelled' : i.status === 'unfinished' ? 'issue' : i.status) as AppointmentStatus,
       title:   i.client_name || `#${i.order_no}`,
       address: i.address,
       sub:     [[i.time_from, i.time_to].filter(Boolean).join('–'), crewName(i.crew_id)].filter(Boolean).join(' · ') || null,

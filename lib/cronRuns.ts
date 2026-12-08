@@ -24,6 +24,8 @@ export const CRON_JOBS: { job: string; title: string; maxHours: number }[] = [
   { job: 'avito-stats', title: 'Статистика объявлений Авито (8:00)', maxHours: 26 },
   { job: 'ai-recommendations', title: 'AI-рекомендации (9:00)', maxHours: 26 },
   { job: 'live-health', title: 'Проверка «Всё ли работает» (9:30, 14:30)', maxHours: 26 },
+  { job: 'installer-tomorrow', title: 'Задание монтажникам на завтра (18:00)', maxHours: 26 },
+  { job: 'measure-tomorrow', title: 'Задания замерщикам на завтра (19:00)', maxHours: 26 },
   { job: 'gcal-installations', title: 'Выезды из календаря офиса (каждые 2 часа)', maxHours: 4 },
 ]
 

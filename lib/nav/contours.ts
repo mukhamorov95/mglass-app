@@ -108,6 +108,8 @@ const FIELD: NavEntry[] = [
   { href: '/measurer-earnings', label: 'Заработок замерщиков', icon: '💰' },
   { groupLabel: 'Монтаж' },
   { href: '/installations',     label: 'Монтажи',              icon: '🔧' },
+  { href: '/installers',        label: 'Монтажники',           icon: '🪛' },
+  { href: '/installer',         label: 'Кабинет монтажника',   icon: '🧰' },
   { href: '/admin/route-sheet', label: 'Маршрутный лист',      icon: '🚚' },
   { href: '/admin/brigades',    label: 'Бригады',              icon: '👷' },
 ]
