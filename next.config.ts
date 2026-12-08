@@ -16,9 +16,17 @@ const nextConfig: NextConfig = {
   // Браузерный клиент бьёт в /supabase/*, Vercel проксирует на реальный Supabase —
   // без VPN. (Realtime-вебсокеты сюда не попадают; критичный REST+auth — да.)
   async rewrites() {
+    // Метаданные OAuth коннектора Claude (MCP) — по стандартным адресам .well-known,
+    // включая вариант с суффиксом ресурса (/.well-known/oauth-protected-resource/api/mcp).
+    const mcp = [
+      { source: '/.well-known/oauth-protected-resource', destination: '/api/mcp/meta/protected-resource' },
+      { source: '/.well-known/oauth-protected-resource/:path*', destination: '/api/mcp/meta/protected-resource' },
+      { source: '/.well-known/oauth-authorization-server', destination: '/api/mcp/meta/authorization-server' },
+      { source: '/.well-known/oauth-authorization-server/:path*', destination: '/api/mcp/meta/authorization-server' },
+    ]
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-    if (!url) return []
-    return [{ source: '/supabase/:path*', destination: `${url}/:path*` }]
+    if (!url) return mcp
+    return [...mcp, { source: '/supabase/:path*', destination: `${url}/:path*` }]
   },
 }
 
