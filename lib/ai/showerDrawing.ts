@@ -3,13 +3,14 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { M_MODELS } from '@/lib/configurator/arrangement'
 import { ROLES, ROLE_META } from '@/lib/configurator/kit'
 import type { ShowerDrawingParse } from '@/lib/calc/drawingParse'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Разбор чертежа душевой в параметры «Расчёта» (Ч2). Модель читает, код считает:
 // каждое поле — значение плюс «где это на чертеже», перевод в BuildRequest и все проверки —
 // в lib/calc/drawingParse.ts. Общий для маршрута /api/ai/parse-shower-drawing и сверки с
 // эталоном 0245 (scripts/drawing-0245-check.ts).
 
-export const SHOWER_DRAWING_MODEL = 'claude-opus-5-5'
+export const SHOWER_DRAWING_MODEL = AI_MODELS.latest
 
 const ev = (type: 'number' | 'string', description: string) => ({
   type: 'object' as const,

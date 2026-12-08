@@ -18,10 +18,11 @@ import { FLAGS, FLAG_BY_KEY, CORE_KEYS, type LeadFlags } from '@/lib/avito/flags
 import { scoreLead } from '@/lib/avito/scoreLead'
 import { type ManagerExample } from '@/lib/avito/managerExamples'
 import { knowledgeAmounts } from '@/lib/knowledge/aiKnowledge'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export type { DialogMsg }
 
-const MODEL = 'claude-opus-4-8'
+const MODEL = AI_MODELS.flagship
 
 export type LeadKnown = {
   name?: string | null

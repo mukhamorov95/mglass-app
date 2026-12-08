@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Скан дизайн-проекта: браузер рендерит страницы PDF в JPEG и шлёт пачками,
 // модель ищет изделия из стекла/зеркал и возвращает их с привязкой к странице
@@ -113,7 +114,7 @@ export async function POST(req: Request) {
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 4000,
       system: SYSTEM + lessonsBlock,
       tools: [{ name: 'items', description: 'Найденные изделия', input_schema: SCAN_SCHEMA }],

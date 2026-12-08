@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient as createServerClient } from '@/lib/supabase-server'
 import { requireAnyPageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -78,7 +79,7 @@ ${context ? `\nКонтекст: ${context}` : ''}
     }
 
     const response = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 2048,
       system: 'Ты — специалист по продажам компании MGlass. Пишешь коммерческие предложения чётко и профессионально.',
       messages: [{ role: 'user', content: prompt }],

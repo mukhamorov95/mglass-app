@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import { createClient } from '@/lib/supabase-server'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Анализ остаётся в call_analyses; в AmoCRM ничего не пишем — CRM только на чтение.
 const AMO_TOKEN = process.env.AMO_ACCESS_TOKEN!
@@ -92,7 +93,7 @@ ${ANALYSIS_SCHEMA}
 - tasks: конкретные действия (позвонить повторно через X дней, отправить КП, уточнить размеры и т.д.)`
 
   const msg = await anthropic.messages.create({
-    model:      'claude-sonnet-5',
+    model:      AI_MODELS.smart,
     max_tokens: 1500,
     system:     ANALYSIS_SYSTEM,
     messages:   [{ role: 'user', content: prompt }],

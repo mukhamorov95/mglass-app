@@ -4,6 +4,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import * as tg from '@/lib/telegram'
 import { calcTypeLabel, calcDetail } from '@/lib/calcLabel'
 import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from '@/lib/agentMemory'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -31,7 +32,7 @@ async function generateMessage(calc: Record<string, unknown>): Promise<string> {
   const name = (calc.client_name as string | null)?.split(' ')[0] ?? ''
 
   const resp = await anthropic.messages.create({
-    model: 'claude-haiku-4-5-20251001', max_tokens: 150,
+    model: AI_MODELS.fast, max_tokens: 150,
     messages: [{ role: 'user', content:
       `Ты — менеджер MGlass. Напиши WhatsApp клиенту (2-3 предложения, без давления).
 Продукт: ${product} ${dims}, цена: ${price} ₽, имя: ${name || 'не указано'}.

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase-server'
 import { reconcileKp } from '@/lib/kpReconcile'
 import { KP_SCHEMA } from '@/lib/kp/schema'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-opus-4-8',
+      model: AI_MODELS.flagship,
       max_tokens: 2000,
       system: sys,
       tools: [{ name: 'kp', description: 'Структура коммерческого предложения', input_schema: KP_SCHEMA }],

@@ -6,6 +6,7 @@ import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from 
 import { launchedOrders } from '@/lib/liveOrders'
 import { PROD_SINCE } from '@/lib/orderFlags'
 import { internalAppUrl } from '@/lib/appUrl'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -260,7 +261,7 @@ ${recentLogs || 'нет активности'}
 
     try {
       const resp = await anthropic.messages.create({
-        model: 'claude-haiku-4-5-20251001', max_tokens: 600,
+        model: AI_MODELS.fast, max_tokens: 600,
         messages: [{ role: 'user', content: analysisPrompt }],
       })
       const text = resp.content.find(b => b.type === 'text')?.text ?? ''

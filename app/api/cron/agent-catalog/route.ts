@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import Anthropic from '@anthropic-ai/sdk'
 import * as tg from '@/lib/telegram'
 import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from '@/lib/agentMemory'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -97,7 +98,7 @@ export async function GET(req: Request) {
     let suggestions: Array<{ table: string; name: string; category?: string; reason: string }> = []
     try {
       const resp = await anthropic.messages.create({
-        model: 'claude-haiku-4-5-20251001', max_tokens: 500,
+        model: AI_MODELS.fast, max_tokens: 500,
         messages: [{ role: 'user', content: prompt }],
       })
       const text = resp.content.find(b => b.type === 'text')?.text?.trim() ?? '[]'

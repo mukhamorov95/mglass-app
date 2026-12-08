@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase-server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { buildSalesManagerPrompt } from '@/lib/salesManagerPrompt'
 import { requireAnyPageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
 
         while (true) {
           const apiStream = anthropic.messages.stream({
-            model: 'claude-sonnet-5',
+            model: AI_MODELS.smart,
             max_tokens: 4096,
             system: systemPrompt,
             messages: currentMessages,

@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { amoGet } from '@/lib/amocrm'
 import { MONTAGE_BOOK_ID } from '@/lib/sales/montageBook'
 import { CRON_JOBS } from '@/lib/cronRuns'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export type LiveStatus = 'ok' | 'warn' | 'fail'
 export type LiveCheck = { id: string; title: string; status: LiveStatus; detail: string; action?: string }
@@ -66,7 +67,7 @@ export function aiErrorText(e: unknown): string {
   return v.action ? `${v.detail} ${v.action}` : v.detail
 }
 
-const PROBE_MODEL = 'claude-haiku-4-5-20251001'
+const PROBE_MODEL = AI_MODELS.fast
 
 export async function checkAnthropic(): Promise<Verdict> {
   const apiKey = process.env.ANTHROPIC_API_KEY

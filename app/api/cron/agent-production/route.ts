@@ -7,6 +7,7 @@ import { deadlineOf, PROD_SINCE } from '@/lib/orderFlags'
 import { readPaged, readIn } from '@/lib/production/paged'
 import { isLiveShopOrder } from '@/lib/production/liveOrder'
 import { mskDayKey } from '@/lib/time'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -118,7 +119,7 @@ export async function GET(req: Request) {
     let analysis = ''
     try {
       const resp = await anthropic.messages.create({
-        model: 'claude-haiku-4-5-20251001', max_tokens: 250,
+        model: AI_MODELS.fast, max_tokens: 250,
         messages: [{ role: 'user', content: prompt }],
       })
       analysis = resp.content.find(b => b.type === 'text')?.text?.trim() ?? ''

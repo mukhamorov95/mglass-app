@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { countHoleSignals, logDrawingParse } from '@/lib/ai/parseLog'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // 5-страничный PDF + большой tool-JSON на десятки деталей — дефолтного времени не хватает.
 export const maxDuration = 120
@@ -110,7 +111,7 @@ export async function POST(req: Request) {
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-opus-4-8',
+      model: AI_MODELS.flagship,
       // 2000 обрезало tool-JSON на многодетальных деталировках (14+ позиций) —
       // API возвращал пустой input, UI видел «не распознан». Запас на ~50 деталей.
       max_tokens: 16000,
