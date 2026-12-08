@@ -71,8 +71,10 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
     return () => hidden.forEach(el => el.removeAttribute('inert'))
   }, [])
 
+  // Карточка сделки — часть воронки: пункт «Воронка» остаётся подсвеченным.
+  const navPath = /^\/crm\/(deal|lead)\//.test(path) ? '/crm/pipeline' : path
   const lists = LISTS.filter(v => !('objects' in v) || canObjects)
-  const active = [...VIEWS, ...lists].find(v => path === v.href || path.startsWith(v.href + '/'))?.href
+  const active = [...VIEWS, ...lists].find(v => navPath === v.href || navPath.startsWith(v.href + '/'))?.href
   const when = now.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
   const initial = (userName[0] ?? '·').toUpperCase()
   const cnt = urgent ? <span className="min-w-[18px] rounded-full bg-[var(--mg-redBg)] px-[5px] text-center text-[11px] font-medium tabular-nums text-[var(--mg-red)]">{urgent}</span> : null

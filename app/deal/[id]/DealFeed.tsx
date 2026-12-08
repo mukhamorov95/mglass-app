@@ -102,7 +102,7 @@ function ActivityRow({ a }: { a: FeedActivity }) {
   const files = (a.attachments ?? []).filter(x => x.uri)
   return (
     <div className={`my-1.5 flex ${out ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug ${out ? (a.author_kind === 'bot' ? 'bg-[#eef0fb]' : 'bg-[#e8f3e8]') : 'bg-[var(--mg-surface)]'}`}>
+      <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug ${out ? (a.author_kind === 'bot' ? 'bg-[var(--mg-blueBg)]' : 'bg-[var(--mg-greenBg)]') : 'bg-[var(--mg-surface)]'}`}>
         {who && <div className="mb-0.5 text-[11px] font-medium text-[var(--mg-label2)]">{who}</div>}
         {a.text && <div className="whitespace-pre-wrap break-words">{a.text}</div>}
         {!a.text && !files.length && <div className="text-[12.5px] italic text-[var(--mg-label3)]">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}

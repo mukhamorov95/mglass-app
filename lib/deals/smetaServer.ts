@@ -51,7 +51,7 @@ export async function loadDealBrief(svc: SupabaseClient, dealId: number): Promis
   }
 }
 
-export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_name, missing, lines, items, cost, price_target, price_min, margin_target, margin_min, rates_as_of, estimate_note, estimated_by, estimated_at, kp_id, created_at, updated_at'
+export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_name, missing, questions, lines, items, cost, price_target, price_min, margin_target, margin_min, rates_as_of, estimate_note, estimated_by, estimated_at, kp_id, created_at, updated_at'
 
 // «Передать сметчику»: снимок пакета и проверка агента продаж. Повторная заявка,
 // пока прежняя ждёт, не плодит дубль — обновляет пакет.
@@ -59,7 +59,8 @@ export async function requestSmeta(svc: SupabaseClient, dealId: number, who: { i
   const brief = await loadDealBrief(svc, dealId)
   if (!brief) throw new SmetaInputError('Сделка не найдена')
   const missing = briefMissing(brief)
-  const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).eq('status', 'requested').maybeSingle()
+  const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).in('status', ['requested', 'questions'])
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
   const row = { brief, missing, request_note: note, requested_by: who.id, requested_by_name: who.name, updated_at: new Date().toISOString() }
   const q = open
     ? svc.from('deal_estimates').update(row).eq('id', (open as { id: number }).id)
@@ -86,7 +87,7 @@ export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: 
   const d = deal as { client_name: string | null; phone: string | null; address: string | null; manager_id: string | null }
 
   // Заявка, которую закрываем: ждущая; если её нет — новая (смету можно дать и без заявки).
-  const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).eq('status', 'requested')
+  const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).in('status', ['requested', 'questions'])
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   let estimateId = (open as { id: number } | null)?.id ?? null
   if (!estimateId) {
@@ -131,8 +132,91 @@ export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: 
 // Очередь сметчика: заявки, которые ждут сметы.
 export async function smetaQueue(svc: SupabaseClient, limit = 20) {
   const { data, error } = await svc.from('deal_estimates')
-    .select('id, deal_id, request_note, requested_by_name, missing, created_at, updated_at, deals(client_name, address, product)')
+    .select('id, deal_id, request_note, requested_by_name, missing, questions, created_at, updated_at, deals(client_name, address, product)')
     .eq('status', 'requested').order('created_at', { ascending: true }).limit(limit)
   if (error) throw new Error(error.message)
   return data ?? []
+}
+
+// ── Вопросы сметчика ─────────────────────────────────────────────────────────
+
+export type SmetaQuestion = { q: string; answer: string | null; answered_by: string | null; answered_at: string | null }
+
+// Сметчик не угадывает: неясный размер, стекло или крепление — вопрос менеджеру.
+// Заявка уходит в «questions»; ответы менеджера возвращают её в очередь.
+export async function askSmetaQuestions(svc: SupabaseClient, dealId: number, questions: string[], by: string) {
+  const qs = questions.map(q => q.trim()).filter(Boolean).slice(0, 10)
+  if (qs.length === 0) throw new SmetaInputError('Нет вопросов')
+  const { data: open } = await svc.from('deal_estimates').select('id, questions').eq('deal_id', dealId).in('status', ['requested', 'questions'])
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
+  const prev = ((open as { questions?: SmetaQuestion[] } | null)?.questions ?? [])
+  const next: SmetaQuestion[] = [...prev, ...qs.map(q => ({ q, answer: null, answered_by: null, answered_at: null }))]
+  const patch = { status: 'questions', questions: next, estimated_by: by, updated_at: new Date().toISOString() }
+  let q
+  if (open) q = svc.from('deal_estimates').update(patch).eq('id', (open as { id: number }).id)
+  else {
+    const brief = await loadDealBrief(svc, dealId)
+    if (!brief) throw new SmetaInputError('Сделка не найдена')
+    q = svc.from('deal_estimates').insert({ deal_id: dealId, brief, missing: briefMissing(brief), ...patch })
+  }
+  const { data, error } = await q.select(ESTIMATE_COLS).single()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export function applyAnswers(questions: SmetaQuestion[], answers: Record<number, string>, who: string | null, now: string): SmetaQuestion[] {
+  return questions.map((x, i) => {
+    const a = typeof answers[i] === 'string' ? answers[i].trim() : ''
+    return a ? { ...x, answer: a.slice(0, 2000), answered_by: who, answered_at: now } : x
+  })
+}
+
+export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, answers: Record<number, string>, who: string | null) {
+  const { data: open } = await svc.from('deal_estimates').select('id, questions').eq('deal_id', dealId).eq('status', 'questions')
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
+  if (!open) throw new SmetaInputError('Вопросов от сметчика нет')
+  const qs = applyAnswers(((open as { questions?: SmetaQuestion[] }).questions ?? []), answers, who, new Date().toISOString())
+  const allAnswered = qs.every(x => x.answer)
+  // Пакет обновляем: менеджер мог приложить фото или поправить адрес вместе с ответами.
+  const brief = await loadDealBrief(svc, dealId)
+  const { data, error } = await svc.from('deal_estimates').update({
+    questions: qs, status: allAnswered ? 'requested' : 'questions',
+    ...(brief ? { brief, missing: briefMissing(brief) } : {}), updated_at: new Date().toISOString(),
+  }).eq('id', (open as { id: number }).id).select(ESTIMATE_COLS).single()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+// ── Картинки сделки для сметчика ─────────────────────────────────────────────
+
+// Фото и чертежи сделки (файлы + фото замеров) картинками для модели: сжатые до
+// 1600 px JPEG, чтобы влезть в лимит ответа. PDF не рендерим — отдаём ссылку.
+export async function dealImages(svc: SupabaseClient, dealId: number, opts: { fileId?: number | null; limit?: number } = {}) {
+  const brief = await loadDealBrief(svc, dealId)
+  if (!brief) throw new SmetaInputError('Сделка не найдена')
+  let q = svc.from('deal_files').select('id, name, url, kind, created_at').eq('deal_id', dealId).order('created_at', { ascending: false })
+  if (opts.fileId) q = q.eq('id', opts.fileId)
+  const { data: files } = await q.limit(20)
+  const list: { source: string; name: string | null; url: string }[] = [
+    ...((files ?? []) as { id: number; name: string | null; url: string }[]).map(f => ({ source: `file:${f.id}`, name: f.name, url: f.url })),
+    ...(opts.fileId ? [] : brief.measures.flatMap((m, i) => m.photos.map((u, j) => ({ source: `measure:${i}:${j}`, name: `замер ${m.scheduled_at?.slice(0, 10) ?? ''}`, url: u })))),
+  ]
+  const limit = Math.max(1, Math.min(opts.limit ?? 4, 6))
+  const sharp = (await import('sharp')).default
+  const images: { data: string; mimeType: string }[] = []
+  const shown: { source: string; name: string | null; url: string }[] = []
+  const skipped: { source: string; name: string | null; url: string; why: string }[] = []
+  for (const f of list) {
+    if (images.length >= limit) { skipped.push({ ...f, why: 'лимит картинок за вызов — запросите по file_id' }); continue }
+    if (/\.pdf($|\?)/i.test(f.url)) { skipped.push({ ...f, why: 'PDF — откройте по ссылке или через /design-scan' }); continue }
+    try {
+      const res = await fetch(f.url, { signal: AbortSignal.timeout(15_000) })
+      if (!res.ok) { skipped.push({ ...f, why: `не скачался (${res.status})` }); continue }
+      const buf = Buffer.from(await res.arrayBuffer())
+      const out = await sharp(buf).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer()
+      images.push({ data: out.toString('base64'), mimeType: 'image/jpeg' })
+      shown.push(f)
+    } catch (e) { skipped.push({ ...f, why: `не открылся: ${(e as Error).message}` }) }
+  }
+  return { shown, skipped, images }
 }
