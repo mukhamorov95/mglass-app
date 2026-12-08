@@ -54,7 +54,7 @@ async function amoTasks(): Promise<AgendaTask[]> {
       whoAmoId: t.responsible_user_id,
       whoUuid: null,
       dealName: lead?.name ?? null,
-      url: t.entity_id && t.entity_type ? `https://${domain}/${t.entity_type}/detail/${t.entity_id}` : null,
+      url: t.entity_id && t.entity_type === 'leads' ? `/crm/lead/${t.entity_id}` : t.entity_id && t.entity_type ? `https://${domain}/${t.entity_type}/detail/${t.entity_id}` : null,
     }
   })
 }
@@ -68,7 +68,7 @@ async function appTasks(): Promise<AgendaTask[]> {
     .map(t => ({
       key: `app-${t.id}`, origin: 'app' as const, text: t.title, kind: t.kind, dueAt: t.due_at,
       who: t.assignee_name, whoAmoId: null, whoUuid: t.assignee,
-      dealName: t.deals?.title || t.deals?.client_name || null, url: `/deal/${t.deal_id}`,
+      dealName: t.deals?.title || t.deals?.client_name || null, url: `/crm/deal/${t.deal_id}`,
     }))
 }
 

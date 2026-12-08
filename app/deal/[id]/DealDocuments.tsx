@@ -119,7 +119,7 @@ export function DealDocsMini({ dealId }: { dealId: number }) {
   if (err) return <span className="text-[var(--mg-label3)]">не загрузились</span>
   if (!data || data.id !== dealId) return <span className="text-[var(--mg-label3)]">…</span>
   return (
-    <a href={`/deal/${dealId}#docs`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 hover:underline">
+    <a href={`/crm/deal/${dealId}#docs`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 hover:underline">
       {data.steps.map(s => (
         <span key={s.key} title={s.status}
           className={s.state === 'done' ? 'text-[var(--mg-green)]' : s.state === 'progress' ? 'text-[var(--mg-orange)]' : s.state === 'todo' ? '' : 'text-[var(--mg-label3)]'}>

@@ -7,7 +7,7 @@ import DealSmeta from './DealSmeta'
 import CallButton from '@/app/crm/CallButton'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, usePathname } from 'next/navigation'
 import { formatPhone, telHref, waHref } from '@/lib/b2c/phoneKey'
 import type { DealStage } from '@/lib/b2c/dealProgress'
 import { kpItemsFromCalcs } from '@/lib/kp/fromQuick'
@@ -122,6 +122,9 @@ const TONE: Record<string, string> = {
 export default function DealPage() {
   const params = useParams()
   const id = Number(params.id)
+  // Открыта внутри CRM (/crm/deal/…) — «назад» ведёт в воронку CRM, а не в сделки приложения.
+  const inCrm = usePathname().startsWith('/crm/')
+  const back = inCrm ? '/crm/pipeline' : '/deals'
   const [deal, setDeal] = useState<Deal | null>(null)
   const [calcs, setCalcs] = useState<Calc[]>([])
   const [loading, setLoading] = useState(true)
@@ -478,7 +481,7 @@ export default function DealPage() {
       <p className="text-[14px] font-semibold text-[#111110]">{error ?? 'Сделка не найдена'}</p>
       <div className="mt-2 flex items-center gap-3">
         {error && !/Нет доступа|не найдена/.test(error) && <button onClick={load} className={BTN}>Повторить</button>}
-        <Link href="/deals" className="text-[13px] text-[#1f5fbf] hover:underline">← К сделкам</Link>
+        <Link href={back} className="text-[13px] text-[#1f5fbf] hover:underline">{inCrm ? '← В воронку' : '← К сделкам'}</Link>
       </div>
     </div>
   )
@@ -487,7 +490,7 @@ export default function DealPage() {
 
   return (
     <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
-      <div className="text-[13px]"><Link href="/deals" className="text-[#9a9a95] hover:text-[#6b6b66]">← Сделки</Link></div>
+      <div className="text-[13px]"><Link href={back} className="text-[#9a9a95] hover:text-[#6b6b66]">{inCrm ? '← Воронка' : '← Сделки'}</Link></div>
 
       <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">

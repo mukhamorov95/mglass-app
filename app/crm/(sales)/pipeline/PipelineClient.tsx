@@ -480,9 +480,9 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
             : { cls: 'text-[var(--mg-green)]', t: c.taskAt ? dt(c.taskAt) : '' }
   const who = (c.contact && !CALL_NAME.test(c.contact) ? c.contact : null) ?? (sig?.n && !CALL_NAME.test(sig.n) ? sig.n : null) ?? fmtPhone(c.phones[0]) ?? c.contact ?? 'без контакта'
   return (
-    <a href={sig ? `/crm/inbox?c=${sig.c}` : c.url} target={sig || app ? undefined : '_blank'} rel="noreferrer"
+    <a href={sig ? `/crm/inbox?c=${sig.c}` : c.url}
       draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
-      title={sig ? 'Откроется клиент: переписка и карточка' : app ? 'Сделка в приложении — перетащите на другой этап' : 'Сделка в amo — откроется в amo'}
+      title={sig ? 'Откроется клиент: переписка и карточка' : app ? 'Сделка в приложении — перетащите на другой этап' : 'Откроется карточка сделки (этап меняется в amo)'}
       className={`mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5 py-[9px] hover:border-[var(--mg-label3)] ${app ? 'cursor-grab' : ''}`}>
       <span className="grid h-[30px] w-[30px] place-items-center rounded-full text-[12px] font-semibold text-white" style={{ background: AVA[hash(who) % AVA.length] }}>
         {who.replace(/^\+7\s?/, '')[0]?.toUpperCase() ?? '?'}
@@ -494,8 +494,8 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         </span>
         <span className="mt-px flex items-center gap-1 text-[13px] text-[var(--mg-blue)]">
           <span className="truncate" title={c.name}>{c.name}</span>
-          {sig && <span role="link" title={app ? 'Открыть сделку' : 'Открыть сделку в amo'} className="shrink-0 text-[11px] text-[var(--mg-label3)] hover:text-[var(--mg-blue)]"
-            onClick={e => { e.preventDefault(); e.stopPropagation(); if (app) location.href = c.url; else window.open(c.url, '_blank', 'noopener') }}>{app ? 'сделка' : 'amo'} ↗</span>}
+          {sig && <span role="link" title="Открыть карточку сделки" className="shrink-0 text-[11px] text-[var(--mg-label3)] hover:text-[var(--mg-blue)]"
+            onClick={e => { e.preventDefault(); e.stopPropagation(); location.href = c.url }}>сделка →</span>}
         </span>
         <span className="mt-px block truncate text-[12px] text-[var(--mg-label2)]">{c.responsible ?? 'ответственный не найден'}</span>
         {app && c.nextTitle && kind === 'open' && <span title={c.nextTitle} className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>→ {c.nextTitle}</span>}
@@ -550,7 +550,7 @@ function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: Boa
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) { setBusy(false); setError(j.error ?? `Не сохранилось (${r.status})`); return }
-    router.push(`/deal/${j.id}`)
+    router.push(`/crm/deal/${j.id}`)
   }
   const input = 'h-8 w-full rounded-[8px] border border-[var(--mg-separator)] px-2.5 text-[13px] outline-none focus:border-[var(--mg-label3)]'
   return (
@@ -563,7 +563,7 @@ function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: Boa
         {dupes.length > 0 && <>
           <span />
           <div className="rounded-[8px] bg-[#fbf1e8] px-2.5 py-1.5 text-[12px] text-[#9a5a2d]">
-            Этот номер уже в воронке: {dupes.map(d => <a key={`${d.origin}-${d.id}`} href={d.url} target={d.origin === 'amo' ? '_blank' : undefined} rel="noreferrer" className="underline">{d.name}</a>).reduce<React.ReactNode[]>((a, x, i) => (i ? [...a, ', ', x] : [x]), [])}
+            Этот номер уже в воронке: {dupes.map(d => <a key={`${d.origin}-${d.id}`} href={d.url} className="underline">{d.name}</a>).reduce<React.ReactNode[]>((a, x, i) => (i ? [...a, ', ', x] : [x]), [])}
           </div>
         </>}
         <span className="self-start pt-1 text-[var(--mg-label3)]">Откуда <span className="text-[#c0392b]">*</span></span>

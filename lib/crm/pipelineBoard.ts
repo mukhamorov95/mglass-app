@@ -94,7 +94,7 @@ export function toCard(
   contacts: Map<number, BoardContact>,
   names: Map<number, string>,
   lossReasons: Map<number, string>,
-  domain: string,
+  _domain: string,
   now: number,
 ): BoardCard {
   const cs = l._embedded?.contacts ?? []
@@ -121,7 +121,8 @@ export function toCard(
     taskState: l.status_id === WON || l.status_id === LOST ? 'future' : taskState(l.closest_task_at, now),
     taskAt: l.closest_task_at ? new Date(l.closest_task_at * 1000).toISOString() : null,
     lossReason: l.loss_reason_id ? lossReasons.get(l.loss_reason_id) ?? null : null,
-    url: `https://${domain}/leads/detail/${l.id}`,
+    // Карточка открывается в приложении (/crm/lead/…), в amo — ссылкой из самой карточки.
+    url: `/crm/lead/${l.id}`,
   }
 }
 

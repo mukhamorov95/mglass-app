@@ -474,7 +474,7 @@ function DealRow({ it, now, late, expanded, onToggle, onMove, onChanged }: {
         <span className="grid h-4 w-5 place-items-center rounded bg-[var(--mg-fill2)] text-[var(--mg-label2)]">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="1.5" y="2.5" width="3.5" height="11" rx="1" /><rect x="6.25" y="2.5" width="3.5" height="7" rx="1" /><rect x="11" y="2.5" width="3.5" height="9" rx="1" /></svg>
         </span>
-        <Link href={`/deal/${deal.id}`} className="min-w-0">
+        <Link href={`/crm/deal/${deal.id}`} className="min-w-0">
           <b className="block truncate font-semibold">{deal.client_name}</b>
           <span className="text-[11px] text-[var(--mg-label3)]">{deal.stage ?? ''}{deal.price ? ` · ${RUB.format(deal.price)} ₽` : ''}</span>
         </Link>
