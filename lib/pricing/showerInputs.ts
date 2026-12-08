@@ -52,14 +52,14 @@ export function resolveShowerGlassCostPerM2(
   return (rawPrice ?? 0) + (temp?.cost_price ?? 0)
 }
 
-// Процент расходов (знаменатель финмодели) — из financial_settings по product_type; фолбэк 12.
+// Процент расходов (знаменатель финмодели) — из financial_settings по product_type; фолбэк 8 (налог ~8% от выручки, решение владельца 08.12.2026).
 export function resolveShowerExpensesPercent(
   allSettings: FinSettingRow[],
   tier: 'budget' | 'standard',
 ): number {
   const pt = tier === 'budget' ? 'shower_budget' : 'shower_standard'
   const s = allSettings.find(s => s.product_type === pt) ?? allSettings.find(s => s.tier === tier)
-  return s?.tax_percent ?? 12
+  return s?.tax_percent ?? 8
 }
 
 // Значение цвета калькулятора → id строки shower_hw_colors.

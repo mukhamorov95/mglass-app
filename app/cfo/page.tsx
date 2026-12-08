@@ -121,6 +121,9 @@ export default async function CfoDashboardPage() {
             <Link href="/cfo/margins" className="px-3 py-1.5 text-xs border border-[#e4e4e0] rounded-lg text-[#6b6b66] hover:bg-white transition-colors">
               Маржинальность →
             </Link>
+            <Link href="/cfo/smeta-rates" className="px-3 py-1.5 text-xs border border-[#e4e4e0] rounded-lg text-[#6b6b66] hover:bg-white transition-colors">
+              Ставки сметчика →
+            </Link>
           </div>
         </div>
 

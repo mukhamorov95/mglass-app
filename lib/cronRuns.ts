@@ -20,9 +20,12 @@ export const CRON_JOBS: { job: string; title: string; maxHours: number }[] = [
   { job: 'crm-project', title: 'Сообщения и звонки → лента клиента (каждую минуту)', maxHours: 1 },
   { job: 'crm-amo-link', title: 'Клиенты «Входящих» ↔ amoCRM: сделка и ответственный (каждые 5 мин)', maxHours: 2 },
   { job: 'avito-glasmen-sync', title: 'Заявки Авито GLASMEN (каждые 10 мин)', maxHours: 2 },
+  { job: 'marketing-daily-stats', title: 'Цифры маркетинга: Метрика и заявки по каналам (5:40)', maxHours: 26 },
   { job: 'avito-stats', title: 'Статистика объявлений Авито (8:00)', maxHours: 26 },
   { job: 'ai-recommendations', title: 'AI-рекомендации (9:00)', maxHours: 26 },
   { job: 'live-health', title: 'Проверка «Всё ли работает» (9:30, 14:30)', maxHours: 26 },
+  { job: 'installer-tomorrow', title: 'Задание монтажникам на завтра (18:00)', maxHours: 26 },
+  { job: 'measure-tomorrow', title: 'Задания замерщикам на завтра (19:00)', maxHours: 26 },
   { job: 'gcal-installations', title: 'Выезды из календаря офиса (каждые 2 часа)', maxHours: 4 },
 ]
 

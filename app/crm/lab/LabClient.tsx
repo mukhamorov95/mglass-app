@@ -1,10 +1,12 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { BoardCard, BoardColumn } from '@/lib/crm/pipelineBoard'
+import type { BoardColumn } from '@/lib/crm/pipelineBoard'
 import { isStuck } from '@/lib/crm/stuckDeals'
 import { loadJson } from '@/lib/toast'
 import { EASE, themeVars, type Theme } from '@/lib/design/tokens'
+import DesktopLab from './DesktopLab'
+import { type Card, ZONES, rub, fmtDue, nextAction, daysSince, TONE, rank, Avatar, Switch, Check, Chevron, IconList, IconBoard, IconFilter, IconSearch, IconSun, IconInbox, IconAlert, IconCal, IconFlag, IconPause, IconPhone, IconOpen, IconCopy, IconX, Spark } from './kit'
 
 // Тестовая страница редизайна (08.12): три прототипа мобильной воронки на живых данных
 // /api/crm/pipeline (только чтение). Действующие экраны не трогает. ИИ здесь не работает —
@@ -15,51 +17,18 @@ type View = 'list' | 'board'
 type Quick = 'all' | 'late' | 'today' | 'none' | 'stuck'
 type Sort = 'due' | 'price' | 'updated'
 type Board = { columns: BoardColumn[]; seeAll?: boolean }
-type Card = BoardCard & { stageName: string; zone: 1 | 2 | 3 | null; closed: boolean }
 
 const VARIANTS: { id: Variant; name: string; short: string; about: string }[] = [
   { id: 'calm', name: 'A · Тихий', short: 'A', about: 'Ближе всего к iOS «Настройкам» и Linear: сгруппированные списки, графитовый текст, цвет только у проблем. Максимум информации на экране, минимум декора.' },
   { id: 'glass', name: 'B · Стекло', short: 'B', about: 'iOS 26 / Liquid Glass: плитки-фильтры как в «Напоминаниях», карточки-острова, плавающая стеклянная панель снизу и отдельная кнопка поиска под большой палец.' },
-  { id: 'ai', name: 'C · Интеллект', short: 'C', about: 'Тот же стеклянный язык плюс слой Apple Intelligence: сводка сверху, сигналы в карточках, кнопка ✦ «Спросить» из любой точки. ИИ пока не подключён — места помечены.' },
+  { id: 'ai', name: 'B+C · Стекло + ИИ (выбрано)', short: 'B+C', about: 'Тот же стеклянный язык плюс слой Apple Intelligence: сводка сверху, сигналы в карточках, кнопка ✦ «Спросить» из любой точки. ИИ пока не подключён — места помечены.' },
 ]
 
-const ZONES: { id: 0 | 1 | 2 | 3 | -1; label: string }[] = [
-  { id: 0, label: 'Все' }, { id: 1, label: 'Квалификация' }, { id: 2, label: 'Продажа' }, { id: 3, label: 'Производство' }, { id: -1, label: 'Вне зон' },
-]
-
-const MSK = 'Europe/Moscow'
-const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
-const dayKey = (ms: number) => new Date(ms + 3 * 3600_000).toISOString().slice(0, 10)
-const hm = (ms: number) => new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: MSK })
-
-function fmtDue(iso: string | null, now: number): string | null {
-  if (!iso) return null
-  const t = Date.parse(iso)
-  const d = Math.round((Date.parse(dayKey(t)) - Date.parse(dayKey(now))) / 86_400_000)
-  if (d === 0) return `сегодня, ${hm(t)}`
-  if (d === 1) return `завтра, ${hm(t)}`
-  if (d === -1) return 'вчера'
-  if (d < -1) return `${-d} дн. назад`
-  return new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: MSK })
-}
-
-type Tone = 'red' | 'orange' | 'plain' | 'blue'
-function nextAction(c: Card, now: number): { text: string; due: string | null; tone: Tone } {
-  const due = fmtDue(c.taskAt, now)
-  if (c.closed) return { text: c.lossReason ? `Закрыта: ${c.lossReason}` : 'Сделка закрыта', due: null, tone: 'plain' }
-  if (c.taskState === 'late') return { text: c.nextTitle ?? 'Задача просрочена', due, tone: 'red' }
-  if (c.taskState === 'today') return { text: c.nextTitle ?? 'Задача на сегодня', due, tone: 'blue' }
-  if (c.taskState === 'future') return { text: c.nextTitle ?? 'Задача запланирована', due, tone: 'plain' }
-  return { text: 'Нет следующего шага', due: null, tone: 'orange' }
-}
-
-const initials = (n: string | null) => (n ?? '—').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join('') || '—'
-const daysSince = (iso: string, now: number) => Math.floor((now - Date.parse(iso)) / 86_400_000)
-const TONE: Record<Tone, string> = { red: 'var(--mg-red)', orange: 'var(--mg-orange)', blue: 'var(--mg-blue)', plain: 'var(--mg-label2)' }
 
 export default function LabClient() {
-  const [variant, setVariant] = useState<Variant>('glass')
+  const [variant, setVariant] = useState<Variant>('ai')
   const [theme, setTheme] = useState<Theme>('light')
+  const [device, setDevice] = useState<'phone' | 'desktop'>('phone')
   const [board, setBoard] = useState<Board | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -72,6 +41,20 @@ export default function LabClient() {
   }, [])
 
   const v = VARIANTS.find(x => x.id === variant)!
+  if (device === 'desktop') {
+    return (
+      <div className="fixed inset-0 z-[60]" style={{ fontFamily: themeVars('light').fontFamily }}>
+        <DesktopLab variant={variant} theme={theme} board={board} err={err} now={now} />
+        <div className="absolute bottom-4 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/75 p-1 text-[12px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,.25)] backdrop-blur">
+          <button onClick={() => setDevice('phone')} className="h-7 rounded-full px-3">Телефон</button>
+          <span className="h-7 rounded-full bg-white px-3 leading-7 text-black">Компьютер</span>
+          <span className="mx-1 h-4 w-px bg-white/30" />
+          {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} title={x.name} className={`h-7 min-w-8 px-1.5 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
+          <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label="Тема" className="h-7 w-8 rounded-full">{theme === 'light' ? '☾' : '☀'}</button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="fixed inset-0 z-[60] overflow-auto bg-[#e9e9ee] text-[#1c1c1e] md:flex md:items-center md:justify-center md:gap-10 md:p-8" style={{ fontFamily: themeVars('light').fontFamily }}>
       <aside className="hidden w-[320px] shrink-0 md:block">
@@ -88,6 +71,10 @@ export default function LabClient() {
           ))}
         </div>
         <div className="mt-5 inline-flex rounded-[9px] bg-[#7878801f] p-[2px] text-[13px] font-medium">
+          <span className="rounded-[7px] bg-white px-4 py-1 shadow-[0_3px_8px_rgba(0,0,0,0.12)]">Телефон</span>
+          <button onClick={() => setDevice('desktop')} className="rounded-[7px] px-4 py-1">Компьютер</button>
+        </div>
+        <div className="ml-2 mt-5 inline-flex rounded-[9px] bg-[#7878801f] p-[2px] text-[13px] font-medium">
           {(['light', 'dark'] as Theme[]).map(t => (
             <button key={t} onClick={() => setTheme(t)} className={`rounded-[7px] px-4 py-1 ${theme === t ? 'bg-white shadow-[0_3px_8px_rgba(0,0,0,0.12)]' : ''}`}>{t === 'light' ? 'Светлая' : 'Тёмная'}</button>
           ))}
@@ -99,7 +86,7 @@ export default function LabClient() {
       <div className="relative h-[100dvh] w-full md:h-[min(852px,calc(100dvh-40px))] md:w-[393px] md:shrink-0 md:overflow-hidden md:rounded-[55px] md:border-[10px] md:border-[#1c1c1e] md:shadow-[0_30px_80px_rgba(0,0,0,0.25)]">
         <Proto key={variant} variant={variant} theme={theme} board={board} err={err} now={now} />
         <div className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+6px)] z-[80] flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/70 p-1 text-[12px] font-semibold text-white backdrop-blur md:hidden">
-          {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} className={`h-6 w-7 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
+          {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} className={`h-6 min-w-7 px-1.5 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
           <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label="Тема" className="h-6 w-7 rounded-full">{theme === 'light' ? '☾' : '☀'}</button>
         </div>
       </div>
@@ -248,7 +235,6 @@ function Proto({ variant, theme, board, err, now }: { variant: Variant; theme: T
   )
 }
 
-const rank = (c: Card) => (c.taskState === 'late' ? 0 : c.taskState === 'today' ? 1 : c.taskState === 'none' ? 2 : 3)
 
 // Долгое нажатие → контекстное меню; короткое → карточка. Правая кнопка мыши — то же меню.
 function usePress(onLong: (c: Card, y: number) => void) {
@@ -658,33 +644,4 @@ function RoundBtn({ children, onClick, label, glass, dot }: { children: React.Re
       {children}{dot && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-[var(--mg-blue)]" />}
     </button>
   )
-}
-
-function Avatar({ name }: { name: string | null }) {
-  return <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[var(--mg-fill)] text-[9px] font-semibold text-[var(--mg-label2)]">{initials(name)}</span>
-}
-function Switch({ on }: { on: boolean }) {
-  return <span className={`relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors ${on ? 'bg-[var(--mg-green)]' : 'bg-[var(--mg-fill)]'}`}><span className="absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgba(0,0,0,.15)]" style={{ left: on ? 22 : 2, transition: `left .25s ${EASE}` }} /></span>
-}
-const Check = () => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--mg-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
-const Chevron = () => <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="var(--mg-label3)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1.5 1.5l5 5-5 5" /></svg>
-
-type IP = { s?: number }
-const I = ({ s = 16, children }: IP & { children: React.ReactNode }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
-function IconList({ s }: IP) { return <I s={s}><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></I> }
-function IconBoard({ s }: IP) { return <I s={s}><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></I> }
-function IconFilter({ s }: IP) { return <I s={s}><path d="M4 6h16M7 12h10M10 18h4" /></I> }
-function IconSearch({ s }: IP) { return <I s={s}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></I> }
-function IconSun({ s = 22 }: IP) { return <I s={s}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></I> }
-function IconInbox({ s = 22 }: IP) { return <I s={s}><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.5 5h13L22 12v6a2 2 0 01-2 2H4a2 2 0 01-2-2v-6z" /></I> }
-function IconAlert({ s = 14 }: IP) { return <I s={s}><path d="M12 8v5M12 16.5h.01" /><circle cx="12" cy="12" r="9" /></I> }
-function IconCal({ s = 14 }: IP) { return <I s={s}><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></I> }
-function IconFlag({ s = 14 }: IP) { return <I s={s}><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></I> }
-function IconPause({ s = 14 }: IP) { return <I s={s}><circle cx="12" cy="12" r="9" /><path d="M10 9v6M14 9v6" /></I> }
-function IconPhone({ s = 20 }: IP) { return <I s={s}><path d="M5 3h3l2 5-2.5 1.5a11 11 0 006 6L15 13l5 2v3a2 2 0 01-2 2A16 16 0 013 5a2 2 0 012-2z" /></I> }
-function IconOpen({ s = 18 }: IP) { return <I s={s}><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" /></I> }
-function IconCopy({ s = 18 }: IP) { return <I s={s}><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3" /></I> }
-function IconX({ s = 14 }: IP) { return <I s={s}><path d="M6 6l12 12M18 6L6 18" /></I> }
-function Spark({ s = 15 }: IP) {
-  return <svg width={s} height={s} viewBox="0 0 24 24"><defs><linearGradient id="mgsp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="var(--mg-ai1)" /><stop offset=".5" stopColor="var(--mg-ai2)" /><stop offset="1" stopColor="var(--mg-ai3)" /></linearGradient></defs><path fill="url(#mgsp)" d="M12 2l2.2 6.6L21 11l-6.8 2.3L12 20l-2.2-6.7L3 11l6.8-2.4z" /></svg>
 }

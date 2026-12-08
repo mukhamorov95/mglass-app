@@ -7,7 +7,7 @@ import { type LeadFlags } from './flags'
 
 export type DispatchAction =
   | 'disqualify'     // не наш профиль / отказ / спам → в потерю
-  | 'close_measure'  // закрыт на замер → этап «Замер назначен», передача человеку
+  | 'close_measure'  // готов на замер → менеджеру; время подтверждает и пишет клиенту менеджер
   | 'handoff'        // портрет собран / спросил цену → менеджеру, бот замолкает
   | 'park'           // клиент отложил → «Долгострой» + задача-себе с датой
   | 'collect'        // добираем недостающий флаг, ведём дальше
@@ -23,7 +23,6 @@ export type Dispatch = {
 
 // Целевые этапы — канон lib/crmStages.ts.
 const STAGE_PARK = 'Долгострой'
-const STAGE_MEASURE = 'Замер назначен'
 
 export function decideNextAction(flags: LeadFlags): Dispatch {
   const score = scoreLead(flags)
@@ -32,7 +31,9 @@ export function decideNextAction(flags: LeadFlags): Dispatch {
     return { action: 'disqualify', stage: null, toLost: true, handoff: true, reason: score.reason, score }
 
   if (score.measureClosed)
-    return { action: 'close_measure', stage: STAGE_MEASURE, toLost: false, handoff: true, reason: 'закрыт на замер (согласие+телефон+адрес+готовность)', score }
+    // Этап «Замер назначен» ставит менеджер, когда подтвердит время (решение владельца
+    // 07.12.2026: сообщение о замере клиенту идёт от менеджера, не от Ивана).
+    return { action: 'close_measure', stage: null, toLost: false, handoff: true, reason: 'готов на замер (согласие+телефон+адрес+чистовая) — подтвердить время', score }
 
   // Передача раньше «отложенных»: клиент с известным портретом нужен менеджеру,
   // даже если ремонт ещё идёт — срок и замер согласует человек.
