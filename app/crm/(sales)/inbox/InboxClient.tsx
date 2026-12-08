@@ -9,6 +9,7 @@ import CallButton from '@/app/crm/CallButton'
 import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCard'
 import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
+import { loadJson } from '@/lib/toast'
 
 type Channel = { kind: string; value: string; label: string | null }
 type Row = {
@@ -94,10 +95,9 @@ function fmtShort(s: string) {
   return dayKey(s) === dayKey(new Date().toISOString()) ? fmtTime(s) : new Date(s).toLocaleDateString('ru-RU', { timeZone: MSK, day: '2-digit', month: '2-digit' })
 }
 async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store' })
-  const j = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(j.error ?? res.statusText)
-  return j as T
+  const r = await loadJson<T>(url, { cache: 'no-store' })
+  if (r.error !== null) throw new Error(r.error)
+  return r.data
 }
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
