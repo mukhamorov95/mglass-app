@@ -8,6 +8,7 @@ import { PHOTOS } from "@/content/photos";
 import { QUESTIONS, getQuestion } from "@/content/questions";
 import { breadcrumbSchema, faqSchema, pageMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
+import { MessengerRow } from "@/components/Messengers";
 
 export const dynamicParams = false;
 
@@ -56,6 +57,7 @@ export default async function QuestionPage({ params }: { params: Promise<{ slug:
                 {SITE.phone.display}
               </ButtonLink>
             </div>
+            <MessengerRow className="mt-4" />
           </div>
           <div className="relative aspect-[4/3] overflow-hidden rounded-3xl lg:aspect-[4/5]">
             <Image src={photo.img} alt={photo.alt} fill priority sizes="(max-width: 1024px) 100vw, 42vw" className="object-cover" placeholder="blur" />

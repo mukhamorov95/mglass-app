@@ -27,11 +27,12 @@ export function Tracking({ metrikaId }: { metrikaId: string }) {
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a) return;
-      if (a.href.startsWith("tel:")) return goal("phone_click");
+      const place = a.dataset.place || "other";
+      if (a.href.startsWith("tel:")) return goal("phone_click", { place });
       const host = a.hostname;
-      if (host === "wa.me" || host.endsWith("whatsapp.com")) return goal("messenger_click", { messenger: "whatsapp" });
-      if (host === "t.me" || host === "telegram.me") return goal("messenger_click", { messenger: "telegram" });
-      if (host === "max.ru") return goal("messenger_click", { messenger: "max" });
+      if (host === "wa.me" || host.endsWith("whatsapp.com")) return goal("messenger_click", { messenger: "whatsapp", place });
+      if (host === "t.me" || host === "telegram.me") return goal("messenger_click", { messenger: "telegram", place });
+      if (host === "max.ru") return goal("messenger_click", { messenger: "max", place });
       if (a.hostname.endsWith("mglass.pro")) return goal("out_mglass_pro");
       if (a.hostname.endsWith("vetro-furniture.ru")) return goal("out_vetro");
     };

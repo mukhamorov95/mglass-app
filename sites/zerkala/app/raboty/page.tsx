@@ -51,7 +51,7 @@ export default function WorksPage() {
           ))}
         </nav>
         {WORK_SECTIONS.map((s) => (
-          <section key={s.id} id={s.id} className="scroll-mt-24 pt-12">
+          <section key={s.id} id={s.id} className="scroll-mt-24 pt-12 md:scroll-mt-32">
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{s.title}</h2>
             <p className="mt-2 max-w-3xl text-muted">{s.text}</p>
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">

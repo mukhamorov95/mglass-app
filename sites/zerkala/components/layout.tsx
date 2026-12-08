@@ -3,7 +3,7 @@ import { landingsByCluster } from "@/content/landings";
 import { outbound } from "@/lib/outbound";
 import { SITE } from "@/lib/site";
 import { MenuCloser } from "./MenuCloser";
-import { MESSENGERS, MessengerLinks } from "./Messengers";
+import { MESSENGERS, MessengerGlyph, MessengerLinks, PhoneGlyph } from "./Messengers";
 import { Container } from "./ui";
 
 // Душевые делаем на соседнем сайте; ссылка с метками, клик считает цель Метрики out_mglass_pro.
@@ -23,14 +23,45 @@ function Logo() {
   );
 }
 
+// Полоса над шапкой: позвонить или написать — с любой страницы, не листая до формы.
+// На телефоне её нет: там те же действия в нижней панели. На планшете меню свёрнуто в «гамбургер» —
+// развёрнутое не помещалось в 768 px и выталкивало «Рассчитать» за край.
+function ContactStrip() {
+  return (
+    <div className="hidden bg-ink text-white md:block">
+      <Container className="flex h-10 items-center justify-between gap-4">
+        <span className="truncate text-[13px] text-white/60">{SITE.serviceArea}</span>
+        <div className="flex items-center gap-2">
+          <a
+            href={SITE.phone.href}
+            data-place="strip"
+            className="inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition hover:bg-white/10"
+          >
+            <PhoneGlyph className="h-3.5 w-3.5" />
+            {SITE.phone.display}
+          </a>
+          {MESSENGERS.length > 0 && (
+            <>
+              <span aria-hidden="true" className="mx-1 h-4 w-px bg-white/20" />
+              <span className="hidden text-[13px] text-white/60 lg:inline">Написать:</span>
+              <MessengerLinks place="strip" tone="dark" size="sm" />
+            </>
+          )}
+        </div>
+      </Container>
+    </div>
+  );
+}
+
 export function Header() {
   const clusters = landingsByCluster();
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-paper/90 backdrop-blur">
       <MenuCloser />
+      <ContactStrip />
       <Container className="flex h-16 items-center justify-between gap-4">
         <Logo />
-        <nav aria-label="Основное меню" className="hidden items-center gap-6 text-sm font-medium md:flex lg:gap-5 lg:whitespace-nowrap xl:gap-6">
+        <nav aria-label="Основное меню" className="hidden items-center text-sm font-medium lg:flex lg:gap-5 lg:whitespace-nowrap xl:gap-6">
           <details className="group relative">
             <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-brass">
               Каталог
@@ -66,19 +97,16 @@ export function Header() {
           </a>
         </nav>
         <div className="flex items-center gap-3">
-          <a href={SITE.phone.href} className="hidden whitespace-nowrap text-sm font-semibold xl:block">
-            {SITE.phone.display}
-          </a>
           <a href="#zayavka" className="hidden min-h-10 items-center rounded-full bg-ink px-5 text-sm font-semibold text-white hover:bg-black sm:inline-flex">
             Рассчитать
           </a>
-          <details className="group md:hidden">
+          <details className="group lg:hidden">
             <summary aria-label="Открыть меню" className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-full border border-line">
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
                 <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="1.6" />
               </svg>
             </summary>
-            <div className="absolute inset-x-0 top-16 max-h-[calc(100vh-4rem)] overflow-y-auto border-b border-line bg-paper px-4 pb-8 pt-4 shadow-lg">
+            <div className="absolute inset-x-0 top-full max-h-[calc(100vh-4rem)] overflow-y-auto border-b md:max-h-[calc(100vh-6.5rem)] border-line bg-paper px-4 pb-8 pt-4 shadow-lg">
               <a href={outbound(SHOWERS, "shapka", "mobile")} target="_blank" rel="noopener" className="mb-1 flex items-center justify-between rounded-2xl border border-line bg-card px-4 py-3 text-sm">
                 <span>Душевые и шторки на ванну</span>
                 <span className="whitespace-nowrap pl-3 font-semibold text-brass">mglass.pro ↗</span>
@@ -100,8 +128,8 @@ export function Header() {
                 <Link href="/otzyvy">Отзывы</Link>
                 <Link href="/raboty">Наши работы</Link>
                 <Link href="/kontakty">Контакты</Link>
-                <a href={SITE.phone.href} className="font-semibold">{SITE.phone.display}</a>
-                <MessengerLinks />
+                <a href={SITE.phone.href} data-place="menu" className="font-semibold">{SITE.phone.display}</a>
+                <MessengerLinks place="menu" />
               </div>
             </div>
           </details>
@@ -125,7 +153,7 @@ export function Footer() {
           <a href={SITE.phone.href} className="mt-4 block text-lg font-semibold">
             {SITE.phone.display}
           </a>
-          <MessengerLinks className="mt-3" />
+          <MessengerLinks place="footer" className="mt-3" />
           <p className="mt-3 text-sm text-muted">{SITE.address.full}</p>
         </div>
         {clusters.slice(0, 3).map((c) => (
@@ -163,7 +191,7 @@ export function Footer() {
 export function MobileActionBar() {
   return (
     <div className={`fixed inset-x-0 bottom-0 z-30 grid gap-2 border-t border-line bg-paper/95 p-3 backdrop-blur md:hidden ${MESSENGERS.length ? "grid-cols-3" : "grid-cols-2"}`}>
-      <a href={SITE.phone.href} className="flex min-h-12 items-center justify-center rounded-full border border-line bg-card text-sm font-semibold">
+      <a href={SITE.phone.href} data-place="mobile-bar" className="flex min-h-12 items-center justify-center rounded-full border border-line bg-card text-sm font-semibold">
         Позвонить
       </a>
       {MESSENGERS.length > 0 && (
@@ -173,8 +201,8 @@ export function MobileActionBar() {
           </summary>
           <div className="absolute bottom-full left-1/2 mb-2 flex w-48 -translate-x-1/2 flex-col gap-1 rounded-2xl border border-line bg-paper p-2 shadow-lg">
             {MESSENGERS.map((m) => (
-              <a key={m.key} href={m.href} target="_blank" rel="noopener" className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-semibold hover:bg-card">
-                <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${m.dot}`} />
+              <a key={m.key} href={m.href} target="_blank" rel="noopener" data-place="mobile-bar" className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-semibold hover:bg-card">
+                <MessengerGlyph m={m} className="h-5 w-5" />
                 {m.label}
               </a>
             ))}
