@@ -133,8 +133,8 @@ describe('buildBoard', () => {
   ]
   const crews = [{ id: 1, name: 'Женя, Арген' }, { id: 2, name: 'Владимир' }]
   const trips = [
-    trip({ id: 1, scheduled_date: '2026-12-01', status: 'done', crew_members: ['Арген', 'Женя'] }),
-    trip({ id: 2, scheduled_date: '2026-12-02', status: 'done', crew_members: ['Женя', 'Фаррух'] }),
+    trip({ id: 1, order_no: 'X1', scheduled_date: '2026-12-01', status: 'done', crew_members: ['Арген', 'Женя'] }),
+    trip({ id: 2, order_no: 'X2', scheduled_date: '2026-12-02', status: 'done', crew_members: ['Женя', 'Фаррух'] }),
     trip({ id: 3, scheduled_date: '2026-12-03', status: 'done', crew_members: ['Вова'] }),
     trip({ id: 4, scheduled_date: '2026-12-03', status: 'done', crew_members: ['Вова'], kind: 'claim' }),
     trip({ id: 5, scheduled_date: '2026-11-03', status: 'done', crew_members: ['Виталий'] }),
