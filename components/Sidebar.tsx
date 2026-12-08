@@ -13,7 +13,7 @@ import {
   MANAGER_AMO, MANAGER_MGLASS, MANAGER_B2B, OWNER_AI, isGroup, isSection, visibleFor,
   type NavItem, type NavEntry, type NavSection,
 } from '@/lib/nav/managerMenu'
-import { CONTOURS, CONTOUR_LABEL, RARE, contourFor, groupBlocks, groupOf, openGroups, type Contour } from '@/lib/nav/contours'
+import { CONTOUR_LABEL, CONTOUR_ROWS, CONTOURS, RARE, contourFor, groupBlocks, groupOf, isContour, openGroups, type Contour } from '@/lib/nav/contours'
 
 type Props = { userEmail: string; role: Role | null; permissions?: UserPermissions; canViewMoney?: boolean; referralRate?: number | null }
 type SyncState = 'idle' | 'loading' | 'ok' | 'error'
@@ -384,7 +384,6 @@ const hrefsOf = (entries: NavEntry[]): string[] =>
 // Аккордеон раскрывается на любом адресе своего меню, плюс карточки сделок
 const MGLASS_PATHS = [...hrefsOf(MANAGER_MGLASS), '/deal']
 const B2B_PATHS = [...hrefsOf(MANAGER_B2B), '/b2b-deal', '/manager-dashboard']
-const AI_PATHS = [...hrefsOf(OWNER_AI), '/ai']
 
 function inSection(pathname: string, paths: string[]): boolean {
   return paths.some(p => pathname === p || pathname.startsWith(p + '/'))
@@ -398,7 +397,7 @@ function activeSections(pathname: string, entries: NavEntry[]): string[] {
     .map(sec => `sec:${sec.sectionLabel}`)
 }
 
-// Раскрытые подменю контура: то, где лежит адрес, и «Редкое», если адрес оттуда. Разделы
+// Раскрытые подменю направления: то, где лежит адрес, и «Архив», если адрес оттуда. Разделы
 // («Продажи», «Производство»…) — при входе по OPEN_GROUPS, при переходе — только раздел
 // открытой страницы: свёрнутое владельцем не раскрывается обратно на каждом клике.
 function contourOpen(pathname: string, c: Contour, withDefaults = true): string[] {
@@ -408,32 +407,6 @@ function contourOpen(pathname: string, c: Contour, withDefaults = true): string[
   else {
     const g = groupOf(pathname, CONTOURS[c])
     if (g !== null) open.push(`grp:${g}`)
-  }
-  return open
-}
-
-function autoOpenAdmin(pathname: string, mode: ViewMode): string[] {
-  const open: string[] = []
-  if (mode === 'manager') {
-    if (inSection(pathname, MGLASS_PATHS)) open.push('mglass', ...activeSections(pathname, MANAGER_MGLASS))
-    if (inSection(pathname, B2B_PATHS))   open.push('b2b')
-    if (inSection(pathname, AI_PATHS))    open.push('ai', ...activeSections(pathname, OWNER_AI))
-  } else if (mode === 'production') {
-    if (inSection(pathname, ['/production-app', '/b2b-production'])) open.push('prod_shop')
-    if (inSection(pathname, ['/production-app/guide'])) open.push('prod_learn')
-  } else if (mode === 'ceo') {
-    if (inSection(pathname, ['/admin/ai-control-center', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
-    // /marketing/promo принадлежит «Продвижению», а не «Маркетингу» —
-    // иначе по общему префиксу раскроется чужая группа.
-    if (inSection(pathname, ['/marketing/promo', '/marketing/video-factory', '/marketing/media-library'])) open.push('promo')
-    else if (inSection(pathname, ['/marketing'])) open.push('marketing')
-    if (inSection(pathname, ['/vladislav', '/ai-stats', '/amo-analysis', '/admin/integrations'])) open.push('vladislav')
-    if (inSection(pathname, ['/admin/product-line', '/admin/b2b-presentation'])) open.push('productline')
-    if (inSection(pathname, ['/admin/pricing-manual', '/admin/owner-questionnaire', '/admin/roadmap', '/admin/infrastructure', '/admin/shower-images', '/admin/video-studio', '/admin/services', '/admin/quote-quality'])) open.push('system')
-  } else {
-    if (inSection(pathname, ['/admin/glass-prices', '/admin/b2b-rates', '/admin/cutouts', '/admin/mirror-lighting', '/admin/mirror-pricing', '/admin/mirror-frames', '/admin/facet', '/admin/materials', '/admin/services', '/admin/hardware', '/admin/shower-hardware', '/admin/loft-rates', '/admin/mirror-frame-rates', '/admin/railing-rates', '/admin/settings', '/admin/suppliers', '/admin/supplier-catalog', '/admin/procurement', '/purchasing'])) open.push('directories')
-    if (inSection(pathname, ['/admin/b2b-clients', '/admin/b2b-flow', '/admin/b2b-services', '/admin/b2b-surcharges', '/admin/sandblast-cost', '/admin/b2b-materials', '/admin/ai-b2b-quote'])) open.push('b2b')
-    if (inSection(pathname, ['/measure-requests', '/measure-calendar', '/measurer-cabinet', '/measurer-earnings', '/installations', '/inventory', '/admin/stock-control', '/admin/route-sheet', '/admin/brigades', '/admin/delivery-zones', '/admin/ideas', '/admin/b2b-access', '/admin/referrals', '/admin/referral-stats', '/admin/security', '/admin/activity', '/commercial/activity'])) open.push('operations', ...activeSections(pathname, ADMIN_OPERATIONS))
   }
   return open
 }
@@ -474,31 +447,6 @@ function autoOpenRole(pathname: string, role: Role): string[] {
   return open
 }
 
-function detectModeFromPath(pathname: string): ViewMode {
-  if (pathname.startsWith('/cfo')) return 'cfo'
-  if (pathname.startsWith('/measurer-cabinet') || pathname.startsWith('/measurer-earnings')) return 'measurer'
-  if (
-    pathname.startsWith('/b2b-orders') ||
-    pathname.startsWith('/production-app') ||
-    pathname.startsWith('/b2b-production')
-  ) return 'production'
-  if (
-    pathname.startsWith('/admin/ai-control-center') ||
-    pathname.startsWith('/admin/owner') || pathname.startsWith('/admin/dashboard') ||
-    pathname.startsWith('/admin/pnl')   || pathname.startsWith('/admin/analytics-mglass') ||
-    pathname.startsWith('/admin/bonus-center') || pathname.startsWith('/admin/sales-center') ||
-    pathname.startsWith('/admin/sales-control') ||
-    pathname.startsWith('/admin/b2b-development') || pathname.startsWith('/admin/org') ||
-    pathname.startsWith('/admin/users') || pathname.startsWith('/admin/product-line') ||
-    pathname.startsWith('/admin/b2b-presentation') || pathname.startsWith('/admin/roadmap') ||
-    pathname.startsWith('/admin/pricing-manual') || pathname.startsWith('/admin/owner-questionnaire') ||
-    pathname.startsWith('/admin/infrastructure') || pathname.startsWith('/admin/services') || pathname.startsWith('/admin/shower-images') || pathname.startsWith('/admin/video-studio') ||
-    pathname.startsWith('/marketing') || pathname.startsWith('/vladislav') ||
-    pathname.startsWith('/ai-stats')  || pathname.startsWith('/amo-analysis')
-  ) return 'ceo'
-  if (pathname.startsWith('/admin')) return 'admin'
-  return 'manager'
-}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -517,15 +465,16 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
 
   const isAdmin = role === 'admin'
 
-  const [viewMode, setViewMode]     = useState<ViewMode>('manager')
-  // Меню владельца по контурам (lib/nav/contours.ts); 'legacy' — прежние шесть режимов.
-  // Начальная вкладка — по адресу, ещё на сервере: иначе страница B2B мелькала вкладкой M-Glass до гидрации
-  const [contour, setContour]       = useState<Contour | 'legacy'>(() => contourFor(pathname ?? '/', 'mglass'))
+  // Режимы прежнего меню владельца ушли (08.12); у ролей без своей ветки — вид «Менеджер»
+  const [viewMode]                  = useState<ViewMode>('manager')
+  // Меню владельца по направлениям (lib/nav/contours.ts): восемь кнопок в два ряда.
+  // Начальная кнопка — по адресу, ещё на сервере: иначе страница B2B мелькала «Продажами» до гидрации
+  const [contour, setContour]       = useState<Contour>(() => contourFor(pathname ?? '/', 'sales'))
   // Закупщик с manager_workspace (Вера): две вкладки — Менеджер / Логист.
   const [buyerWs, setBuyerWs]       = useState<'manager' | 'logist'>('manager')
   // Сразу с разделами контура — иначе меню мелькает свёрнутым до гидрации
   const [open, setOpen]             = useState<Set<string>>(() =>
-    new Set(isAdmin ? contourOpen(pathname ?? '/', contourFor(pathname ?? '/', 'mglass')) : []))
+    new Set(isAdmin ? contourOpen(pathname ?? '/', contourFor(pathname ?? '/', 'sales')) : []))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [syncState, setSyncState]   = useState<SyncState>('idle')
   const [isLocalhost, setIsLocalhost] = useState(false)
@@ -534,14 +483,11 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsLocalhost(window.location.hostname === 'localhost')
     if (isAdmin) {
-      const saved = localStorage.getItem('sidebarMode') as ViewMode | null
-      const mode: ViewMode = saved ?? detectModeFromPath(pathname)
-      setViewMode(mode)
+      // Прежние значения ('mglass', 'ceo', 'legacy') — не направления: начинаем с «Продаж»
       const savedContour = localStorage.getItem('sidebarContour')
-      const c = savedContour === 'legacy' ? 'legacy'
-        : contourFor(pathname, savedContour === 'b2b' || savedContour === 'ceo' ? savedContour : 'mglass')
+      const c = contourFor(pathname, isContour(savedContour) ? savedContour : 'sales')
       setContour(c)
-      setOpen(new Set(c === 'legacy' ? autoOpenAdmin(pathname, mode) : contourOpen(pathname, c)))
+      setOpen(new Set(contourOpen(pathname, c)))
     } else if (role) {
       const base = autoOpenRole(pathname, role)
       if (role === 'buyer' && permissions.manager_workspace) {
@@ -555,15 +501,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (isAdmin && contour !== 'legacy') {
-      // Адрес из поиска или ссылки может лежать в другом контуре — вкладка идёт за ним
+    if (isAdmin) {
+      // Адрес из поиска или ссылки может лежать в другом направлении — кнопка идёт за ним
       const c = contourFor(pathname, contour)
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (c !== contour) setContour(c)
       const auto = contourOpen(pathname, c, c === contour)
-      if (auto.length) setOpen(prev => new Set([...prev, ...auto]))
-    } else if (isAdmin) {
-      const auto = autoOpenAdmin(pathname, viewMode)
       if (auto.length) setOpen(prev => new Set([...prev, ...auto]))
     } else if (role) {
       const auto = autoOpenRole(pathname, role)
@@ -574,16 +517,10 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   // Ранний return строго после всех хуков (rules-of-hooks)
   if (pathname?.endsWith('/print')) return null
 
-  function switchMode(mode: ViewMode) {
-    setViewMode(mode)
-    localStorage.setItem('sidebarMode', mode)
-    setOpen(new Set(autoOpenAdmin(pathname, mode)))
-  }
-
-  function switchContour(c: Contour | 'legacy') {
+  function switchContour(c: Contour) {
     setContour(c)
     localStorage.setItem('sidebarContour', c)
-    setOpen(new Set(c === 'legacy' ? autoOpenAdmin(pathname, viewMode) : contourOpen(pathname, c)))
+    setOpen(new Set(contourOpen(pathname, c)))
   }
 
   function switchBuyerWs(ws: 'manager' | 'logist') {
@@ -873,12 +810,8 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           )
         })}
         <div className="pt-3">
-          {accordion('rare', `Редкое · ${RARE.length}`, 'text-[#b8b8b2]', 'text-[#c4c4be]', RARE, activeCls)}
+          {accordion('rare', `Архив · ${RARE.length}`, 'text-[#b8b8b2]', 'text-[#c4c4be]', RARE, activeCls)}
         </div>
-        <button type="button" onClick={() => switchContour('legacy')}
-          className="w-full mt-2 px-2.5 py-[6px] rounded-md text-left text-[11px] text-[#b0b0aa] hover:text-[#6b6b66] hover:bg-[#f5f5f3] transition-colors">
-          ↺ Старое меню
-        </button>
       </>
     )
   }
@@ -989,8 +922,8 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       </>
     )
 
-    // Роли без своей ветки (office, logist…) проходят сюда же — контуры только у владельца
-    if (isAdmin && contour !== 'legacy') return renderContour(contour)
+    // Роли без своей ветки (office, logist…) проходят сюда же — направления только у владельца
+    if (isAdmin) return renderContour(contour)
 
     // Admin preview — manager view (shows everything, ignores permissions for admin)
     if (viewMode === 'manager') return (
@@ -1073,7 +1006,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   // ── JSX ─────────────────────────────────────────────────────────────────────
 
   // Замерщику — всегда; владельцу в режиме «Замерщик» — только на страницах замеров.
-  const measurerBar = role === 'measurer' || (isAdmin && contour === 'legacy' && viewMode === 'measurer' && MEASURER_TABS.some(t => active(t.href)))
+  const measurerBar = role === 'measurer'
 
   return (
     <>
@@ -1106,7 +1039,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
         <div className="border-b border-[#e4e4e0] flex-shrink-0">
           <div className="flex items-center">
           <Link href="/" onClick={() => setMobileOpen(false)}
-            className={`flex items-center gap-2.5 py-3 hover:bg-[#f5f5f3] transition-colors ${isAdmin && contour !== 'legacy' ? 'pl-4 pr-2 flex-shrink-0' : 'px-4 flex-1'}`}>
+            className={`flex items-center gap-2.5 py-3 hover:bg-[#f5f5f3] transition-colors px-4 flex-1`}>
             <div className="w-[26px] h-[26px] bg-[#111110] rounded-[6px] flex items-center justify-center flex-shrink-0">
               <span className="text-white text-[10px] font-bold tracking-tight">MG</span>
             </div>
@@ -1119,53 +1052,18 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
               )}
             </div>
           </Link>
-          {isAdmin && contour !== 'legacy' && (
-            <div role="tablist" aria-label="Контур" className="flex-1 min-w-0 mr-3 flex bg-[#efefec] rounded-[7px] p-[3px] gap-[2px]">
-              {(Object.keys(CONTOURS) as Contour[]).map(c => (
-                <button key={c} role="tab" aria-selected={contour === c} onClick={() => switchContour(c)}
-                  className={`flex-1 py-[4px] rounded-[5px] text-[10px] font-semibold whitespace-nowrap transition-all ${
-                    contour === c ? 'bg-white text-[#111110] shadow-sm' : 'text-[#9a9a95] hover:text-[#6b6b66]'
-                  }`}>
-                  {CONTOUR_LABEL[c]}
-                </button>
-              ))}
-            </div>
-          )}
           </div>
 
-          {isAdmin && contour === 'legacy' && (
-            <div className="px-3 pb-3">
-              <button type="button" onClick={() => switchContour(contourFor(pathname, 'mglass'))}
-                className="w-full py-[5px] rounded-[7px] bg-[#111110] text-white text-[10px] font-semibold hover:bg-[#2a2a28] transition-colors">
-                Новое меню: M-Glass · B2B · CEO
-              </button>
-            </div>
-          )}
-
-          {isAdmin && contour === 'legacy' && (
-            <div className="px-3 pb-3 space-y-[4px]">
-              {/* Два ряда: сверху — владельческие режимы, снизу — операционные */}
-              {([
-                [
-                  { v: 'ceo',        l: 'СЕО'      },
-                  { v: 'cfo',        l: 'CFO'      },
-                  { v: 'admin',      l: 'Админ'    },
-                ],
-                [
-                  { v: 'manager',    l: 'Менеджер' },
-                  { v: 'production', l: 'Произв.'  },
-                  { v: 'measurer',   l: 'Замерщик' },
-                ],
-              ] as { v: ViewMode; l: string }[][]).map((row, ri) => (
+          {isAdmin && (
+            <div role="tablist" aria-label="Направление" className="px-3 pb-3 space-y-[4px]">
+              {CONTOUR_ROWS.map((row, ri) => (
                 <div key={ri} className="flex bg-[#efefec] rounded-[7px] p-[3px] gap-[2px]">
-                  {row.map(({ v, l }) => (
-                    <button key={v} onClick={() => switchMode(v)}
-                      className={`flex-1 py-[4px] rounded-[5px] text-[10px] font-semibold transition-all ${
-                        viewMode === v
-                          ? 'bg-white text-[#111110] shadow-sm'
-                          : 'text-[#9a9a95] hover:text-[#6b6b66]'
+                  {row.map(c => (
+                    <button key={c} type="button" role="tab" aria-selected={contour === c} onClick={() => switchContour(c)}
+                      className={`flex-1 py-[4px] rounded-[5px] text-[10px] font-semibold whitespace-nowrap transition-all ${
+                        contour === c ? 'bg-white text-[#111110] shadow-sm' : 'text-[#9a9a95] hover:text-[#6b6b66]'
                       }`}>
-                      {l}
+                      {CONTOUR_LABEL[c]}
                     </button>
                   ))}
                 </div>
