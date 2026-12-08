@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import type { BoardColumn } from '@/lib/crm/pipelineBoard'
 import type { FeedEntry } from '@/lib/crm/dealFeed'
 import { isStuck } from '@/lib/crm/stuckDeals'
 import { loadJson } from '@/lib/toast'
 import AgentsLab from './AgentsLab'
 import { EASE, themeVars, type Theme } from '@/lib/design/tokens'
-import { type Card, ZONES, rub, fmtDue, nextAction, daysSince, TONE, rank, Avatar, IconBoard, IconList, IconSearch, IconSun, IconInbox, IconAlert, IconCal, IconFlag, IconPause, IconPhone, IconOpen, IconX, Spark, I, type IP } from './kit'
+import { type Card, ZONES, rub, fmtDue, nextAction, daysSince, TONE, rank, Avatar, IconBoard, IconList, IconSearch, IconSun, IconInbox, IconAlert, IconCal, IconFlag, IconPause, IconPhone, IconOpen, IconX, Spark, IconUser, IconHome, IconRub, IconClock, IconHash, IconTag } from './kit'
 
 // Версия для компьютера (08.12, референсы Attio): доска с карточками-строками, таблица, полная карточка
 // сделки — «Главное», лента, «Детали». Только чтение: лента — GET ленты сделки приложения; у сделок
@@ -79,6 +80,7 @@ export default function DesktopLab({ variant, theme, board, err, now }: { varian
         <Nav icon={<IconHome s={15} />} label="Объекты" />
         <Sect>ИИ</Sect>
         <Nav icon={<Spark s={15} />} label="Командный центр" active={page === 'agents'} onClick={() => setPage('agents')} />
+        <Link href="/crm/lab/kit" className="mt-0.5 flex h-7 items-center gap-2 rounded-[7px] px-2 text-[13px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]"><span className="grid w-4 place-items-center"><IconTag s={15} /></span>Дизайн-система</Link>
         <Sect>Виды</Sect>
         <Nav dot="var(--mg-label2)" label="Все открытые" active={quick === 'all' && !resp} onClick={() => { setPage('deals'); setQuick('all'); setResp(null) }} />
         {QUICK.map(x => <Nav key={x.id} dot={x.tone} label={x.label} count={count(x.id)} active={quick === x.id} onClick={() => { setPage('deals'); setQuick(quick === x.id ? 'all' : x.id) }} />)}
@@ -391,9 +393,3 @@ function AiPanel({ onClose }: { onClose: () => void }) {
   )
 }
 
-function IconUser({ s }: IP) { return <I s={s}><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></I> }
-function IconHome({ s }: IP) { return <I s={s}><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z" /></I> }
-function IconRub({ s }: IP) { return <I s={s}><path d="M8 20V4h6a4 4 0 010 8H6M6 16h9" /></I> }
-function IconClock({ s }: IP) { return <I s={s}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></I> }
-function IconHash({ s }: IP) { return <I s={s}><path d="M5 9h15M4 15h15M10 3L8 21M16 3l-2 18" /></I> }
-function IconTag({ s }: IP) { return <I s={s}><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="8" r="1.2" /></I> }
