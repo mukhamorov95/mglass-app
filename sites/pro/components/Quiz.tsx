@@ -12,12 +12,15 @@ import { readUtm } from "@/lib/utm";
 type KindChoice = Kind | "other";
 type Glass = "clear" | "extra" | "matte" | "tinted";
 
+// Первый шаг — само изделие с ценой «от»: человек сразу видит, сколько стоит каждое.
 const KINDS: { v: KindChoice; label: string; hint: string }[] = [
-  { v: "corner", label: "Уголок", hint: "Две стеклянные стороны в углу" },
-  { v: "niche", label: "В нишу", hint: "Прямая, от стены до стены" },
-  { v: "walkin", label: "Стационарная", hint: "Стекло без двери, walk-in" },
-  { v: "other", label: "Другой вариант", hint: "Шторка на ванну, трапеция, по проекту" },
+  { v: "walkin", label: "Стационарное стекло", hint: "Стекло без двери с трубой-стабилизатором (walk-in)" },
+  { v: "niche", label: "Душевая в нишу", hint: "Прямая, от стены до стены, с дверью" },
+  { v: "corner", label: "Угловая душевая", hint: "Две стеклянные стороны в углу, с дверью" },
+  { v: "other", label: "Другое", hint: "Шторка на ванну, трапеция, по вашему проекту" },
 ];
+
+const kindFrom = (k: KindChoice) => (k === "other" ? undefined : Math.min(...PRICES.filter((p) => p.kind === k).map((p) => p.from)));
 const OPENINGS: { v: Opening; label: string; hint: string }[] = [
   { v: "swing", label: "Распашная", hint: "Дверь на петлях" },
   { v: "sliding", label: "Раздвижная", hint: "Дверь едет вдоль стены, рельсов на полу нет" },
@@ -42,7 +45,7 @@ function goal(metrikaId: string, name: string, params?: Record<string, string>) 
 
 const rub = (n: number) => `${n.toLocaleString("ru-RU")} ₽`;
 
-function Option({ active, onClick, label, hint }: { active: boolean; onClick: () => void; label: string; hint: string }) {
+function Option({ active, onClick, label, hint, price }: { active: boolean; onClick: () => void; label: string; hint: string; price?: string }) {
   return (
     <button
       type="button"
@@ -52,6 +55,7 @@ function Option({ active, onClick, label, hint }: { active: boolean; onClick: ()
     >
       <span className="block font-semibold">{label}</span>
       <span className={`mt-1 block text-sm ${active ? "text-white/70" : "text-muted"}`}>{hint}</span>
+      {price && <span className={`mt-2 block text-sm font-bold tabular-nums ${active ? "text-white" : "text-ink"}`}>{price}</span>}
     </button>
   );
 }
@@ -173,11 +177,22 @@ export function Quiz({
 
       {current === "kind" && (
         <fieldset>
-          <legend className="mb-3 text-lg font-semibold">Вид перегородки?</legend>
+          <legend className="mb-1 text-lg font-semibold">Что нужно?</legend>
+          <p className="mb-3 text-sm text-muted">Цена с замером и монтажом. Уточним её за пару шагов.</p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {KINDS.map((o) => (
-              <Option key={o.v} active={kind === o.v} onClick={() => { setKind(o.v); if (o.v !== "corner" && o.v !== "niche") setOpening(null); }} label={o.label} hint={o.hint} />
-            ))}
+            {KINDS.map((o) => {
+              const f = kindFrom(o.v);
+              return (
+                <Option
+                  key={o.v}
+                  active={kind === o.v}
+                  onClick={() => { setKind(o.v); if (o.v !== "corner" && o.v !== "niche") setOpening(null); }}
+                  label={o.label}
+                  hint={o.hint}
+                  price={f ? `от ${rub(f)}` : "по проекту"}
+                />
+              );
+            })}
           </div>
         </fieldset>
       )}
@@ -235,6 +250,7 @@ export function Quiz({
               <div className="mt-1 text-3xl font-bold tabular-nums">от {rub(price.from)}</div>
               <p className="mt-2 text-sm text-ink/75">
                 Пример: {price.size}, {PRICE_TERMS}.
+                {kind === "walkin" ? " В комплекте: закалённое стекло, П-профиль, труба-стабилизатор 30 × 10 с креплением к стене." : ""}
                 {glass && glass !== "clear" ? " Осветлённое, матовое или тонированное стекло стоит дороже — посчитаем точно." : ""}
                 {" "}Точную цену по вашим размерам назовём после замера.
               </p>

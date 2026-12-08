@@ -25,6 +25,8 @@ export const PRICES: Row[] = [
   { kind: "corner", opening: "swing", tier: "premium", model: "М7", size: "900 × 900 × 2000 мм", engine: 121360, from: 121400 },
   { kind: "corner", opening: "sliding", tier: "budget", model: "М8", size: "1000 × 1000 × 2000 мм", engine: 113050, from: 113100 },
   { kind: "corner", opening: "sliding", tier: "premium", model: "М8", size: "1000 × 1000 × 2000 мм", engine: 137470, from: 137500 },
-  { kind: "walkin", opening: null, tier: "budget", model: "М1", size: "1000 × 2000 мм", engine: 40020, from: 40100 },
-  { kind: "walkin", opening: null, tier: "premium", model: "М1", size: "1000 × 2000 мм", engine: 45260, from: 45300 },
+  // М1 — стекло 1000 × 2000 мм (ширина проёма 1613: стекло занимает 0,62 проёма), П-профиль, труба 30 × 10
+  // с креплением к стене и держателем стекла — базовое изделие по слову владельца 08.12.2026.
+  { kind: "walkin", opening: null, tier: "budget", model: "М1", size: "стекло 1000 × 2000 мм", engine: 45320, from: 45400 },
+  { kind: "walkin", opening: null, tier: "premium", model: "М1", size: "стекло 1000 × 2000 мм", engine: 51970, from: 52000 },
 ];
