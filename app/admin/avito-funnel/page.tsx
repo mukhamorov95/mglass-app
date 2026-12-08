@@ -112,7 +112,7 @@ export default async function AvitoFunnelPage() {
           <Bars title="По статусу" data={dist(leads, l => l.status)} total={total} />
         </div>
 
-        <Link href="/admin/ai-control-center" className="inline-block text-[12px] text-[#6b6b66] hover:text-[#111110]">← AI Control Center</Link>
+        <Link href="/admin/agents" className="inline-block text-[12px] text-[#6b6b66] hover:text-[#111110]">← ИИ-агенты</Link>
       </div>
     </div>
   )

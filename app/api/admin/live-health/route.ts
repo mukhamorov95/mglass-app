@@ -6,7 +6,7 @@ import { runLiveChecks } from '@/lib/health/liveChecks'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-// «Всё ли работает» для AI Control Center: живые проверки, только владельцу.
+// «Всё ли работает» для экрана /admin/health-check: живые проверки, только владельцу.
 export async function GET() {
   const guard = await requireOwner()
   if (guard instanceof NextResponse) return guard

@@ -13,7 +13,7 @@ import {
   MANAGER_AMO, MANAGER_MGLASS, MANAGER_B2B, OWNER_AI, isGroup, isSection, visibleFor,
   type NavItem, type NavEntry, type NavSection,
 } from '@/lib/nav/managerMenu'
-import { CONTOURS, CONTOUR_LABEL, RARE, contourFor, groupBlocks, groupOf, openGroups, type Contour } from '@/lib/nav/contours'
+import { CONTOUR_LABEL, CONTOUR_ROWS, CONTOURS, RARE, contourFor, groupBlocks, groupOf, isContour, openGroups, type Contour } from '@/lib/nav/contours'
 
 type Props = { userEmail: string; role: Role | null; permissions?: UserPermissions; canViewMoney?: boolean; referralRate?: number | null }
 type SyncState = 'idle' | 'loading' | 'ok' | 'error'
@@ -23,7 +23,7 @@ type ViewMode = 'manager' | 'admin' | 'ceo' | 'cfo' | 'production' | 'measurer'
 const ROLE_CAPTION: Partial<Record<Role, string>> = {
   manager: 'Менеджер', production: 'Производство', seo: 'SEO', cfo: 'CFO', commercial: 'Коммерческий',
   ceo: 'CEO', buyer: 'Закупки', measurer: 'Замерщик', accountant: 'Бухгалтерия',
-  office: 'Офис', logist: 'Логистика', partner: 'Партнёр',
+  office: 'Офис', logist: 'Логистика', partner: 'Партнёр', installer: 'Монтажник',
 }
 
 // ─── Buyer role ───────────────────────────────────────────────────────────────
@@ -193,7 +193,7 @@ const ADMIN_SYSTEM: NavItem[] = [
   // Мерилка обучения: без неё эффект ролика не отличить от того, что на неделе
   // просто пришли другие чертежи.
   { href: '/admin/quote-quality',       label: 'Полнота просчёта', icon: '📐' },
-  { href: '/admin/agents',              label: 'AI-агенты',      icon: '⚡' },
+  { href: '/admin/agents',              label: 'ИИ-агенты',      icon: '⚡' },
   { href: '/admin/architecture',        label: 'Карта данных',   icon: '🗺️' },
 ]
 
@@ -254,6 +254,8 @@ const ADMIN_OPERATIONS: NavEntry[] = [
     { href: '/measurer-earnings', label: 'Заработок замерщиков', icon: '💰' },
   ] },
   { href: '/installations',       label: 'Монтажи',          icon: '🔧' },
+  { href: '/installers',          label: 'Монтажники',       icon: '🪛' },
+  { href: '/installer',           label: 'Кабинет монтажника', icon: '🧰' },
   { href: '/inventory',            label: 'Склад',           icon: '🏬' },
   { href: '/admin/route-sheet',    label: 'Маршрутный лист', icon: '🚚' },
   { href: '/admin/brigades',       label: 'Бригады',         icon: '👷' },
@@ -342,7 +344,6 @@ const PRODUCTION_NAV_REFERRAL: NavItem[] = [
 // Аналитика, Bonus Center, Sales Center, Финдиректор (есть в CFO), B2B Development —
 // по ссылке открываются. Страницы, куда вели только плитки Owner Center, — здесь и в B2B.
 const OWNER_CENTER: NavItem[] = [
-  { href: '/admin/ai-control-center',     label: 'AI Control Center', icon: '🎛️' },
   { href: '/admin/owner-tasks',           label: 'Задачи владельца',  icon: '📋' },
   { href: '/cfo',                         label: 'CFO Center',        icon: '💼' },
   { href: '/admin/sales-control',         label: 'Контроль продаж',   icon: '🎯' },
@@ -384,7 +385,6 @@ const hrefsOf = (entries: NavEntry[]): string[] =>
 // Аккордеон раскрывается на любом адресе своего меню, плюс карточки сделок
 const MGLASS_PATHS = [...hrefsOf(MANAGER_MGLASS), '/deal']
 const B2B_PATHS = [...hrefsOf(MANAGER_B2B), '/b2b-deal', '/manager-dashboard']
-const AI_PATHS = [...hrefsOf(OWNER_AI), '/ai']
 
 function inSection(pathname: string, paths: string[]): boolean {
   return paths.some(p => pathname === p || pathname.startsWith(p + '/'))
@@ -398,7 +398,7 @@ function activeSections(pathname: string, entries: NavEntry[]): string[] {
     .map(sec => `sec:${sec.sectionLabel}`)
 }
 
-// Раскрытые подменю контура: то, где лежит адрес, и «Редкое», если адрес оттуда. Разделы
+// Раскрытые подменю направления: то, где лежит адрес, и «Архив», если адрес оттуда. Разделы
 // («Продажи», «Производство»…) — при входе по OPEN_GROUPS, при переходе — только раздел
 // открытой страницы: свёрнутое владельцем не раскрывается обратно на каждом клике.
 function contourOpen(pathname: string, c: Contour, withDefaults = true): string[] {
@@ -408,32 +408,6 @@ function contourOpen(pathname: string, c: Contour, withDefaults = true): string[
   else {
     const g = groupOf(pathname, CONTOURS[c])
     if (g !== null) open.push(`grp:${g}`)
-  }
-  return open
-}
-
-function autoOpenAdmin(pathname: string, mode: ViewMode): string[] {
-  const open: string[] = []
-  if (mode === 'manager') {
-    if (inSection(pathname, MGLASS_PATHS)) open.push('mglass', ...activeSections(pathname, MANAGER_MGLASS))
-    if (inSection(pathname, B2B_PATHS))   open.push('b2b')
-    if (inSection(pathname, AI_PATHS))    open.push('ai', ...activeSections(pathname, OWNER_AI))
-  } else if (mode === 'production') {
-    if (inSection(pathname, ['/production-app', '/b2b-production'])) open.push('prod_shop')
-    if (inSection(pathname, ['/production-app/guide'])) open.push('prod_learn')
-  } else if (mode === 'ceo') {
-    if (inSection(pathname, ['/admin/ai-control-center', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
-    // /marketing/promo принадлежит «Продвижению», а не «Маркетингу» —
-    // иначе по общему префиксу раскроется чужая группа.
-    if (inSection(pathname, ['/marketing/promo', '/marketing/video-factory', '/marketing/media-library'])) open.push('promo')
-    else if (inSection(pathname, ['/marketing'])) open.push('marketing')
-    if (inSection(pathname, ['/vladislav', '/ai-stats', '/amo-analysis', '/admin/integrations'])) open.push('vladislav')
-    if (inSection(pathname, ['/admin/product-line', '/admin/b2b-presentation'])) open.push('productline')
-    if (inSection(pathname, ['/admin/pricing-manual', '/admin/owner-questionnaire', '/admin/roadmap', '/admin/infrastructure', '/admin/shower-images', '/admin/video-studio', '/admin/services', '/admin/quote-quality'])) open.push('system')
-  } else {
-    if (inSection(pathname, ['/admin/glass-prices', '/admin/b2b-rates', '/admin/cutouts', '/admin/mirror-lighting', '/admin/mirror-pricing', '/admin/mirror-frames', '/admin/facet', '/admin/materials', '/admin/services', '/admin/hardware', '/admin/shower-hardware', '/admin/loft-rates', '/admin/mirror-frame-rates', '/admin/railing-rates', '/admin/settings', '/admin/suppliers', '/admin/supplier-catalog', '/admin/procurement', '/purchasing'])) open.push('directories')
-    if (inSection(pathname, ['/admin/b2b-clients', '/admin/b2b-flow', '/admin/b2b-services', '/admin/b2b-surcharges', '/admin/sandblast-cost', '/admin/b2b-materials', '/admin/ai-b2b-quote'])) open.push('b2b')
-    if (inSection(pathname, ['/measure-requests', '/measure-calendar', '/measurer-cabinet', '/measurer-earnings', '/installations', '/inventory', '/admin/stock-control', '/admin/route-sheet', '/admin/brigades', '/admin/delivery-zones', '/admin/ideas', '/admin/b2b-access', '/admin/referrals', '/admin/referral-stats', '/admin/security', '/admin/activity', '/commercial/activity'])) open.push('operations', ...activeSections(pathname, ADMIN_OPERATIONS))
   }
   return open
 }
@@ -467,38 +441,13 @@ function autoOpenRole(pathname: string, role: Role): string[] {
     else if (inSection(pathname, ['/marketing'])) open.push('marketing')
     if (inSection(pathname, ['/ai-assistant', '/kp-generator', '/vladislav'])) open.push('ai')
   } else if (role === 'ceo') {
-    if (inSection(pathname, ['/admin/ai-control-center', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
+    if (inSection(pathname, ['/admin/agents', '/admin/owner-tasks', '/admin/avito-funnel', '/admin/sales-control', '/admin/org', '/admin/users', '/admin/access-check', '/admin/activity-log', '/production-app'])) open.push('owner')
     if (inSection(pathname, ['/b2b-analytics', '/vladislav', '/marketing', '/ai-stats', '/amo-analysis', '/ai-sales'])) open.push('analytics')
     if (inSection(pathname, ['/admin/pricing-manual', '/admin/owner-questionnaire', '/admin/roadmap'])) open.push('system')
   }
   return open
 }
 
-function detectModeFromPath(pathname: string): ViewMode {
-  if (pathname.startsWith('/cfo')) return 'cfo'
-  if (pathname.startsWith('/measurer-cabinet') || pathname.startsWith('/measurer-earnings')) return 'measurer'
-  if (
-    pathname.startsWith('/b2b-orders') ||
-    pathname.startsWith('/production-app') ||
-    pathname.startsWith('/b2b-production')
-  ) return 'production'
-  if (
-    pathname.startsWith('/admin/ai-control-center') ||
-    pathname.startsWith('/admin/owner') || pathname.startsWith('/admin/dashboard') ||
-    pathname.startsWith('/admin/pnl')   || pathname.startsWith('/admin/analytics-mglass') ||
-    pathname.startsWith('/admin/bonus-center') || pathname.startsWith('/admin/sales-center') ||
-    pathname.startsWith('/admin/sales-control') ||
-    pathname.startsWith('/admin/b2b-development') || pathname.startsWith('/admin/org') ||
-    pathname.startsWith('/admin/users') || pathname.startsWith('/admin/product-line') ||
-    pathname.startsWith('/admin/b2b-presentation') || pathname.startsWith('/admin/roadmap') ||
-    pathname.startsWith('/admin/pricing-manual') || pathname.startsWith('/admin/owner-questionnaire') ||
-    pathname.startsWith('/admin/infrastructure') || pathname.startsWith('/admin/services') || pathname.startsWith('/admin/shower-images') || pathname.startsWith('/admin/video-studio') ||
-    pathname.startsWith('/marketing') || pathname.startsWith('/vladislav') ||
-    pathname.startsWith('/ai-stats')  || pathname.startsWith('/amo-analysis')
-  ) return 'ceo'
-  if (pathname.startsWith('/admin')) return 'admin'
-  return 'manager'
-}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -517,15 +466,16 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
 
   const isAdmin = role === 'admin'
 
-  const [viewMode, setViewMode]     = useState<ViewMode>('manager')
-  // Меню владельца по контурам (lib/nav/contours.ts); 'legacy' — прежние шесть режимов.
-  // Начальная вкладка — по адресу, ещё на сервере: иначе страница B2B мелькала вкладкой M-Glass до гидрации
-  const [contour, setContour]       = useState<Contour | 'legacy'>(() => contourFor(pathname ?? '/', 'mglass'))
+  // Режимы прежнего меню владельца ушли (08.12); у ролей без своей ветки — вид «Менеджер»
+  const [viewMode]                  = useState<ViewMode>('manager')
+  // Меню владельца по направлениям (lib/nav/contours.ts): восемь кнопок в два ряда.
+  // Начальная кнопка — по адресу, ещё на сервере: иначе страница B2B мелькала «Продажами» до гидрации
+  const [contour, setContour]       = useState<Contour>(() => contourFor(pathname ?? '/', 'sales'))
   // Закупщик с manager_workspace (Вера): две вкладки — Менеджер / Логист.
   const [buyerWs, setBuyerWs]       = useState<'manager' | 'logist'>('manager')
   // Сразу с разделами контура — иначе меню мелькает свёрнутым до гидрации
   const [open, setOpen]             = useState<Set<string>>(() =>
-    new Set(isAdmin ? contourOpen(pathname ?? '/', contourFor(pathname ?? '/', 'mglass')) : []))
+    new Set(isAdmin ? contourOpen(pathname ?? '/', contourFor(pathname ?? '/', 'sales')) : []))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [syncState, setSyncState]   = useState<SyncState>('idle')
   const [isLocalhost, setIsLocalhost] = useState(false)
@@ -534,14 +484,11 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsLocalhost(window.location.hostname === 'localhost')
     if (isAdmin) {
-      const saved = localStorage.getItem('sidebarMode') as ViewMode | null
-      const mode: ViewMode = saved ?? detectModeFromPath(pathname)
-      setViewMode(mode)
+      // Прежние значения ('mglass', 'ceo', 'legacy') — не направления: начинаем с «Продаж»
       const savedContour = localStorage.getItem('sidebarContour')
-      const c = savedContour === 'legacy' ? 'legacy'
-        : contourFor(pathname, savedContour === 'b2b' || savedContour === 'ceo' ? savedContour : 'mglass')
+      const c = contourFor(pathname, isContour(savedContour) ? savedContour : 'sales')
       setContour(c)
-      setOpen(new Set(c === 'legacy' ? autoOpenAdmin(pathname, mode) : contourOpen(pathname, c)))
+      setOpen(new Set(contourOpen(pathname, c)))
     } else if (role) {
       const base = autoOpenRole(pathname, role)
       if (role === 'buyer' && permissions.manager_workspace) {
@@ -555,15 +502,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (isAdmin && contour !== 'legacy') {
-      // Адрес из поиска или ссылки может лежать в другом контуре — вкладка идёт за ним
+    if (isAdmin) {
+      // Адрес из поиска или ссылки может лежать в другом направлении — кнопка идёт за ним
       const c = contourFor(pathname, contour)
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (c !== contour) setContour(c)
       const auto = contourOpen(pathname, c, c === contour)
-      if (auto.length) setOpen(prev => new Set([...prev, ...auto]))
-    } else if (isAdmin) {
-      const auto = autoOpenAdmin(pathname, viewMode)
       if (auto.length) setOpen(prev => new Set([...prev, ...auto]))
     } else if (role) {
       const auto = autoOpenRole(pathname, role)
@@ -574,16 +518,10 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   // Ранний return строго после всех хуков (rules-of-hooks)
   if (pathname?.endsWith('/print')) return null
 
-  function switchMode(mode: ViewMode) {
-    setViewMode(mode)
-    localStorage.setItem('sidebarMode', mode)
-    setOpen(new Set(autoOpenAdmin(pathname, mode)))
-  }
-
-  function switchContour(c: Contour | 'legacy') {
+  function switchContour(c: Contour) {
     setContour(c)
     localStorage.setItem('sidebarContour', c)
-    setOpen(new Set(c === 'legacy' ? autoOpenAdmin(pathname, viewMode) : contourOpen(pathname, c)))
+    setOpen(new Set(contourOpen(pathname, c)))
   }
 
   function switchBuyerWs(ws: 'manager' | 'logist') {
@@ -632,12 +570,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       key={item.href}
       href={item.href}
       onClick={() => setMobileOpen(false)}
-      className={`flex items-center gap-2 py-[6px] rounded-md text-[13px] transition-colors ${
+      className={`flex items-center gap-2 py-[6px] rounded-[8px] text-[13px] transition-colors ${
         item.indent ? 'pl-7 pr-2.5' : 'px-2.5'
       } ${
         active(item.href)
           ? activeCls
-          : 'text-[#6b6b66] hover:bg-[#f5f5f3] hover:text-[#111110]'
+          : 'text-[#3c3c43b3] hover:bg-[#78788014] hover:text-[#1c1c1e]'
       }`}
     >
       <span className="text-[13px] w-4 flex-shrink-0 text-center leading-none opacity-75">{item.icon}</span>
@@ -660,7 +598,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <div key={id}>
         <button
           onClick={() => toggle(id)}
-          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-md hover:bg-[#f5f5f3] transition-colors"
+          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-[8px] hover:bg-[#78788014] transition-colors"
         >
           <span className={`text-[10px] font-bold uppercase tracking-widest ${labelCls}`}>{label}</span>
           <svg
@@ -674,7 +612,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           <div className="mt-0.5 space-y-px">
             {entries.map((entry, idx) =>
               isGroup(entry) ? (
-                <div key={`group-${idx}`} className="px-2.5 pt-2 pb-0.5 text-[9px] font-bold uppercase tracking-widest text-[#b8b8b2]">
+                <div key={`group-${idx}`} className="px-2.5 pt-2 pb-0.5 text-[9px] font-bold uppercase tracking-widest text-[#3c3c4366]">
                   {entry.groupLabel}
                 </div>
               ) : isSection(entry) ? (
@@ -698,17 +636,17 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     return (
       <div key={key}>
         <button onClick={() => toggle(key)}
-          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-md hover:bg-[#f5f5f3] transition-colors">
+          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-[8px] hover:bg-[#78788014] transition-colors">
           <span className="flex items-center gap-2 min-w-0">
             <span className="text-[13px] leading-none">{sec.icon}</span>
-            <span className={`text-[13px] truncate ${hasActive ? 'font-semibold text-[#111110]' : 'text-[#6b6b66]'}`}>{sec.sectionLabel}</span>
+            <span className={`text-[13px] truncate ${hasActive ? 'font-semibold text-[#1c1c1e]' : 'text-[#3c3c43b3]'}`}>{sec.sectionLabel}</span>
           </span>
-          <svg className={`w-3 h-3 text-[#c4c4be] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+          <svg className={`w-3 h-3 text-[#3c3c4366] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
             fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
           </svg>
         </button>
-        {isOpen && <div className="ml-3 mt-0.5 space-y-px border-l border-[#f0f0ec] pl-1.5">{sec.items.map(i => navItem(i, activeCls))}</div>}
+        {isOpen && <div className="ml-3 mt-0.5 space-y-px border-l border-[#3c3c431a] pl-1.5">{sec.items.map(i => navItem(i, activeCls))}</div>}
       </div>
     )
   }
@@ -718,7 +656,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   const workspaceAccordion = (
     id: string,
     label: string,
-    dot: string,       // dot color class, e.g. 'bg-[#111110]' or 'bg-orange-500'
+    dot: string,       // dot color class, e.g. 'bg-[#1c1c1e]' or 'bg-orange-500'
     labelCls: string,
     entries: NavEntry[],
     activeCls: string,
@@ -728,14 +666,14 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <div key={id} className="mb-1">
         <button
           onClick={() => toggle(id)}
-          className="w-full flex items-center justify-between px-2.5 py-[7px] rounded-md hover:bg-[#f5f5f3] transition-colors group"
+          className="w-full flex items-center justify-between px-2.5 py-[7px] rounded-[8px] hover:bg-[#78788014] transition-colors group"
         >
           <div className="flex items-center gap-2">
             <span className={`w-[6px] h-[6px] rounded-full flex-shrink-0 ${dot}`} />
             <span className={`text-[13px] font-semibold tracking-[-0.01em] ${labelCls}`}>{label}</span>
           </div>
           <svg
-            className={`w-3 h-3 text-[#c4c4be] group-hover:text-[#9a9a95] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+            className={`w-3 h-3 text-[#3c3c4366] group-hover:text-[#3c3c4399] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
             fill="none" viewBox="0 0 24 24" stroke="currentColor"
           >
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
@@ -745,7 +683,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           <div className="mt-0.5 space-y-px ml-0.5">
             {entries.map((entry, idx) =>
               isGroup(entry) ? (
-                <div key={`group-${idx}`} className="px-2.5 pt-3 pb-1 text-[9px] font-bold uppercase tracking-widest text-[#b8b8b2]">
+                <div key={`group-${idx}`} className="px-2.5 pt-3 pb-1 text-[9px] font-bold uppercase tracking-widest text-[#3c3c4366]">
                   {entry.groupLabel}
                 </div>
               ) : isSection(entry) ? (
@@ -794,17 +732,17 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     return (
       <>
         <div className="space-y-px mb-2">
-          {MANAGER_AMO.map(item => navItem(item, 'bg-[#f0f0ec] text-[#111110] font-medium'))}
+          {MANAGER_AMO.map(item => navItem(item, 'bg-[#3c3c431a] text-[#1c1c1e] font-medium'))}
         </div>
-        <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+        <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         {permissions.see_mglass && workspaceAccordion(
           'mglass', 'MGlass',
-          'bg-[#111110]', 'text-[#111110]',
+          'bg-[#1c1c1e]', 'text-[#1c1c1e]',
           mglassNav,
-          'bg-[#f0f0ec] text-[#111110] font-medium',
+          'bg-[#3c3c431a] text-[#1c1c1e] font-medium',
         )}
         {permissions.see_mglass && permissions.see_b2b && (
-          <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+          <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         )}
         {permissions.see_b2b && workspaceAccordion(
           'b2b', 'B2B',
@@ -850,7 +788,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   }
 
   function renderContour(c: Contour) {
-    const activeCls = 'bg-[#efefec] text-[#111110] font-medium'
+    const activeCls = 'bg-[#7878801f] text-[#1c1c1e] font-medium'
     return (
       <>
         {groupBlocks(CONTOURS[c]).map(block => {
@@ -861,9 +799,9 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           return (
             <div key={key}>
               <button type="button" onClick={() => toggle(key)} aria-expanded={isOpen}
-                className="w-full flex items-center justify-between px-2.5 pt-3 pb-1 rounded-md text-[9px] font-bold uppercase tracking-widest text-[#b8b8b2] hover:text-[#6b6b66] transition-colors">
+                className="w-full flex items-center justify-between px-2.5 pt-3 pb-1 rounded-[8px] text-[9px] font-bold uppercase tracking-widest text-[#3c3c4366] hover:text-[#3c3c43b3] transition-colors">
                 <span>{block.label}</span>
-                <svg className={`w-3 h-3 text-[#c4c4be] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+                <svg className={`w-3 h-3 text-[#3c3c4366] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
                   fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
                 </svg>
@@ -873,12 +811,8 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           )
         })}
         <div className="pt-3">
-          {accordion('rare', `Редкое · ${RARE.length}`, 'text-[#b8b8b2]', 'text-[#c4c4be]', RARE, activeCls)}
+          {accordion('rare', `Архив · ${RARE.length}`, 'text-[#3c3c4366]', 'text-[#3c3c4366]', RARE, activeCls)}
         </div>
-        <button type="button" onClick={() => switchContour('legacy')}
-          className="w-full mt-2 px-2.5 py-[6px] rounded-md text-left text-[11px] text-[#b0b0aa] hover:text-[#6b6b66] hover:bg-[#f5f5f3] transition-colors">
-          ↺ Старое меню
-        </button>
       </>
     )
   }
@@ -904,6 +838,16 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {navItem({ href: '/measurer-cabinet',  label: 'Кабинет замерщика', icon: '📏' }, 'bg-indigo-50 text-indigo-700 font-medium')}
           {navItem({ href: '/measure-calendar',  label: 'Календарь замеров', icon: '🗓️' }, 'bg-indigo-50 text-indigo-700 font-medium')}
           {navItem({ href: '/measurer-earnings', label: 'Заработок',         icon: '💰' }, 'bg-indigo-50 text-indigo-700 font-medium')}
+        </div>
+      </>
+    )
+
+    // Монтажник: только свой кабинет — неделя вперёд и своя статистика
+    if (role === 'installer') return (
+      <>
+        <div className="px-2.5 pt-1 pb-1.5 text-[9px] font-bold uppercase tracking-widest text-sky-700">Монтаж</div>
+        <div className="space-y-px">
+          {navItem({ href: '/installer', label: 'Мои выезды', icon: '🧰' }, 'bg-sky-50 text-sky-800 font-medium')}
         </div>
       </>
     )
@@ -945,11 +889,11 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       // Вера: две вкладки — Менеджер (слева) / Логист (справа).
       return (
         <>
-          <div className="flex bg-[#efefec] rounded-[7px] p-[3px] gap-[2px] mb-2">
+          <div className="flex bg-[#7878801f] rounded-[7px] p-[3px] gap-[2px] mb-2">
             {([['manager', 'Менеджер'], ['logist', 'Логист']] as const).map(([v, l]) => (
               <button key={v} onClick={() => switchBuyerWs(v)}
                 className={`flex-1 py-[5px] rounded-[5px] text-[11px] font-semibold transition-all ${
-                  buyerWs === v ? 'bg-white text-[#111110] shadow-sm' : 'text-[#9a9a95] hover:text-[#6b6b66]'
+                  buyerWs === v ? 'bg-white text-[#1c1c1e] shadow-sm' : 'text-[#3c3c4399] hover:text-[#3c3c43b3]'
                 }`}>
                 {l}
               </button>
@@ -985,30 +929,30 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <>
         {accordion('owner',     'Owner Center', 'text-purple-600', 'text-purple-400', OWNER_CENTER,  'bg-purple-50 text-purple-700 font-medium')}
         {accordion('analytics', 'Аналитика',    'text-blue-600',   'text-blue-400',   CEO_ANALYTICS, 'bg-blue-50 text-blue-700 font-medium')}
-        {accordion('system',    'Система',      'text-[#6b6b66]',  'text-[#c4c4be]',  CEO_SYSTEM,    'bg-[#f5f5f3] text-[#111110] font-medium')}
+        {accordion('system',    'Система',      'text-[#3c3c43b3]',  'text-[#3c3c4366]',  CEO_SYSTEM,    'bg-[#78788014] text-[#1c1c1e] font-medium')}
       </>
     )
 
-    // Роли без своей ветки (office, logist…) проходят сюда же — контуры только у владельца
-    if (isAdmin && contour !== 'legacy') return renderContour(contour)
+    // Роли без своей ветки (office, logist…) проходят сюда же — направления только у владельца
+    if (isAdmin) return renderContour(contour)
 
     // Admin preview — manager view (shows everything, ignores permissions for admin)
     if (viewMode === 'manager') return (
       <>
         {workspaceAccordion(
           'mglass', 'MGlass',
-          'bg-[#111110]', 'text-[#111110]',
+          'bg-[#1c1c1e]', 'text-[#1c1c1e]',
           MANAGER_MGLASS,
-          'bg-[#f0f0ec] text-[#111110] font-medium',
+          'bg-[#3c3c431a] text-[#1c1c1e] font-medium',
         )}
-        <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+        <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         {workspaceAccordion(
           'b2b', 'B2B',
           'bg-orange-400', 'text-[#c2600a]',
           MANAGER_B2B,
           'bg-[#fff1e8] text-[#c2410c] font-medium',
         )}
-        <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+        <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         {workspaceAccordion(
           'ai', 'AI',
           'bg-violet-500', 'text-violet-700',
@@ -1034,7 +978,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
         {accordion('marketing',   'Маркетинг',    'text-rose-600',   'text-rose-400',   MARKETING_CENTER,   'bg-rose-50 text-rose-700 font-medium')}
         {accordion('vladislav',   'Vladislav AI', 'text-indigo-600', 'text-indigo-400', ADMIN_VLADISLAV,    'bg-indigo-50 text-indigo-700 font-medium')}
         {accordion('productline', 'Product Line', 'text-violet-600', 'text-violet-400', ADMIN_PRODUCT_LINE, 'bg-violet-50 text-violet-700 font-medium')}
-        {accordion('system',      'Система',      'text-[#6b6b66]',  'text-[#c4c4be]',  ADMIN_SYSTEM,       'bg-[#f5f5f3] text-[#111110] font-medium')}
+        {accordion('system',      'Система',      'text-[#3c3c43b3]',  'text-[#3c3c4366]',  ADMIN_SYSTEM,       'bg-[#78788014] text-[#1c1c1e] font-medium')}
       </>
     )
 
@@ -1063,9 +1007,9 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     // Admin directories view
     return (
       <>
-        {accordion('directories', 'Справочники', 'text-[#6b6b66]', 'text-[#c4c4be]', ADMIN_DIRECTORIES, 'bg-[#f5f5f3] text-[#111110] font-medium')}
-        {accordion('b2b',         'B2B',         'text-[#6b6b66]', 'text-[#c4c4be]', ADMIN_B2B,         'bg-[#f5f5f3] text-[#111110] font-medium')}
-        {accordion('operations',  'Операции',    'text-[#6b6b66]', 'text-[#c4c4be]', ADMIN_OPERATIONS,  'bg-[#f5f5f3] text-[#111110] font-medium')}
+        {accordion('directories', 'Справочники', 'text-[#3c3c43b3]', 'text-[#3c3c4366]', ADMIN_DIRECTORIES, 'bg-[#78788014] text-[#1c1c1e] font-medium')}
+        {accordion('b2b',         'B2B',         'text-[#3c3c43b3]', 'text-[#3c3c4366]', ADMIN_B2B,         'bg-[#78788014] text-[#1c1c1e] font-medium')}
+        {accordion('operations',  'Операции',    'text-[#3c3c43b3]', 'text-[#3c3c4366]', ADMIN_OPERATIONS,  'bg-[#78788014] text-[#1c1c1e] font-medium')}
       </>
     )
   }
@@ -1073,7 +1017,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   // ── JSX ─────────────────────────────────────────────────────────────────────
 
   // Замерщику — всегда; владельцу в режиме «Замерщик» — только на страницах замеров.
-  const measurerBar = role === 'measurer' || (isAdmin && contour === 'legacy' && viewMode === 'measurer' && MEASURER_TABS.some(t => active(t.href)))
+  const measurerBar = role === 'measurer'
 
   return (
     <>
@@ -1084,9 +1028,9 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <button
         aria-label="Открыть меню"
         onClick={() => setMobileOpen(v => !v)}
-        className="fixed top-3.5 left-3.5 z-50 lg:hidden w-8 h-8 flex items-center justify-center bg-white border border-[#e4e4e0] rounded-lg shadow-sm"
+        className="fixed top-3.5 left-3.5 z-50 lg:hidden w-8 h-8 flex items-center justify-center bg-white border border-[#3c3c431f] rounded-lg shadow-sm"
       >
-        <svg className="w-4 h-4 text-[#4b4b47]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-4 h-4 text-[#3c3c43cc]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           {mobileOpen
             ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
             : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}   d="M4 6h16M4 12h16M4 18h16" />
@@ -1097,75 +1041,40 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <aside
         className={`
           fixed lg:sticky top-0 left-0 h-dvh lg:h-screen z-40 lg:z-auto
-          w-[250px] flex-shrink-0 flex flex-col bg-[#fbfbfd] border-r border-[#ececf0]
+          w-[250px] flex-shrink-0 flex flex-col bg-[rgba(246,246,248,0.8)] backdrop-blur-2xl backdrop-saturate-150 border-r border-[#3c3c431f]
           transition-transform duration-200 ease-in-out overflow-hidden
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
         `}
       >
         {/* Header */}
-        <div className="border-b border-[#e4e4e0] flex-shrink-0">
+        <div className="border-b border-[#3c3c431f] flex-shrink-0">
           <div className="flex items-center">
           <Link href="/" onClick={() => setMobileOpen(false)}
-            className={`flex items-center gap-2.5 py-3 hover:bg-[#f5f5f3] transition-colors ${isAdmin && contour !== 'legacy' ? 'pl-4 pr-2 flex-shrink-0' : 'px-4 flex-1'}`}>
-            <div className="w-[26px] h-[26px] bg-[#111110] rounded-[6px] flex items-center justify-center flex-shrink-0">
+            className={`flex items-center gap-2.5 py-3 hover:bg-[#78788014] transition-colors px-4 flex-1`}>
+            <div className="w-[26px] h-[26px] bg-[#1c1c1e] rounded-[6px] flex items-center justify-center flex-shrink-0">
               <span className="text-white text-[10px] font-bold tracking-tight">MG</span>
             </div>
             <div>
-              <span className="text-[14px] font-bold text-[#111110] tracking-[-0.02em]">MGlass</span>
+              <span className="text-[14px] font-bold text-[#1c1c1e] tracking-[-0.02em]">MGlass</span>
               {!isAdmin && role && (
-                <div className="text-[10px] text-[#b0b0aa] leading-tight">
+                <div className="text-[10px] text-[#3c3c4380] leading-tight">
                   {ROLE_CAPTION[role] ?? role}
                 </div>
               )}
             </div>
           </Link>
-          {isAdmin && contour !== 'legacy' && (
-            <div role="tablist" aria-label="Контур" className="flex-1 min-w-0 mr-3 flex bg-[#efefec] rounded-[7px] p-[3px] gap-[2px]">
-              {(Object.keys(CONTOURS) as Contour[]).map(c => (
-                <button key={c} role="tab" aria-selected={contour === c} onClick={() => switchContour(c)}
-                  className={`flex-1 py-[4px] rounded-[5px] text-[10px] font-semibold whitespace-nowrap transition-all ${
-                    contour === c ? 'bg-white text-[#111110] shadow-sm' : 'text-[#9a9a95] hover:text-[#6b6b66]'
-                  }`}>
-                  {CONTOUR_LABEL[c]}
-                </button>
-              ))}
-            </div>
-          )}
           </div>
 
-          {isAdmin && contour === 'legacy' && (
-            <div className="px-3 pb-3">
-              <button type="button" onClick={() => switchContour(contourFor(pathname, 'mglass'))}
-                className="w-full py-[5px] rounded-[7px] bg-[#111110] text-white text-[10px] font-semibold hover:bg-[#2a2a28] transition-colors">
-                Новое меню: M-Glass · B2B · CEO
-              </button>
-            </div>
-          )}
-
-          {isAdmin && contour === 'legacy' && (
-            <div className="px-3 pb-3 space-y-[4px]">
-              {/* Два ряда: сверху — владельческие режимы, снизу — операционные */}
-              {([
-                [
-                  { v: 'ceo',        l: 'СЕО'      },
-                  { v: 'cfo',        l: 'CFO'      },
-                  { v: 'admin',      l: 'Админ'    },
-                ],
-                [
-                  { v: 'manager',    l: 'Менеджер' },
-                  { v: 'production', l: 'Произв.'  },
-                  { v: 'measurer',   l: 'Замерщик' },
-                ],
-              ] as { v: ViewMode; l: string }[][]).map((row, ri) => (
-                <div key={ri} className="flex bg-[#efefec] rounded-[7px] p-[3px] gap-[2px]">
-                  {row.map(({ v, l }) => (
-                    <button key={v} onClick={() => switchMode(v)}
-                      className={`flex-1 py-[4px] rounded-[5px] text-[10px] font-semibold transition-all ${
-                        viewMode === v
-                          ? 'bg-white text-[#111110] shadow-sm'
-                          : 'text-[#9a9a95] hover:text-[#6b6b66]'
+          {isAdmin && (
+            <div role="tablist" aria-label="Направление" className="px-3 pb-3 space-y-[4px]">
+              {CONTOUR_ROWS.map((row, ri) => (
+                <div key={ri} className="flex bg-[#7878801f] rounded-[7px] p-[3px] gap-[2px]">
+                  {row.map(c => (
+                    <button key={c} type="button" role="tab" aria-selected={contour === c} onClick={() => switchContour(c)}
+                      className={`flex-1 py-[4px] rounded-[5px] text-[10px] font-semibold whitespace-nowrap transition-all ${
+                        contour === c ? 'bg-white text-[#1c1c1e] shadow-sm' : 'text-[#3c3c4399] hover:text-[#3c3c43b3]'
                       }`}>
-                      {l}
+                      {CONTOUR_LABEL[c]}
                     </button>
                   ))}
                 </div>
@@ -1176,10 +1085,10 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {isLocalhost && isAdmin && (
             <div className="px-3 pb-3">
               <button onClick={handleSync} disabled={syncState === 'loading'}
-                className={`w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[11px] font-semibold transition-all disabled:opacity-50 ${
+                className={`w-full flex items-center justify-center gap-1.5 py-1.5 rounded-[8px] text-[11px] font-semibold transition-all disabled:opacity-50 ${
                   syncState === 'ok'    ? 'bg-emerald-100 text-emerald-700' :
                   syncState === 'error' ? 'bg-red-50 text-red-600' :
-                  'bg-[#efefec] text-[#6b6b66] hover:bg-[#e8e8e4] hover:text-[#111110]'
+                  'bg-[#7878801f] text-[#3c3c43b3] hover:bg-[#3c3c431f] hover:text-[#1c1c1e]'
                 }`}>
                 {syncState === 'loading' ? '...' :
                  syncState === 'ok'      ? '✓ Синхронизировано' :
@@ -1194,31 +1103,31 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {role && role !== 'production' && (
             <button type="button"
               onClick={() => { setMobileOpen(false); window.dispatchEvent(new Event(SEARCH_OPEN_EVENT)) }}
-              className="w-full mb-2 flex items-center gap-2 px-2.5 py-[7px] rounded-[7px] border border-[#e4e4e0] bg-white text-[12.5px] text-[#9a9a95] hover:text-[#6b6b66] hover:border-[#d8d8d3] transition-colors">
+              className="w-full mb-2 flex items-center gap-2 px-2.5 py-[7px] rounded-[10px] bg-[#7878801f] text-[12.5px] text-[#3c3c4399] hover:bg-[#78788029] transition-colors">
               <span aria-hidden>⌕</span>
               <span className="flex-1 text-left">Поиск</span>
-              <kbd className="text-[10px] text-[#b0b0aa] font-sans">⌘K</kbd>
+              <kbd className="text-[10px] text-[#3c3c4380] font-sans">⌘K</kbd>
             </button>
           )}
           {/* Личная вкладка владельца — всегда сверху, во всех режимах */}
           {userEmail === 'admin@mglass.ru' && (
             <div className="mb-2">
-              {navItem({ href: '/vlad', label: 'Влад', icon: '🔒' }, 'bg-[#111110] text-white font-medium')}
+              {navItem({ href: '/vlad', label: 'Влад', icon: '🔒' }, 'bg-[#1c1c1e] text-white font-medium')}
             </div>
           )}
           {renderNav()}
         </nav>
 
         {/* Footer */}
-        <div className="px-3 py-2.5 border-t border-[#e4e4e0] flex-shrink-0">
+        <div className="px-3 py-2.5 border-t border-[#3c3c431f] flex-shrink-0">
           <div className="flex items-center gap-2 px-2 mb-1">
-            <div className="w-5 h-5 rounded-full bg-[#efefec] border border-[#e4e4e0] flex items-center justify-center flex-shrink-0">
-              <span className="text-[9px] font-bold text-[#6b6b66]">{(userEmail[0] ?? '?').toUpperCase()}</span>
+            <div className="w-5 h-5 rounded-full bg-[#7878801f] border border-[#3c3c431f] flex items-center justify-center flex-shrink-0">
+              <span className="text-[9px] font-bold text-[#3c3c43b3]">{(userEmail[0] ?? '?').toUpperCase()}</span>
             </div>
-            <p className="text-[11px] text-[#9a9a95] truncate leading-tight">{userEmail}</p>
+            <p className="text-[11px] text-[#3c3c4399] truncate leading-tight">{userEmail}</p>
           </div>
           <button onClick={logout}
-            className="w-full text-left px-2 py-1.5 rounded-md text-[12px] text-[#b0b0aa] hover:text-red-500 hover:bg-red-50 transition-colors">
+            className="w-full text-left px-2 py-1.5 rounded-[8px] text-[12px] text-[#3c3c4380] hover:text-red-500 hover:bg-red-50 transition-colors">
             Выйти
           </button>
         </div>
@@ -1227,19 +1136,19 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
 
       {/* Полоса под кнопкой меню: без неё «☰» висит поверх карточек при прокрутке. */}
       {measurerBar && (
-        <div className="fixed top-0 inset-x-0 h-12 z-30 lg:hidden bg-white/95 backdrop-blur border-b border-[#e4e4e0] flex items-center pt-3 pl-14 pr-4">
-          <span className="text-[14px] font-semibold text-[#111110] truncate">
+        <div className="fixed top-0 inset-x-0 h-12 z-30 lg:hidden bg-white/95 backdrop-blur border-b border-[#3c3c431f] flex items-center pt-3 pl-14 pr-4">
+          <span className="text-[14px] font-semibold text-[#1c1c1e] truncate">
             {MEASURER_TABS.find(t => active(t.href))?.label ?? 'Замеры'}
           </span>
         </div>
       )}
       {measurerBar && (
-        <nav aria-label="Замеры" className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white/95 backdrop-blur border-t border-[#e4e4e0] pb-[env(safe-area-inset-bottom)]">
+        <nav aria-label="Замеры" className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white/95 backdrop-blur border-t border-[#3c3c431f] pb-[env(safe-area-inset-bottom)]">
           <div className="grid grid-cols-3">
             {MEASURER_TABS.map(t => (
               <Link key={t.href} href={t.href} onClick={() => setMobileOpen(false)}
                 aria-current={active(t.href) ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] font-semibold ${active(t.href) ? 'text-[#111110]' : 'text-[#9a9a95]'}`}>
+                className={`flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] font-semibold ${active(t.href) ? 'text-[#1c1c1e]' : 'text-[#3c3c4399]'}`}>
                 <span className={`text-[20px] leading-none ${active(t.href) ? '' : 'opacity-60'}`}>{t.icon}</span>
                 {t.label}
               </Link>

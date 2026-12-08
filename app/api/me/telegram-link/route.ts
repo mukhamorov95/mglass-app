@@ -12,7 +12,8 @@ import { linkUrl } from '@/lib/telegramLink'
 // Бот такому человеку присылает уведомления — меню владельца ему закрыто (lib/telegramLink).
 
 async function me(): Promise<string | NextResponse> {
-  const guard = await requireRole([...STAFF_ROLES] as Role[])
+  // Замерщик и монтажник — для вечернего задания на завтра (cron measure-tomorrow, installer-tomorrow).
+  const guard = await requireRole([...STAFF_ROLES, 'measurer', 'installer'] as Role[])
   if (guard instanceof NextResponse) return guard
   const user = await getSessionUser()
   if (!user) return NextResponse.json({ error: 'Нужен вход' }, { status: 401 })

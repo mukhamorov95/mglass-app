@@ -21,8 +21,8 @@ describe('резолверы входов душевой', () => {
     expect(resolveShowerExpensesPercent(FIN, 'budget')).toBe(12)
     expect(resolveShowerExpensesPercent(FIN, 'standard')).toBe(12)
   })
-  it('фолбэк расходов = 12 при отсутствии строки', () => {
-    expect(resolveShowerExpensesPercent([], 'budget')).toBe(12)
+  it('фолбэк налога = 8 при отсутствии строки (решение владельца 08.12.2026)', () => {
+    expect(resolveShowerExpensesPercent([], 'budget')).toBe(8)
   })
   it('фурнитура бюджета: формула когда цена не задана', () => {
     expect(resolveBudgetHardwareCost([], HW_COLORS, 'M2', 'chrome')).toBeUndefined()

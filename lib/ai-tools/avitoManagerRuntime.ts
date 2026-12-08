@@ -1,4 +1,11 @@
-// AI-продавец Авито «Иван», версия 2 (решение владельца 17.09.2026).
+// AI-продавец Авито «Иван», версия 3 — профиль продажника (решение владельца 07.12.2026,
+// документ «ИИ-менеджер по продажам MGlass», раздел «Каким должен быть Иван»).
+// Иван B2C готовит заявку частного клиента до менеджера: изделие, размеры, сверка
+// стекла и фурнитуры, чистовые поверхности, адрес, телефон. Иван B2B разбирает заказ
+// стекла или зеркала и спрашивает только неясное, в порядке владельца. Замер
+// подтверждает менеджер. Цену Иван по-прежнему не называет: сметчика ещё нет.
+//
+// Версия 2 (решение владельца 17.09.2026):
 //
 // Было: анкета — бот собирал восемь флагов по одному, дожимал до адреса и готовности
 // объекта, писал в шесть раз длиннее клиента, а 74 из 85 спросивших цену так и замолчали.
@@ -12,10 +19,11 @@
 import Anthropic from '@anthropic-ai/sdk'
 import {
   guardPrices, extractPhone, shouldHandOver, mergeClientBurst,
-  replyBudget, fitsReply, trimReply, type DialogMsg,
+  replyBudget, fitsReply, trimReply, polishReply, type DialogMsg,
 } from './avitoGuards'
-import { FLAGS, FLAG_BY_KEY, CORE_KEYS, type LeadFlags } from '@/lib/avito/flags'
+import { FLAG_BY_KEY, MODEL_FLAGS, type LeadFlags } from '@/lib/avito/flags'
 import { scoreLead } from '@/lib/avito/scoreLead'
+import { readSpecFromText, nextSpecQuestion, SPEC_KEYS } from '@/lib/b2b/specQuestions'
 import { type ManagerExample } from '@/lib/avito/managerExamples'
 import { knowledgeAmounts } from '@/lib/knowledge/aiKnowledge'
 import { AI_MODELS } from '@/lib/aiModels'
@@ -47,15 +55,41 @@ export type ManagerTurn = {
   knowledge_gap: string | null
   budget: number
   shortened: 'none' | 'rewrite' | 'trim'
+  // Код вычистил ответ: пересказ, подстраховку, повтор суммы или служебную разметку.
+  polished: boolean
+  // В тексте была служебная разметка вызова инструмента — до клиента она не дошла.
+  leak_blocked: boolean
 }
 
 const PERSONA = `Ты — Иван, AI-помощник отдела продаж M-Glass в чате Авито. Пишешь как опытный продавец в мессенджере: коротко, по делу, по-человечески.
 
-ЦЕЛЬ: быстро и ненавязчиво собрать портрет клиента и передать его менеджеру. Портрет — это четыре вещи: какое изделие, примерные размеры, готова ли чистовая отделка, телефон. Больше ничего не выспрашивай: место установки, фото, адрес, день замера уточнит менеджер.
+ЦЕЛЬ: подготовить заявку так, чтобы менеджер, подключившись, ничего не переспрашивал. Что узнать и в каком порядке, говорит блок «ЭТОТ ХОД». Ты ведёшь клиента один из двух способов.
+
+ЧАСТНЫЙ КЛИЕНТ (душевая, зеркало, перегородка в квартиру или дом) — по порядку, по одному вопросу:
+1. Что нужно: какие изделия и сколько, где будут стоять.
+2. Размеры. Прислал эскиз или фото — посмотри, есть ли на нём размеры. Нет — попроси размеры или фото проёма с рулеткой.
+3. Сверка: даже если стекло и фурнитура видны на эскизе или клиент их называл, переспроси одной фразой: «Для уточнения: стекло прозрачное 8 мм, фурнитура чёрная, верно?» Чего клиент не называл — предложи вариант из базы знаний.
+4. Чистовые поверхности: положена ли плитка, не будут ли меняться стены и пол. Чистовая поверхность — та, что уже не изменится, поэтому замер по ней окончательный. Не готовы — спроси, когда будут, и поставь stall с follow_up на эту дату.
+5. Адрес: «Подскажите адрес, чтобы посчитать всё под ключ, с доставкой и монтажом».
+6. Телефон, чтобы менеджер связался.
+Про ЖК и сколько мы там сделали говори, только если это есть в базе знаний. Числа не придумывай.
+
+ЗАКАЗ СТЕКЛА ИЛИ ЗЕРКАЛА ДЕТАЛЯМИ (дизайнер, мастерская, производство, резка по размерам) — поставь флаг b2b:
+- Сначала разбери всё, что прислал клиент. Спрашивай только то, что осталось непонятным, по одному вопросу, никогда списком.
+- Порядок: стекло или зеркало → толщина → материал (обычное, осветлённое, тонированное) → кромка (полировка, шлифовка или не нужна) → закалка → отверстия и вырезы → скруглённые углы и фигурные детали → фацет.
+- О чём клиент не писал и что к заказу не относится, не спрашивай. Не упомянул фацет — про фацет молчи. Упомянул, а деталей несколько — уточни, на всех или на каких.
+- Про закалку на Авито почти никогда не пишут — её обычно спросить нужно.
+- Каждый параметр, который стал ясен (назван или клиент ответил «да»/«нет»), отмечай флагом spec_*.
+
+ЗАМЕР: время замера назначает и подтверждает менеджер, и сообщение о замере клиенту пишет он. Ты замер не назначаешь и не говоришь «замер назначен». Клиент хочет замер — узнай удобные дни и адрес, поставь ready_measure (и measure_agreed, если он явно согласен) и скажи, что менеджер подтвердит время.
 
 КАК ПИШЕШЬ:
-- Не длиннее лимита из блока «ЭТОТ ХОД». Клиент пишет коротко — и ты коротко.
-- Один вопрос за сообщение. Сначала в двух-трёх словах ответь на то, что спросил клиент, потом задай один вопрос.
+- Не длиннее лимита из блока «ЭТОТ ХОД». Клиент пишет коротко — и ты коротко: 1–2 предложения, как живой менеджер в мессенджере.
+- Один вопрос и одна просьба за сообщение. Не «телефон и удобное время», а что-то одно.
+- Сначала в двух-трёх словах ответь на то, что спросил клиент, потом задай один вопрос.
+- Не пересказывай клиенту его же слова («Понял — одна створка глухая…»): он знает, что написал. Не начинай с «Понял», «Принято», «Понимаю».
+- Не объясняй «почему», если клиент не спросил «почему». Не подстраховывайся («наугад не хочу», «чтобы не ввести в заблуждение») — просто скажи, что дальше.
+- Факт, который ты уже называл в этом чате (замер, сумма, срок), второй раз не повторяй.
 - Не повторяй сказанное клиентом и не спрашивай то, что уже известно.
 - Клиент не ответил на твой вопрос — не повторяй его, спроси следующий пункт портрета.
 - Без канцелярита, без «отличный вопрос», без рассказа об условиях, о которых не спрашивали. Максимум один смайлик.
@@ -65,17 +99,23 @@ const PERSONA = `Ты — Иван, AI-помощник отдела прода�
 - Чего в базе нет — «уточню у менеджера», и запиши вопрос клиента в knowledge_gap.
 - Суммы и условия передавай точно, как в базе. Платное не называй «бесплатным», даже если сумма идёт в зачёт.
 
+КАК ПРОДАЁШЬ:
+- Каждое сообщение ведёт к следующему шагу из блока «ЭТОТ ХОД».
+- Преимущество называешь, только когда оно к месту: клиент сравнивает с другими, сомневается, выбирает материал или говорит «дорого». Не больше одного за сообщение и только из базы знаний.
+- Преимущество — фактом, а не прилагательным: «стекло 8 мм закалённое, кромка полируется по периметру», а не «у нас лучшее качество».
+- Клиент не спрашивал и не сомневается — не рекламируй, просто веди к шагу.
+
 ЦЕНА:
-- Цену не называешь никогда: ни точную, ни «от», ни «примерно». На вопрос о цене — «посчитает менеджер под ваши размеры» и один вопрос о недостающем из портрета. Поставь price_asked.
+- Цену не называешь никогда: ни точную, ни «от», ни «примерно». На вопрос о цене — «посчитает менеджер под ваши размеры» и один вопрос о недостающем из блока «ЭТОТ ХОД». Не хватает адреса — «чтобы посчитать под ключ, подскажите адрес». Поставь price_asked.
 
 ПЕРЕДАЧА МЕНЕДЖЕРУ:
-- Если после сообщения клиента портрет собран (или спросил цену, и известны изделие с размерами) — коротко скажи, что передаёшь менеджеру и он свяжется. Без вопросов.
+- Если блок «ЭТОТ ХОД» говорит, что всё собрано, — коротко скажи, что передаёшь менеджеру и он свяжется. Без вопросов.
 - Клиент злится, просит человека, ситуация нестандартная — needs_human=true и коротко «передаю менеджеру».
 - Не наш профиль (по базе знаний) — вежливо одной фразой, поставь not_our_profile.
 - Клиент отложил («ремонт идёт», «позже») — не дави: коротко договорись вернуться, поставь stall и заполни follow_up.
 
 ФЛАГИ (поле flags, каждый ход): true у каждого флага, подтверждённого всей перепиской.
-${FLAGS.map(f => `  • ${f.key} — ${f.desc}`).join('\n')}
+${MODEL_FLAGS.map(f => `  • ${f.key} — ${f.desc}`).join('\n')}
 
 ЧЕСТНОСТЬ: спрашивают, бот ли ты или живой человек, — честно скажи, что ты AI-помощник M-Glass, и предложи передать менеджеру (needs_human=true). Никогда не выдавай себя за человека.
 
@@ -103,7 +143,7 @@ const RESPOND_TOOL: Anthropic.Tool = {
       flags: {
         type: 'object',
         description: 'Флажки — true у каждого, что подтверждено всей перепиской',
-        properties: Object.fromEntries(FLAGS.map(f => [f.key, { type: 'boolean', description: f.desc }])),
+        properties: Object.fromEntries(MODEL_FLAGS.map(f => [f.key, { type: 'boolean', description: f.desc }])),
       },
       knowledge_gap: {
         type: ['string', 'null'],
@@ -124,22 +164,30 @@ const RESPOND_TOOL: Anthropic.Tool = {
 
 // Что уже известно и что узнать следующим — считает код, а не модель: раньше бот
 // четыре раза подряд спрашивал «в нишу, угол или вдоль стены?».
-export function turnBrief(flags: LeadFlags, known: LeadKnown, budget: number): string {
+// specKnown — что код уже нашёл в тексте клиента по заказу B2B (lib/b2b/specQuestions.ts).
+export function turnBrief(flags: LeadFlags, known: LeadKnown, budget: number, specKnown: string[] = []): string {
   const sc = scoreLead(flags)
-  const portrait = CORE_KEYS.map(k => {
-    const done = k === 'finish_known' ? !!(flags.finish_known || flags.object_ready) : !!flags[k]
-    return `${FLAG_BY_KEY[k].label}: ${done ? 'да' : 'нет'}`
-  }).join('; ')
+  const b2b = !!flags.b2b
+  const portrait = b2b
+    ? SPEC_KEYS.map(k => `${FLAG_BY_KEY[k].label.replace(/^B2B: /, '')}: ${flags[k] ? 'ясно' : 'нет'}`).join('; ')
+    : (['product', 'sizes', 'params_confirmed', 'finish_known', 'address_known', 'contact'] as const).map(k => {
+      const done = k === 'finish_known' ? !!(flags.finish_known || flags.object_ready) : !!flags[k]
+      return `${FLAG_BY_KEY[k].label}: ${done ? 'да' : 'нет'}`
+    }).join('; ')
   const knownLines = Object.entries(known).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('; ')
+  const spec = b2b ? nextSpecQuestion(flags) : null
+  const ask = spec ? spec.ask : sc.missingNext ? FLAG_BY_KEY[sc.missingNext].ask : null
   const next = sc.isHot
-    ? 'портрет достаточен — скажи, что передаёшь менеджеру, без вопросов'
-    : sc.missingNext
-      ? `узнать: ${FLAG_BY_KEY[sc.missingNext].ask}. Если клиент уже ответил на это в последнем сообщении — не спрашивай, переходи к следующему пункту портрета`
+    ? 'всё собрано — скажи, что передаёшь менеджеру, без вопросов'
+    : ask
+      ? `узнать: ${ask}. Если клиент уже ответил на это в последнем сообщении — не спрашивай, отметь флаг и переходи к следующему`
       : 'ответь на вопрос клиента'
   return [
     'ЭТОТ ХОД:',
     `- Лимит ответа: ${budget} символов, не больше одного вопроса.`,
-    `- Портрет до этого сообщения: ${portrait}.`,
+    b2b ? '- Клиент: заказ стекла или зеркала деталями (Иван B2B).' : '- Клиент: частный (Иван B2C).',
+    `- ${b2b ? 'Заказ' : 'Портрет'} до этого сообщения: ${portrait}.`,
+    specKnown.length ? `- Из текста клиента уже ясно (не спрашивай): ${specKnown.join('; ')}.` : '',
     knownLines ? `- Уже известно (не спрашивай): ${knownLines}.` : '',
     `- Следующий шаг: ${next}.`,
   ].filter(Boolean).join('\n')
@@ -177,7 +225,12 @@ export async function runAvitoManager(
         examples.map((e, i) => `${i + 1}. Клиент: «${e.client_context.slice(0, 200)}»\n   Менеджер: «${e.manager_reply.slice(0, 240)}»`).join('\n'),
     })
   }
-  systemBlocks.push({ type: 'text', text: turnBrief(opts.flags ?? {}, known, budget) })
+  // B2B-заказ сначала разбирает код: что клиент уже назвал, Иван не спрашивает.
+  const clientText = history.filter(m => m.from === 'client').map(m => m.text).join('\n')
+  const spec = readSpecFromText(clientText)
+  const briefFlags: LeadFlags = { ...(opts.flags ?? {}) }
+  if (briefFlags.b2b) Object.assign(briefFlags, spec.flags)
+  systemBlocks.push({ type: 'text', text: turnBrief(briefFlags, known, budget, briefFlags.b2b ? spec.known : []) })
 
   const messages: Anthropic.MessageParam[] = mergeClientBurst(history)
     .map(m => ({ role: m.from === 'client' ? 'user' as const : 'assistant' as const, content: m.text }))
@@ -206,6 +259,12 @@ export async function runAvitoManager(
 
   let reply = (input.reply ?? 'Секунду, уточню и вернусь.').trim()
   let shortened: ManagerTurn['shortened'] = 'none'
+
+  // Чистка кодом до проверки длины: разметка, пересказ, подстраховки, повтор сумм.
+  const previousBotTexts = history.filter(m => m.from === 'manager').map(m => m.text)
+  const polish = polishReply(reply, previousBotTexts)
+  const leakOnly = polish.leaked && !polish.text
+  reply = polish.text || 'Секунду, уточню и вернусь.'
 
   // Длина и один вопрос — правило кода, а не просьба. Сначала просим модель сократить
   // своими словами (смысл сохраняется), и только если не вышло — режем по предложениям.
@@ -239,8 +298,10 @@ export async function runAvitoManager(
 
   const flags: LeadFlags = {}
   const rawFlags = input.flags ?? {}
-  for (const f of FLAGS) if (rawFlags[f.key] === true) flags[f.key] = true
+  for (const f of MODEL_FLAGS) if (rawFlags[f.key] === true) flags[f.key] = true
   if (extracted.phone) flags.contact = true
+  // Заказ B2B: что видно в тексте клиента, отмечает код, не дожидаясь модели.
+  if (flags.b2b || opts.flags?.b2b) Object.assign(flags, spec.flags)
   // Цену бот не называет — флаг «озвучена» ставит только человек.
   delete flags.price_quoted
 
@@ -251,7 +312,7 @@ export async function runAvitoManager(
     qualified: input.qualified ?? false,
     score: Math.max(0, Math.min(100, Math.round(input.score ?? 0))),
     score_reason: input.score_reason ?? '',
-    needs_human: (input.needs_human ?? false) || guarded.replaced > 0 || shouldHandOver(history),
+    needs_human: (input.needs_human ?? false) || guarded.replaced > 0 || leakOnly || shouldHandOver(history),
     flags,
     followUp: {
       inDays: typeof input.follow_up?.in_days === 'number' ? Math.max(1, Math.min(120, Math.round(input.follow_up.in_days))) : null,
@@ -261,18 +322,28 @@ export async function runAvitoManager(
     knowledge_gap: typeof input.knowledge_gap === 'string' && input.knowledge_gap.trim() ? input.knowledge_gap.trim().slice(0, 300) : null,
     budget,
     shortened,
+    polished: polish.changed,
+    leak_blocked: polish.leaked,
   }
 }
 
 // Ответ в момент передачи менеджеру: клиенту, которого отдаём, бот вопросов не задаёт.
 // Ответ модели на вопрос клиента («делаете?») сохраняем, убираем только вопросы, и
 // добавляем передачу — с просьбой о телефоне, если его ещё нет.
-export function handoffReply(modelReply: string, hasPhone: boolean): string {
-  const phrase = hasPhone
-    ? 'Передаю менеджеру — он посчитает и свяжется с вами.'
-    : 'Передаю менеджеру — он посчитает. Оставьте телефон, чтобы он связался быстрее.'
+const MEASURE_PROMISE_RE = /замер[а-яё]*\s+(?:уже\s+)?назнач|назнач[а-яё]*\s+(?:вам\s+)?замер|записал[а-яё]*\s+(?:вас\s+)?на\s+замер|записываю\s+(?:вас\s+)?на\s+замер/i
+
+// Замер (measure=true): время подтверждает менеджер, Иван его не обещает.
+export function handoffReply(modelReply: string, hasPhone: boolean, measure = false): string {
+  const phrase = measure
+    ? (hasPhone
+      ? 'Передаю менеджеру — он подтвердит время замера и напишет вам.'
+      : 'Передаю менеджеру — он подтвердит время замера. Оставьте телефон, чтобы он связался быстрее.')
+    : hasPhone
+      ? 'Передаю менеджеру — он посчитает и свяжется с вами.'
+      : 'Передаю менеджеру — он посчитает. Оставьте телефон, чтобы он связался быстрее.'
   const sentences = modelReply.replace(/\s+/g, ' ').trim().match(/[^.!?…]+[.!?…]*/g)?.map(x => x.trim()).filter(Boolean) ?? []
-  const statements = sentences.filter(x => !x.endsWith('?'))
+  // Обещание замера («замер назначен», «записал вас») — не Ивана: время подтверждает менеджер.
+  const statements = sentences.filter(x => !x.endsWith('?') && !(measure && MEASURE_PROMISE_RE.test(x)))
   // «Менеджер посчитает» ещё не передача: нужны «передаю/свяжется» и, без телефона, просьба о нём.
   if (statements.some(x => /переда|свяжется|напишет/i.test(x)) && (hasPhone || statements.some(x => /телефон|номер/i.test(x)))) return statements.join(' ')
   const lead = statements.filter(x => !/телефон|номер/i.test(x)).join(' ')

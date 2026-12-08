@@ -1,0 +1,147 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { loadJson } from '@/lib/toast'
+import { ROLE, JOB, HEADS, DAY, ago, cronState, type Cron } from '@/lib/ai/agentsCatalog'
+import { Avatar, Badge, Button, Chip, Drawer, Kpi, PageHeader, Panel, Proto, Skeleton, LoadFail, Timeline, IconAlert, Spark, type Tone } from '@/components/mg'
+
+// Прототип «Командный центр ИИ» (08.12, референсы — реестры агентов с доверием, согласованиями и журналом).
+// Настоящие данные: агенты из agent_settings/agent_logs, автоматизации из cron_runs. Полномочия — по коду
+// агентов (что читают и куда пишут). ИИ-руководители ещё не созданы — карточки помечены «не подключён».
+// Ничего не включает и не выключает: кнопки управления не активны.
+
+type Agent = { agent_key: string; name: string; description: string | null; enabled: boolean; last_run_at: string | null; total_runs: number | null; is_running: boolean | null; last_action_text: string | null }
+type Log = { id: number; agent_key: string; level: string | null; message: string | null; summary: string | null; error: string | null; ran_at: string }
+type Data = { agents: Agent[]; logs: Log[]; crons: Cron[] }
+
+const DOT = { ok: 'var(--mg-green)', error: 'var(--mg-red)', stale: 'var(--mg-orange)' }
+
+// Экран собран из дизайн-системы components/mg (вариант C); calm остаётся в подписи для совместимости с лабораторией.
+export default function AgentsLab({ now }: { calm?: boolean; now: number }) {
+  const [data, setData] = useState<Data | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [open, setOpen] = useState<Agent | null>(null)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    loadJson<Data>('/api/crm/lab/agents', { cache: 'no-store' }).then(r => { if (r.error !== null) setErr(r.error); else { setErr(null); setData(r.data) } })
+  }, [tick])
+  if (err) return <div className="m-6"><LoadFail reason={err} onRetry={() => setTick(t => t + 1)} /></div>
+  if (!data) return (
+    <div className="px-6 py-5" role="status" aria-label="Загружаю агентов">
+      <Skeleton w={260} h={26} /><div className="mt-2"><Skeleton w={420} h={12} /></div>
+      <div className="mt-4 grid grid-cols-4 gap-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} h={84} r={14} />)}</div>
+      <div className="mt-5"><Skeleton h={320} r={14} /></div>
+    </div>
+  )
+
+  const agents = [...data.agents].sort((a, b) => Number(b.enabled) - Number(a.enabled) || (b.last_run_at ?? '').localeCompare(a.last_run_at ?? ''))
+  const week = data.logs.filter(l => now - Date.parse(l.ran_at) < 7 * DAY)
+  const errs7 = (k: string) => week.filter(l => l.agent_key === k && l.level === 'error').length
+  const crons = [...data.crons].map(c => ({ ...c, st: cronState(c, now) })).sort((a, b) => (a.st === b.st ? 0 : a.st === 'error' ? -1 : b.st === 'error' ? 1 : a.st === 'stale' ? -1 : 1))
+  const bad = crons.filter(c => c.st !== 'ok')
+
+  return (
+    <div className="mg-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <PageHeader title="Командный центр ИИ" sub="Кто из агентов работает, что им можно и что требует вашего внимания"
+        right={<Button kind="danger" disabled title="В прототипе не выключает — управление в /admin/agents">Стоп-кран: выключить всех</Button>} />
+
+      <div className="mt-4 grid grid-cols-4 gap-3">
+        <Kpi label="Агентов включено" value={`${agents.filter(a => a.enabled).length} из ${agents.length}`} sub="таблица agent_settings" />
+        <Kpi label="Автоматизаций в норме" value={`${crons.length - bad.length} из ${crons.length}`} sub={bad.length ? `${bad.length} требуют внимания` : 'все отработали'} tone={bad.length ? 'orange' : 'green'} />
+        <Kpi label="Записей в журнале агентов, 7 дн." value={String(week.length)} sub={`ошибок ${week.filter(l => l.level === 'error').length}`} />
+        <Kpi label="Ждут вашего согласования" value="—" sub="очередь согласований ещё не создана" />
+      </div>
+
+      <div className="mt-5 grid grid-cols-[minmax(0,1fr)_340px] gap-4">
+        <Panel title="ИИ-сотрудники" count={agents.length}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[12px]">
+              <thead className="text-[11px] text-[var(--mg-label2)]"><tr className="[&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:py-2 [&>th]:font-medium first:[&>th]:pl-4 last:[&>th]:pr-4"><th>Агент</th><th>Статус</th><th>Когда</th><th>Последний прогон</th><th className="text-right">Прогонов</th><th className="text-right">Ошибок, 7 дн.</th></tr></thead>
+              <tbody>
+                {agents.map(a => {
+                  const r = ROLE[a.agent_key]
+                  const e = errs7(a.agent_key)
+                  return (
+                    <tr key={a.agent_key} onClick={() => setOpen(a)} className="cursor-pointer border-t border-[var(--mg-separator)] hover:bg-[var(--mg-fill2)] [&>td]:px-3 [&>td]:py-2.5 first:[&>td]:pl-4 last:[&>td]:pr-4">
+                      <td><div className="flex items-center gap-2.5"><Avatar name={a.name} size={28} strong={a.enabled} /><div className="min-w-0"><div className="font-medium">{a.name}</div><div className="truncate text-[11px] text-[var(--mg-label2)]">{r?.role ?? a.description ?? '—'}</div></div></div></td>
+                      <td><AgentBadge a={a} /></td>
+                      <td className="whitespace-nowrap text-[var(--mg-label2)]">{r?.when ?? '—'}</td>
+                      <td className="max-w-[220px]"><div>{ago(a.last_run_at, now)}</div><div className="truncate text-[11px] text-[var(--mg-label3)]">{a.last_action_text ?? '—'}</div></td>
+                      <td className="text-right tabular-nums">{a.total_runs ?? 0}</td>
+                      <td className="text-right tabular-nums" style={{ color: e ? 'var(--mg-red)' : undefined }}>{e}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel title="Требует внимания" icon={<span style={{ color: bad.length ? 'var(--mg-orange)' : 'var(--mg-green)' }}><IconAlert /></span>}>
+          {bad.length === 0 && <p className="px-4 py-3 text-[12px] text-[var(--mg-label2)]">Все автоматизации отработали.</p>}
+          {bad.map(c => (
+            <div key={c.job} className="border-b border-[var(--mg-separator)] px-4 py-2.5 last:border-0">
+              <div className="flex items-center gap-2 text-[12px] font-medium"><span className="h-2 w-2 rounded-full" style={{ background: DOT[c.st] }} />{JOB[c.job] ?? c.job}<span className="ml-auto text-[11px] font-normal text-[var(--mg-label3)]">{c.st === 'error' ? `ошибка ${ago(c.last_error_at, now)}` : `не запускалась ${ago(c.last_started_at, now)}`}</span></div>
+              {c.st === 'error' && c.last_error && <p className="mt-0.5 line-clamp-2 pl-4 text-[11px] text-[var(--mg-label2)]">{c.last_error.replace(/<[^>]+>/g, ' ').slice(0, 160)}</p>}
+            </div>
+          ))}
+          <h3 className="border-t border-[var(--mg-separator)] px-4 pb-1 pt-2.5 text-[11px] font-medium text-[var(--mg-label2)]">Все автоматизации</h3>
+          <div className="grid grid-cols-2 gap-x-3 px-4 pb-3">
+            {crons.filter(c => c.st === 'ok').map(c => (
+              <div key={c.job} className="flex items-center gap-1.5 py-1 text-[11px]"><span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: DOT.ok }} /><span className="truncate" title={JOB[c.job] ?? c.job}>{JOB[c.job] ?? c.job}</span><span className="ml-auto shrink-0 text-[var(--mg-label3)]">{ago(c.last_ok_at, now).replace(' назад', '')}</span></div>
+            ))}
+          </div>
+        </Panel>
+      </div>
+
+      <h2 className="mb-2 mt-6 flex items-center gap-2 text-[13px] font-semibold"><Spark s={14} />ИИ-руководители <Proto>план · не подключены</Proto></h2>
+      <div className="grid grid-cols-4 gap-3">
+        {HEADS.map(h => (
+          <div key={h.n} className="rounded-[14px] bg-[var(--mg-surface)] p-3.5 shadow-[var(--mg-shadowCard)]">
+            <div className="flex items-start gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--mg-fill2)]"><Spark s={15} /></span><div className="min-w-0 text-[13px] font-semibold leading-[17px]">{h.n}</div></div>
+            <div className="mt-3 text-[11px] text-[var(--mg-label2)]">Доверие</div>
+            <div className="mt-1 h-1.5 rounded-full bg-[var(--mg-fill2)]" />
+            <div className="mt-0.5 text-[10px] text-[var(--mg-label3)]">появится после первых решений</div>
+            <Chips title="KPI" items={h.kpi} />
+            <Chips title="Можно сам" items={h.may} tone="green" />
+            <Chips title="Только с вашего «да»" items={h.ask} tone="red" />
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-[11px] text-[var(--mg-label3)]">Прототип. Агенты, их прогоны и автоматизации — настоящие (только чтение). Расписание и полномочия выписаны из кода агентов и vercel.json. ИИ-руководителей, очереди согласований и кнопок управления пока нет.</p>
+
+      {open && <AgentDrawer a={open} logs={data.logs.filter(l => l.agent_key === open.agent_key)} now={now} onClose={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+function AgentBadge({ a }: { a: Agent }) {
+  return a.is_running ? <Badge tone="blue">Работает</Badge> : a.enabled ? <Badge tone="green">Включён</Badge> : <Badge>Выключен</Badge>
+}
+function Chips({ title, items, tone }: { title: string; items: string[]; tone?: Tone }) {
+  return <div className="mt-2.5"><div className="text-[10px] font-medium uppercase tracking-[.4px] text-[var(--mg-label3)]">{title}</div><div className="mt-1 flex flex-wrap gap-1">{items.map(i => <Chip key={i} tone={tone}>{i}</Chip>)}</div></div>
+}
+
+function AgentDrawer({ a, logs, now, onClose }: { a: Agent; logs: Log[]; now: number; onClose: () => void }) {
+  const r = ROLE[a.agent_key]
+  const tone = (l: Log): Tone => l.level === 'error' ? 'red' : l.level === 'warn' ? 'orange' : 'plain'
+  return (
+    <Drawer title={a.name} sub={r?.role ?? '—'} lead={<Avatar name={a.name} size={28} strong={a.enabled} />} right={<AgentBadge a={a} />} onClose={onClose}
+      footer={<><Button disabled className="flex-1">{a.enabled ? 'Выключить' : 'Включить'}</Button><Button disabled className="flex-1">Запустить сейчас</Button><Proto /></>}>
+      <div className="text-[12px]">
+        {!r && a.description && <p className="mb-3 text-[var(--mg-label2)]">{a.description}</p>}
+        {r && (
+          <div className="mb-4 grid grid-cols-[110px_1fr] gap-y-2">
+            <span className="text-[var(--mg-label2)]">Расписание</span><span>{r.when}</span>
+            <span className="text-[var(--mg-label2)]">Читает</span><span className="flex flex-wrap gap-1">{r.reads.map(x => <Chip key={x}>{x}</Chip>)}</span>
+            <span className="text-[var(--mg-label2)]">Делает</span><span>{r.does}</span>
+            <span className="text-[var(--mg-label2)]">Граница</span><span className="text-[var(--mg-green)]">{r.never}</span>
+          </div>
+        )}
+        <h3 className="mb-2 text-[11px] font-medium text-[var(--mg-label2)]">Журнал за 14 дней</h3>
+        {logs.length === 0 && <p className="text-[var(--mg-label3)]">Записей нет{a.enabled ? '' : ' — агент выключен'}.</p>}
+        <Timeline items={logs.slice(0, 40).map(l => ({ id: l.id, tone: tone(l), text: l.message ?? l.summary ?? l.error ?? '—', when: ago(l.ran_at, now) }))} />
+      </div>
+    </Drawer>
+  )
+}

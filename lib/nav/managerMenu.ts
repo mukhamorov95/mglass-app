@@ -111,7 +111,6 @@ export const OWNER_AI: NavEntry[] = [
     { href: '/ai-stats',           label: 'Статистика AI',  icon: '📈' },
   ] },
   { sectionLabel: 'Агенты', icon: '⚡', items: [
-    { href: '/admin/agents',            label: 'AI-агенты',         icon: '⚡' },
-    { href: '/admin/ai-control-center', label: 'AI Control Center', icon: '🎛️' },
+    { href: '/admin/agents',            label: 'ИИ-агенты',         icon: '⚡' },
   ] },
 ]

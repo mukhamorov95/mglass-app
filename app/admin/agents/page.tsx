@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AGENTS, KIND_LABEL, missingLinks, type AgentKind } from '@/lib/agents/registry'
 import type { AgentCard } from '@/lib/agents/load'
 import { STATE_STYLE } from './stateStyle'
+import Automations from './Automations'
 
 const KINDS: AgentKind[] = ['background', 'on-demand', 'claude-code']
 
@@ -101,6 +102,8 @@ export default function AgentsPage() {
             </div>
           </section>
         ))}
+
+        <Automations />
 
         <p className="text-[10px] text-[#9a9a95] leading-relaxed">
           Список агентов и их функции — в lib/agents/registry.ts. Агенты Claude Code отчитываются сюда сами:

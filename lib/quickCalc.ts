@@ -313,7 +313,7 @@ export async function quickCalc(
       discount: 0,
       margin: cfg?.default_margin ?? 40,
       standardMargin: cfg?.default_margin ?? 40,
-      tax: cfg?.tax_percent ?? 12,
+      tax: cfg?.tax_percent ?? 8,
       minMargin: cfg?.min_margin ?? 25,
       hasFacet: false,
       facetTypeMm: null,

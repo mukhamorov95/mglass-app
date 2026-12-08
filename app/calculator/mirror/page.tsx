@@ -471,7 +471,7 @@ export default function MirrorCalculatorPage() {
   const selectedPartner = partners.find(p => p.id === partnerId) ?? null
   const minMargin       = strategy.min_margin
   const standardMargin  = strategy.target_margin
-  const expensesPercent = settings?.tax_percent ?? 12
+  const expensesPercent = settings?.tax_percent ?? 8
   const km = Number(kmFromMkad) || 0
   const deliveryCost = hasDelivery && km > 0 ? Math.round(deliveryBase + deliveryPerKm * km) : undefined
 
