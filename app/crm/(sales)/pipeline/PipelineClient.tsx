@@ -6,7 +6,8 @@ import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type Boar
 import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
-import { workMinutesBetween, timerLevel, formatWait } from '@/lib/crm/responseTimer'
+import { workMinutesBetween, timerLevel } from '@/lib/crm/responseTimer'
+import { waitLabel } from '@/lib/crm/waitLabel'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
 
@@ -582,7 +583,7 @@ function SignalTag({ sig, now }: { sig: Signal; now: number }) {
     const min = workMinutesBetween(new Date(sig.since), new Date(now))
     const lvl = timerLevel(min, sig.repeat ? 'repeat' : 'new')
     const cls = lvl === 'late' ? 'bg-[#fdecea] text-[#b42318]' : lvl === 'warn' ? 'bg-[#fdf3e1] text-[#a15c07]' : 'bg-[#f5f5f3] text-[#5f5f5a]'
-    return <span className={`mt-[5px] inline-block rounded px-1.5 text-[11px] font-semibold leading-[18px] ${cls}`}>{sig.repeat ? 'ждёт ответа' : 'новый, ждёт'} {formatWait(min)}</span>
+    return <span className={`mt-[5px] inline-block rounded px-1.5 text-[11px] font-semibold leading-[18px] ${cls}`}>{sig.repeat ? 'ждёт ответа' : 'новый, ждёт'} {waitLabel(min, sig.since, new Date(now))}</span>
   }
   if (sig.s === 'ball') {
     const d = Math.floor((now - Date.parse(sig.at)) / 86_400_000)

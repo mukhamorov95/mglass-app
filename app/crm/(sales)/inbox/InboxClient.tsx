@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { BALL_DAYS, isBallText } from '@/lib/crm/clientSignals'
-import { workMinutesBetween, timerLevel, waitKind, formatWait, SOFT_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
+import { waitLabel } from '@/lib/crm/waitLabel'
+import { workMinutesBetween, timerLevel, waitKind, SOFT_LIMIT_MIN, WORK_HOURS, STALE_MISSED_DAYS, type InboxState } from '@/lib/crm/responseTimer'
 import { stageZone } from '@/lib/salesZones'
 import CallButton from '@/app/crm/CallButton'
 import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCard'
@@ -138,7 +139,7 @@ function WaitBadge({ row, now }: { row: Row; now: number }) {
   const lvl = timerLevel(min, waitKind(row))
   return (
     <span title="Рабочие минуты: 9–18 МСК, выходные не считаются" className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${LEVEL_CLS[lvl]}`}>
-      {formatWait(min)}
+      {waitLabel(min, row.waiting_since, new Date(now))}
     </span>
   )
 }
