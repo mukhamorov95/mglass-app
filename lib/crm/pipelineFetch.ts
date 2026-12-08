@@ -5,7 +5,7 @@ import { findSalesPipeline } from '@/lib/salesZones'
 import { createServiceClient } from '@/lib/supabase-service'
 import { appDealCard, appStageId, WON_STAGE, type AppDealRow } from '@/lib/crm/appDeals'
 import {
-  buildColumns, LOST, phoneDigits, toCard, WON,
+  buildColumns, LOST, phoneDigits, retimeAmoCards, toCard, WON,
   type AmoBoardLead, type BoardCard, type BoardColumn, type BoardContact,
 } from '@/lib/crm/pipelineBoard'
 
@@ -133,10 +133,10 @@ export async function fetchAmoSnapshot(now = Date.now()): Promise<AmoSnapshot> {
   }
 }
 
-/** Доска = снимок amo (может быть из кэша) + сделки приложения (всегда свежие: их только что двигали). */
+/** Доска = сохранённый снимок amo (точка отсчёта, не обновляется сам) + сделки приложения (всегда свежие). */
 export async function buildSalesBoard(snap: AmoSnapshot, now = Date.now()): Promise<Board> {
   const app = await appDeals(now)
-  const cards: BoardCard[] = [...snap.cards]
+  const cards: BoardCard[] = retimeAmoCards(snap.cards, now)
   // Сделка приложения с этапом, которого больше нет в amo, встаёт в первую колонку, а не пропадает.
   const staffNames = new Map(app.staff.map(s => [s.id, s.name]))
   const firstOpen = [...snap.statuses].sort((a, b) => a.sort - b.sort).find(s => s.id !== WON && s.id !== LOST && !/неразобран/i.test(s.name))

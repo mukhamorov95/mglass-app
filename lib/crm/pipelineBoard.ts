@@ -83,6 +83,16 @@ export function taskState(closestTaskAt: number | null, now: number): TaskState 
   return mskDay(at) === mskDay(now) ? 'today' : 'future'
 }
 
+/** Карточки amo из сохранённого снимка: состояние задачи («просрочена/сегодня») пересчитываем
+ * на текущий момент — снимок может быть давним, а время задачи в нём есть. */
+export function retimeAmoCards(cards: BoardCard[], now: number): BoardCard[] {
+  return cards.map(c => {
+    if (c.origin !== 'amo' || c.stageId === WON || c.stageId === LOST) return c
+    const at = c.taskAt ? Date.parse(c.taskAt) : NaN
+    return { ...c, taskState: taskState(Number.isFinite(at) ? at / 1000 : null, now) }
+  })
+}
+
 function field(l: AmoBoardLead, name: string): string | null {
   const f = (l.custom_fields_values ?? []).find(x => x.field_name === name)
   const v = f?.values?.map(x => (x.value == null ? '' : String(x.value).trim())).filter(Boolean).join(', ')

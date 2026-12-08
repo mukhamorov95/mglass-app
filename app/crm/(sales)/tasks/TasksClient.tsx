@@ -66,7 +66,7 @@ export default function TasksClient() {
   return (
     <div className="mx-auto max-w-[980px] px-4 py-5 md:px-6">
       <PageHeader title="Задачи"
-        sub={`Открытые задачи из amo и сделок приложения${at ? ` · обновлено в ${new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}`}
+        sub={`Открытые задачи из amo и сделок приложения${at ? ` · задачи amo на ${new Date(at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`}
         right={seeAll ? <Segmented value={who} onChange={setWho} items={[{ id: 'all', label: 'Все' }, { id: 'mine', label: 'Мои' }]} /> : undefined} />
 
       <div className="mt-4 grid grid-cols-2 gap-2.5 md:grid-cols-4">
