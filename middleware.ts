@@ -69,7 +69,10 @@ export async function middleware(request: NextRequest) {
                     pathname.startsWith('/api/payments/') ||
                     // ICS-фид календаря владельца: календарь не умеет логиниться,
                     // аутентификация — секрет в URL (проверяется в самом роуте)
-                    pathname.startsWith('/api/vlad/calendar/')
+                    pathname.startsWith('/api/vlad/calendar/') ||
+                    // Коннектор базы продаж для проекта claude.ai «Менеджер по продажам»:
+                    // секрет в URL проверяет сам роут (lib/knowledge/salesMcp.ts)
+                    pathname.startsWith('/api/mcp/sales/')
   // А5: КП по ссылке для клиента — логина нет, доступ даёт токен в URL
   // (проверяется в самом роуте, наружу уходит whitelist полей без себестоимости).
   const isPublicKp = pathname.startsWith('/p/kp/') || pathname.startsWith('/api/public/kp/')

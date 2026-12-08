@@ -50,7 +50,7 @@ export function isKnowledgeCategory(v: unknown): v is KnowledgeCategory {
 }
 
 // Потолок блока в промпте: база растёт, а каждый символ едет в каждый ответ бота.
-const BOT_BLOCK_LIMIT = 12000
+const BOT_BLOCK_LIMIT = 32000
 
 export function formatKnowledgeForBot(items: Pick<KnowledgeItem, 'category' | 'title' | 'content'>[]): string {
   if (!items.length) return ''
