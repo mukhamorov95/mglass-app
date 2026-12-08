@@ -42,6 +42,16 @@ export const FACTS = {
     source: "слова владельца 08.12.2026: «Гарантия 18 месяцев, 3 года нужно убрать»; warrantyMonths: 18 в lib/companyRequisites.ts",
     confirmed: true,
   },
+  warrantySelfMonths: {
+    value: 12,
+    source: "слова владельца 08.12.2026: «Гарантия на стекло и фурнитуру 12 месяцев» — при самостоятельном монтаже; под ключ — warrantyMonths",
+    confirmed: true,
+  },
+  measureCredited: {
+    value: "стоимость замера вычитается из заказа под ключ с монтажом",
+    source: "слова владельца 08.12.2026: «Замер вычитается из стоимости заказа при заказе под ключ с монтажом»",
+    confirmed: true,
+  },
   leadTime: {
     value: "15 рабочих дней",
     source: "mglass.pro (Tilda, 08.12.2026): «Срок производства 15 рабочих дней» — перенесено без изменений",
@@ -92,6 +102,7 @@ export const SITE = {
   foundedYear: FACTS.foundedYear.value,
   orders: FACTS.orders.value,
   warrantyMonths: FACTS.warrantyMonths.value,
+  warrantySelfMonths: FACTS.warrantySelfMonths.value,
   leadTime: FACTS.leadTime.value,
   glass: FACTS.glass.value,
   legalName: FACTS.legalName.value,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { PRICES, PRICE_TERMS, type Kind, type Opening, type Tier } from "@/content/prices.generated";
 import { readUtm } from "@/lib/utm";
+import { SITE } from "@/lib/site";
 
 // Квиз «Рассчитать стоимость»: те же вопросы, что на Tilda (вид, стекло, фурнитура, размеры),
 // но цена «от» показывается ДО телефона. Цена — изделия; замер и монтаж — опция «под ключ»,
@@ -39,8 +40,8 @@ const TIERS: { v: Tier; label: string; hint: string }[] = [
 ];
 
 const INSTALLS: { v: Install; label: string; hint: string }[] = [
-  { v: "turnkey", label: "Под ключ", hint: "Наш замер и монтаж — Москва и область" },
-  { v: "self", label: "Установлю сам", hint: "Схема монтажа в комплекте, доставка по всей России" },
+  { v: "turnkey", label: "Под ключ", hint: `Наш замер и монтаж, гарантия ${SITE.warrantyMonths} мес. — Москва и область` },
+  { v: "self", label: "Установлю сам", hint: `Схема монтажа, гарантия ${SITE.warrantySelfMonths} мес. на стекло и фурнитуру, доставка по России` },
 ];
 
 type Ym = (id: number, method: string, ...args: unknown[]) => void;
@@ -283,12 +284,12 @@ export function Quiz({
               <div className="mt-1 text-3xl font-bold tabular-nums">от {rub(price.from)}</div>
               {install === "turnkey" ? (
                 <div className="mt-3 border-t border-ink/10 pt-3">
-                  <div className="text-sm text-muted">Под ключ: с замером и монтажом</div>
+                  <div className="text-sm text-muted">Под ключ: с замером и монтажом, стоимость замера вычитаем из заказа</div>
                   <div className="text-2xl font-bold tabular-nums">от {rub(price.turnkeyFrom)}</div>
                 </div>
               ) : (
                 <p className="mt-3 border-t border-ink/10 pt-3 text-sm text-ink/75">
-                  Схема монтажа — в комплекте. Доставку по России посчитаем отдельно. Нужен наш замер и монтаж по Москве и области — от {rub(price.turnkeyFrom)} под ключ.
+                  Схема монтажа — в комплекте, гарантия {SITE.warrantySelfMonths} месяцев на стекло и фурнитуру. Доставку по России посчитаем отдельно. Нужен наш замер и монтаж по Москве и области — от {rub(price.turnkeyFrom)} под ключ.
                 </p>
               )}
               <p className="mt-2 text-sm text-ink/75">
