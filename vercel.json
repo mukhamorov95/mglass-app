@@ -158,6 +158,10 @@
       "schedule": "*/20 * * * *"
     },
     {
+      "path": "/api/cron/marketing-daily-stats",
+      "schedule": "40 2 * * *"
+    },
+    {
       "path": "/api/cron/avito-stats",
       "schedule": "0 5 * * *"
     },
