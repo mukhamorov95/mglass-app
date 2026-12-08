@@ -5,6 +5,12 @@ import { stageZone, type Zone } from '@/lib/salesZones'
 // 365 открытых сделок: медиана 10,4 дн, p25 2,9, p75 25,8; ≥7 дн — 209 (57 %, шум),
 // ≥14 дн — 123 (34 %): зона 1 — 58 из 176, зона 2 — 1 из 31, зона 3 — 7 из 62, без зоны — 57 из 96.
 export const STUCK_DAYS = 14
+export const NO_RESP = 'без ответственного'
+
+// Одно правило «зависла» для панели РОПа и пресета воронки.
+export function isStuck(updatedAt: string, now: number, days = STUCK_DAYS): boolean {
+  return Date.parse(updatedAt) < now - days * 86_400_000
+}
 
 type Card = { updatedAt: string; responsible: string | null; taskState?: string }
 type Column = { name: string; kind: 'open' | 'won' | 'lost'; cards: Card[] }
@@ -18,7 +24,6 @@ export type StuckSummary = {
 }
 
 export function stuckByZone(columns: Column[], now: number, days = STUCK_DAYS): StuckSummary {
-  const edge = now - days * 86_400_000
   const zones = new Map<Zone | null, StuckRow>()
   const people = new Map<string, StuckRow & { noTask: number }>()
   const total: StuckRow = { stuck: 0, open: 0 }
@@ -26,10 +31,10 @@ export function stuckByZone(columns: Column[], now: number, days = STUCK_DAYS): 
     if (col.kind !== 'open') continue
     const z = stageZone(col.name)
     for (const c of col.cards) {
-      const stuck = Date.parse(c.updatedAt) < edge ? 1 : 0
+      const stuck = isStuck(c.updatedAt, now, days) ? 1 : 0
       const zr = zones.get(z) ?? { stuck: 0, open: 0 }
       zr.open++; zr.stuck += stuck; zones.set(z, zr)
-      const who = c.responsible ?? 'без ответственного'
+      const who = c.responsible ?? NO_RESP
       const pr = people.get(who) ?? { stuck: 0, open: 0, noTask: 0 }
       pr.open++; pr.stuck += stuck; if (c.taskState === 'none') pr.noTask++; people.set(who, pr)
       total.open++; total.stuck += stuck

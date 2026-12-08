@@ -3,6 +3,7 @@
 // Пока менеджеры работают в amo, правда о сделке там; экран — витрина для владельца.
 
 import { stageZone, type Zone } from '@/lib/salesZones'
+import { isStuck } from '@/lib/crm/stuckDeals'
 
 export type AmoBoardLead = {
   id: number
@@ -165,6 +166,8 @@ export type BoardFilter = {
   mine?: { uuid: string | null; amoId: number | null } | null
   task?: 'any' | 'none' | 'late' | 'today'
   noBudget?: boolean
+  // Открытые без изменений N дней — то же правило, что в панели РОПа (lib/crm/stuckDeals.ts).
+  stuckDays?: number | null
 }
 
 export const PERIODS = [
@@ -215,6 +218,7 @@ export function matchCard(c: BoardCard, f: BoardFilter, now: number): boolean {
   if (f.priceFrom != null && (c.price ?? 0) < f.priceFrom) return false
   if (f.priceTo != null && (c.price ?? 0) > f.priceTo) return false
   if (f.noBudget && c.price) return false
+  if (f.stuckDays != null && (c.closedAt != null || !isStuck(c.updatedAt, now, f.stuckDays))) return false
   if (f.createdDays != null && Date.parse(c.createdAt) < now - f.createdDays * 86_400_000) return false
   if (f.created) {
     const t = Date.parse(c.createdAt)

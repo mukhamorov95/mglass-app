@@ -8,7 +8,7 @@ import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
 import { cleanName } from '@/lib/crm/clientCard'
 import { timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
 import { waitLabel } from '@/lib/crm/waitLabel'
-import { STUCK_DAYS, stuckByZone, type StuckSummary } from '@/lib/crm/stuckDeals'
+import { NO_RESP, STUCK_DAYS, stuckByZone, type StuckSummary } from '@/lib/crm/stuckDeals'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
@@ -355,7 +355,7 @@ function StuckPanel() {
       {s && (
         <>
           <div className="mb-1 mt-1.5 flex items-baseline gap-1.5">
-            <b className="text-[22px] font-semibold tabular-nums">{s.total.stuck}</b>
+            <Link href="/crm/pipeline?preset=stuck" title="Открыть в воронке" className="text-[22px] font-semibold tabular-nums hover:underline">{s.total.stuck}</Link>
             <span className="tabular-nums text-[#9a9a95]">из {s.total.open}</span>
             <span className="text-[#5f5f5a]">без движения {STUCK_DAYS}+ дн</span>
           </div>
@@ -371,8 +371,12 @@ function StuckPanel() {
             <div key={p.name} className="flex items-center gap-2 py-1 text-[12px]">
               <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{p.name[0]?.toUpperCase()}</span>
               <span className="min-w-0 flex-1 truncate" title={p.name}>{p.name}</span>
-              {p.noTask > 0 && <span title="Открытые сделки без задачи — как «Без задач» в фильтре воронки" className="whitespace-nowrap text-[11px] text-[#a15c07]">без задач {p.noTask}</span>}
-              <span className="tabular-nums text-[#111110]">{p.stuck} из {p.open}</span>
+              {p.noTask > 0 && (p.name === NO_RESP
+                ? <span className="whitespace-nowrap text-[11px] text-[#a15c07]">без задач {p.noTask}</span>
+                : <Link href={`/crm/pipeline?task=none&resp=${encodeURIComponent(p.name)}`} title="Открытые сделки без задачи — открыть в воронке" className="whitespace-nowrap text-[11px] text-[#a15c07] hover:underline">без задач {p.noTask}</Link>)}
+              {p.name === NO_RESP
+                ? <span className="tabular-nums text-[#111110]">{p.stuck} из {p.open}</span>
+                : <Link href={`/crm/pipeline?preset=stuck&resp=${encodeURIComponent(p.name)}`} title="Зависшие — открыть в воронке" className="tabular-nums text-[#111110] hover:underline">{p.stuck} из {p.open}</Link>}
             </div>
           ))}
           {s.people.length > people.length || all
