@@ -25,6 +25,7 @@ export const CRON_JOBS: { job: string; title: string; maxHours: number }[] = [
   { job: 'ai-recommendations', title: 'AI-рекомендации (9:00)', maxHours: 26 },
   { job: 'live-health', title: 'Проверка «Всё ли работает» (9:30, 14:30)', maxHours: 26 },
   { job: 'installer-tomorrow', title: 'Задание монтажникам на завтра (18:00)', maxHours: 26 },
+  { job: 'amo-measure-sync', title: 'Замеры из amo → заявки замерщику (каждые 10 мин)', maxHours: 2 },
   { job: 'measure-tomorrow', title: 'Задания замерщикам на завтра (19:00)', maxHours: 26 },
   // gcal-installations выключен 08.12: монтажи планируются в приложении, календарь
   // офиса больше не источник (решение владельца). Маршрут оставлен для разовой догрузки.
