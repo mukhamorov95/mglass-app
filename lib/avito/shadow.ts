@@ -32,3 +32,51 @@ export const SHADOW_VERDICTS: { value: ShadowVerdict; label: string }[] = [
   { value: 'with_edit', label: 'С правкой' },
   { value: 'no', label: 'Не отправил бы' },
 ]
+
+// ── Тень на переписках сделок amoCRM (решение владельца 08.12.2026) ──
+// Переписки сделок amoCRM идут через Wazzup (WhatsApp, Telegram, MAX): входящие
+// лежат в avito_messages_raw, ответы менеджеров — в wazzup_outgoing_messages.
+// Иван читает их и пишет черновик; клиенту ничего не уходит, в amoCRM — тоже.
+export const SHADOW_CHAT_TYPES = ['whatsapp', 'telegram', 'max'] as const
+
+export type ChatMsg = { at: string; dir: 'in' | 'out'; text: string }
+
+// Входящие и исходящие одного чата → диалог по времени; подряд идущие реплики клиента
+// склеивает уже рантайм Ивана (mergeClientBurst).
+export function chatHistory(msgs: ChatMsg[], limit = 30): { from: 'client' | 'manager'; text: string }[] {
+  return [...msgs]
+    .filter(m => m.text.trim())
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .slice(-limit)
+    .map(m => ({ from: m.dir === 'in' ? 'client' as const : 'manager' as const, text: m.text.trim() }))
+}
+
+// Ходы клиента: пачка подряд идущих входящих закончена, если за ней ответил менеджер
+// или клиент молчит дольше quietMs. Для каждого хода — диалог до него (на нём Иван пишет
+// черновик) и первый ответ менеджера после (для сравнения).
+export type ClientTurn = {
+  at: string
+  text: string
+  history: { from: 'client' | 'manager'; text: string }[]
+  managerReply: string | null
+}
+
+export function clientTurns(msgs: ChatMsg[], nowMs: number, quietMs = 5 * 60_000): ClientTurn[] {
+  const sorted = [...msgs].filter(m => m.text.trim()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  const out: ClientTurn[] = []
+  for (let i = 0; i < sorted.length; i++) {
+    if (sorted[i].dir !== 'in') continue
+    const next = sorted[i + 1]
+    if (next?.dir === 'in') continue                       // пачка ещё идёт
+    if (!next && nowMs - Date.parse(sorted[i].at) < quietMs) continue // клиент ещё пишет
+    let start = i
+    while (start > 0 && sorted[start - 1].dir === 'in') start--
+    out.push({
+      at: sorted[i].at,
+      text: sorted.slice(start, i + 1).map(m => m.text.trim()).join('\n'),
+      history: chatHistory(sorted.slice(0, i + 1)),
+      managerReply: next ? next.text.trim() : null,
+    })
+  }
+  return out
+}

@@ -14,7 +14,7 @@ import { muteIfHumanInThread } from '@/lib/avito/humanInThread'
 import { webhookGate } from '@/lib/avito/webhookGate'
 import { CRM_ZONES } from '@/lib/crmStages'
 import { appUrl } from '@/lib/appUrl'
-import { priceRange, type PriceRange } from '@/lib/avito/priceRange'
+import { priceRangeForDialog, type PriceRange } from '@/lib/avito/priceRange'
 import { quickCalc } from '@/lib/quickCalc'
 import { isShadowMode, shadowHistory } from '@/lib/avito/shadow'
 
@@ -456,10 +456,8 @@ export async function POST(req: NextRequest) {
 }
 
 // Вилка цены по калькулятору — только для частных клиентов; сбой расчёта = без вилки.
-async function ivanPriceRange(history: DialogMsg[], known: LeadKnown, flags: LeadFlags): Promise<PriceRange | null> {
-  if (flags.b2b) return null
-  const clientText = history.filter(m => m.from === 'client').map(m => m.text).join('\n')
-  try { return await priceRange(clientText, known, quickCalc) } catch { return null }
+function ivanPriceRange(history: DialogMsg[], known: LeadKnown, flags: LeadFlags): Promise<PriceRange | null> {
+  return priceRangeForDialog(history, known, !!flags.b2b, quickCalc)
 }
 
 async function writeShadowDraft(service: ReturnType<typeof db>, lead: Record<string, unknown>, clientText: string) {
