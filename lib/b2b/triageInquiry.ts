@@ -1,6 +1,7 @@
 import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
 import { createServiceClient } from '@/lib/supabase-service'
+import { logIntegrationError } from '@/lib/integrationErrors'
 import { readInquirySegment } from '@/lib/ai-tools/inquirySegment'
 import { buildTriage, triageLine, STARTER_THRESHOLDS, type TierThresholds, type Triage } from '@/lib/b2b/inquiryTriage'
 
@@ -33,7 +34,12 @@ export async function triageInquiry(inquiryId: number, text: string): Promise<{ 
   if (key) {
     const r = await readInquirySegment(new Anthropic({ apiKey: key }), text)
     if (r.ok) opinion = r.opinion
-    else console.error('[triage] сегмент не прочитан', inquiryId, r.error)
+    else {
+      console.error('[triage] сегмент не прочитан', inquiryId, r.error)
+      // Крон при этом проходит «успешно», и сбой ИИ был виден только в логах Vercel
+      // (04–07.12: 47 раз 403 «organization can't receive replies»). Теперь — в утренней сводке.
+      await logIntegrationError('avito-triage', `заявка ${inquiryId}: ${String(r.error)}`)
+    }
   }
 
   const triage = buildTriage(text, opinion, thresholds)
