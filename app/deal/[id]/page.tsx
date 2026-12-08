@@ -162,6 +162,9 @@ export default function DealPage() {
   const [lostOpen, setLostOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState<'calcs' | 'docs' | 'money' | 'orders'>('calcs')
+  // Телефон: шапка и следующий шаг всегда сверху, остальное — тремя вкладками, а не одной лентой.
+  const [mTab, setMTab] = useState<'chat' | 'deal' | 'ai'>('chat')
+  const hid = (t: 'chat' | 'deal' | 'ai') => (mTab === t ? '' : 'max-xl:hidden')
   const [docs, setDocs] = useState<{ kps: Doc[]; contracts: Contract[]; invoices: B2BInvoice[]; measures: Measure[] } | null>(null)
   const [measuring, setMeasuring] = useState(false)
   const [measureForm, setMeasureForm] = useState<{ kind: 'new' | 'repeat'; address: string; scope: string; visit_price: string; payer: string; measurer_fee: string; notes: string } | null>(null)
@@ -561,11 +564,11 @@ export default function DealPage() {
     <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]">
       <div className="px-4 pt-3.5 pb-3">
         <div className="flex items-center justify-between gap-2">
-          <button onClick={() => setEdit(true)} title="Вписать или исправить № заказа"
+          <button onClick={() => { setEdit(true); setMTab('deal') }} title="Вписать или исправить № заказа"
             className={`text-[12px] font-medium tabular-nums ${orderNo ? 'text-[var(--mg-label2)]' : 'text-[var(--mg-orange)]'}`}>
             {orderNo ? `Заказ № ${orderNo}${extraContracts ? ` · ещё договоров: ${extraContracts}` : ''}` : docs ? '№ заказа появится с договором — или вписать' : '…'}
           </button>
-          <button onClick={() => setEdit(v => !v)} className="text-[12px] text-[var(--mg-blue)] hover:underline">{edit ? 'Отмена' : 'Изменить'}</button>
+          <button onClick={() => { setEdit(v => !v); setMTab('deal') }} className="text-[12px] text-[var(--mg-blue)] hover:underline">{edit ? 'Отмена' : 'Изменить'}</button>
         </div>
         <h1 className="mt-0.5 text-[19px] font-semibold leading-tight text-[var(--mg-label)]">{deal.client_name || 'Без имени'}</h1>
         <div className="mt-1.5 flex flex-wrap gap-1">
@@ -573,6 +576,14 @@ export default function DealPage() {
           {(deal.tags ?? []).map(t => <span key={t} className="rounded bg-[var(--mg-fill2)] px-1.5 py-px text-[11px] text-[var(--mg-label2)]">{t}</span>)}
           {deal.archived_at && <span className="rounded bg-[var(--mg-orangeBg)] px-1.5 py-px text-[11px] font-semibold text-[var(--mg-orange)]">В архиве</span>}
           {deal.lost_at && <span className="rounded bg-[var(--mg-redBg)] px-1.5 py-px text-[11px] font-semibold text-[var(--mg-red)]">Отказ · {deal.lost_reason}</span>}
+        </div>
+        {/* Телефон: номер, звонок и сумма — сразу под именем; анкета целиком во вкладке «Сделка». */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 xl:hidden">
+          {deal.phone && telHref(deal.phone)
+            ? <><a href={telHref(deal.phone)!} className="text-[14px] font-medium tabular-nums">{formatPhone(deal.phone)}</a><CallButton dealId={deal.id} phone={deal.phone} /></>
+            : <span className="text-[13px] text-[var(--mg-label3)]">телефон не указан</span>}
+          <span className="ml-auto text-[14px] font-semibold tabular-nums">{fmt(total)}</span>
+          {!!money && money.value > 0 && money.remaining > 0 && <span className="w-full text-right text-[12px] tabular-nums text-[var(--mg-orange)]">остаток {fmt(money.remaining)}</span>}
         </div>
       </div>
 
@@ -590,7 +601,7 @@ export default function DealPage() {
         </div>
       </div>
 
-      <dl className="border-t border-[var(--mg-separator)] px-4 py-1.5">
+      <dl className={`border-t border-[var(--mg-separator)] px-4 py-1.5 ${hid('deal')}`}>
         {row('Телефон', <>
           {deal.phone && telHref(deal.phone) ? (
             <span className="flex flex-wrap items-center gap-1.5">
@@ -666,7 +677,7 @@ export default function DealPage() {
     <>
 
       {/* Действия по сделке — документы и замер делаются отсюда, клиент уже подставлен. */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className={`flex flex-wrap gap-1.5 ${inCrm ? 'max-xl:-mx-3 max-xl:flex-nowrap max-xl:overflow-x-auto max-xl:px-3 max-xl:pb-1 max-xl:[&>*]:shrink-0' : ''}`}>
         {/* Расчёт В ЭТУ сделку: калькулятор получает её id, сохранённый расчёт
             привязывается сюда, а не разбирается авто-правилом по телефону. */}
         <Link href={`/calculator/build?deal=${id}`}
@@ -1248,27 +1259,42 @@ export default function DealPage() {
   // В CRM — три колонки, как в amo: слева клиент и сделка (данные, документы, деньги), в середине
   // вся переписка и звонки с примечаниями и строка ввода внизу, справа — ИИ: что обсудили и что дальше.
   if (inCrm) return (
-    <div className="space-y-3 p-3 xl:grid xl:h-full xl:grid-cols-[minmax(290px,330px)_minmax(0,1fr)_minmax(280px,340px)] xl:gap-0 xl:space-y-0 xl:p-0">
-      <section className="space-y-3 xl:min-h-0 xl:overflow-y-auto xl:border-r xl:border-[var(--mg-separator)] xl:p-3">
-        {backLink}
-        {crmHeader}
-        {partActions}
-        {partBottom}
+    <div className="flex flex-col gap-3 p-3 xl:grid xl:h-full xl:grid-cols-[minmax(290px,330px)_minmax(0,1fr)_minmax(280px,340px)] xl:gap-0 xl:p-0">
+      {/* На телефоне колонки раскладываются (contents) и встают по order: шапка → следующий шаг → вкладки. */}
+      <section className="max-xl:contents xl:min-h-0 xl:space-y-3 xl:overflow-y-auto xl:border-r xl:border-[var(--mg-separator)] xl:p-3">
+        <div className="max-xl:order-1">{backLink}</div>
+        <div className="max-xl:order-2">{crmHeader}</div>
+        <div className={`space-y-3 max-xl:order-5 ${hid('deal')}`}>
+          {partActions}
+          {partBottom}
+        </div>
       </section>
-      <section className="flex flex-col gap-3 xl:min-h-0 xl:p-3">
-        <div className="flex min-h-[360px] flex-1 flex-col rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] xl:min-h-0">
+      <div className="sticky top-0 z-10 -mx-3 bg-[var(--mg-bg)] px-3 py-1.5 max-xl:order-4 xl:hidden">
+        <div role="tablist" className="grid grid-cols-3 gap-1 rounded-[10px] bg-[var(--mg-fill)] p-1">
+          {([['chat', 'Переписка'], ['deal', 'Сделка'], ['ai', 'ИИ']] as const).map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={mTab === k} onClick={() => setMTab(k)}
+              className={`h-8 rounded-[8px] text-[13px] ${mTab === k ? 'bg-[var(--mg-surface)] font-semibold text-[var(--mg-label)] shadow-[var(--mg-shadowCard)]' : 'text-[var(--mg-label2)]'}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <section className="max-xl:contents xl:flex xl:min-h-0 xl:flex-col xl:gap-3 xl:p-3">
+        <div className={`flex flex-col rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-6 max-xl:h-[62dvh] max-xl:min-h-[320px] xl:min-h-0 xl:flex-1 ${hid('chat')}`}>
           <DealFeed dealId={deal.id} reloadKey={deal.updated_at} notes={notes} fill onContact={onContact} />
         </div>
-        <Composer channel={channel} setChannel={setChannel} preferred={preferred}
-          noteText={noteText} setNoteText={setNoteText} noteBusy={noteBusy} addNote={addNote} />
-        {loadErr.notes && <LoadError what="записи по сделке" reason={loadErr.notes} className="" />}
+        <div className={`max-xl:order-7 ${hid('chat')}`}>
+          <Composer channel={channel} setChannel={setChannel} preferred={preferred}
+            noteText={noteText} setNoteText={setNoteText} noteBusy={noteBusy} addNote={addNote} />
+        </div>
+        {loadErr.notes && <div className="max-xl:order-8"><LoadError what="записи по сделке" reason={loadErr.notes} className="" /></div>}
       </section>
-      <aside className="xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
-        <div className="space-y-3">
-          <div className="rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)]">
+      <aside className="max-xl:contents xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
+        <div className="max-xl:contents xl:space-y-3">
+          <div className="rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-3">
             <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} doneCollapsed />
           </div>
-          <DealAiPanel contactId={contactId} stage={deal.won_at ? 'Продано' : deal.lost_at ? 'Отказ' : deal.stage ?? null} />
+          <div className={`max-xl:order-9 ${hid('ai')}`}>
+            <DealAiPanel contactId={contactId} stage={deal.won_at ? 'Продано' : deal.lost_at ? 'Отказ' : deal.stage ?? null} />
+          </div>
         </div>
       </aside>
     </div>
