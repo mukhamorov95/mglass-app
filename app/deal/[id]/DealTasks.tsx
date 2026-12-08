@@ -8,8 +8,8 @@ import { loadJson } from '@/lib/toast'
 
 // CRM 10.1: «Следующий шаг» сделки. У открытой сделки всегда есть дело с датой;
 // выполнил — записал результат и сразу назначил, что дальше.
-export default function DealTasks({ dealId, closed, onChanged, startMode = 'view' }: {
-  dealId: number; closed: boolean; onChanged: () => void; startMode?: 'view' | 'done' | 'plan'
+export default function DealTasks({ dealId, closed, onChanged, startMode = 'view', doneCollapsed = false }: {
+  dealId: number; closed: boolean; onChanged: () => void; startMode?: 'view' | 'done' | 'plan'; doneCollapsed?: boolean
 }) {
   const [tasks, setTasks] = useState<DealTask[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -111,7 +111,13 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
 
       {err && tasks !== null && <p className="text-[12.5px] text-[var(--mg-red)]">{err}</p>}
 
-      {done.length > 0 && (
+      {/* В CRM «что уже сделано» свёрнуто списком под кнопкой — на виду только следующий шаг. */}
+      {done.length > 0 && doneCollapsed && (
+        <button onClick={() => setShowAll(v => !v)} className="flex w-full items-center justify-between rounded-lg bg-[var(--mg-fill2)] px-2.5 py-1.5 text-[12.5px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill)]">
+          <span><span className="text-[var(--mg-green)]">✓</span> Что уже сделано · {done.length}</span><span>{showAll ? '▾' : '▸'}</span>
+        </button>
+      )}
+      {done.length > 0 && (!doneCollapsed || showAll) && (
         <div className="divide-y divide-[var(--mg-separator)]">
           {(showAll ? done : done.slice(0, 3)).map(t => (
             <div key={t.id} className="py-1.5 text-[12.5px]">
@@ -120,7 +126,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
               {t.result && <p className="whitespace-pre-wrap pl-4 text-[var(--mg-label2)]">{t.result}</p>}
             </div>
           ))}
-          {done.length > 3 && !showAll && <button onClick={() => setShowAll(true)} className="pt-1.5 text-[12px] text-[var(--mg-label3)]">ещё {done.length - 3}</button>}
+          {!doneCollapsed && done.length > 3 && !showAll && <button onClick={() => setShowAll(true)} className="pt-1.5 text-[12px] text-[var(--mg-label3)]">ещё {done.length - 3}</button>}
         </div>
       )}
     </div>

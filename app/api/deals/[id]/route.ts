@@ -21,7 +21,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   const svc = createServiceClient()
   const { data: deal, error } = await svc.from('deals')
-    .select('id, client_name, phone, phone_key, address, manager_id, amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at, system_of_record, title, stage, stage_changed_at, price, product, tags, won_at')
+    .select('id, client_name, phone, phone_key, address, manager_id, amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at, system_of_record, title, stage, stage_changed_at, price, product, tags, won_at, order_no')
     .eq('id', dealId).maybeSingle()
   if (error || !deal) return NextResponse.json({ error: 'Сделка не найдена' }, { status: 404 })
   if (!canSeeDeal(actor, deal as { created_by: string | null; manager_id: string | null })) {
@@ -102,6 +102,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     source?: string | null; archived?: boolean
     lost?: boolean; lost_reason?: string | null; next_contact_at?: string | null
     product?: string | null; price?: number | string | null
+    order_no?: string | null
   }
   const { phoneKey } = await import('@/lib/b2c/phoneKey')
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
@@ -126,6 +127,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     patch.lost_reason = reason
   }
   if (b.next_contact_at !== undefined) patch.next_contact_at = b.next_contact_at || null
+  // № заказа вписывают руками — серию номеров ведёт бухгалтерия, код номера не придумывает.
+  if (b.order_no !== undefined) patch.order_no = b.order_no?.trim().slice(0, 40) || null
   // Изделие и бюджет нужны для этапов воронки (20.7) — правятся из карточки.
   if (b.product !== undefined) {
     const v = b.product?.trim() || null
