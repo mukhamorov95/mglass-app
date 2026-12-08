@@ -9,6 +9,7 @@ import { PHOTOS } from "@/content/photos";
 import { breadcrumbSchema, faqSchema, pageMetadata, serviceSchema } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 import { lowPrice, withPrice } from "@/lib/prices";
+import { MessengerRow } from "@/components/Messengers";
 
 const TITLE = "Зеркала на заказ в Москве по индивидуальным размерам — с подсветкой | M-Glass";
 const DESCRIPTION =
@@ -74,6 +75,7 @@ export default function HomePage() {
                 </ButtonLink>
               </div>
             </div>
+            <MessengerRow className="mt-4" />
             <p className="mt-3 text-sm text-muted">Пришлите размеры — посчитаем цену вашего зеркала.</p>
             <WorksStrip />
           </div>

@@ -30,7 +30,7 @@ export default function ContactsPage() {
             {MESSENGERS.length > 0 && (
               <>
                 <div className="mt-4 text-sm text-muted">Написать</div>
-                <MessengerLinks className="mt-2" />
+                <MessengerLinks place="contacts" className="mt-2" />
               </>
             )}
           </div>

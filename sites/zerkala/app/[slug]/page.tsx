@@ -12,6 +12,7 @@ import { CLUSTERS } from "@/content/types";
 import { breadcrumbSchema, faqSchema, pageMetadata, serviceSchema } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 import { lowPrice } from "@/lib/prices";
+import { MessengerRow } from "@/components/Messengers";
 
 export const dynamicParams = false;
 
@@ -70,6 +71,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
                 </ButtonLink>
               </div>
             </div>
+            <MessengerRow className="mt-4" />
           </div>
           <div className="relative aspect-[4/5] overflow-hidden rounded-3xl sm:aspect-[4/3] lg:aspect-[4/5]">
             <Image src={photo.img} alt={photo.alt} fill priority sizes="(max-width: 1024px) 100vw, 45vw" className="object-cover" placeholder="blur" />
