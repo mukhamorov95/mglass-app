@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { isOwnerRole } from '@/lib/getRole'
+import { inAppLeadUrl } from '@/lib/crm/pipelineBoard'
 import { readSnapshot, snapshotAt, writeSnapshot } from '@/lib/crm/snapshots'
 import { requireCrmActor } from '@/lib/crm/crmActor'
 import { buildSalesBoard, fetchAmoSnapshot, type AmoSnapshot } from '@/lib/crm/pipelineFetch'
@@ -26,7 +27,7 @@ function pullFromAmo(): Promise<AmoSnapshot> {
 async function current(): Promise<AmoSnapshot> {
   if (snap && (await snapshotAt(KEY)) === snap.at) return snap
   const saved = await readSnapshot<AmoSnapshot>(KEY)
-  if (saved) { snap = { ...saved.data, at: saved.at }; return snap }
+  if (saved) { snap = { ...saved.data, cards: saved.data.cards.map(c => ({ ...c, url: inAppLeadUrl(c.url) ?? c.url })), at: saved.at }; return snap }
   return pullFromAmo()
 }
 

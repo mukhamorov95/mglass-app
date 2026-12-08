@@ -4,6 +4,7 @@ import { amoGetAll, getDomain } from '@/lib/amocrm'
 import { getAmoUserNames } from '@/lib/amoPeople'
 import { createServiceClient } from '@/lib/supabase-service'
 import { isOwnerRole } from '@/lib/getRole'
+import { inAppLeadUrl } from '@/lib/crm/pipelineBoard'
 import { readSnapshot, snapshotAt, writeSnapshot } from '@/lib/crm/snapshots'
 
 // «Задачи» CRM: открытые задачи amo (только GET — закрываются в amo) и задачи сделок приложения.
@@ -37,7 +38,7 @@ async function amoRows(pull: boolean): Promise<{ at: number; rows: AgendaTask[] 
   if (!pull && amoSnap && (await snapshotAt(KEY)) === amoSnap.at) return amoSnap
   if (!pull) {
     const saved = await readSnapshot<AgendaTask[]>(KEY)
-    if (saved) return (amoSnap = { at: saved.at, rows: saved.data })
+    if (saved) return (amoSnap = { at: saved.at, rows: saved.data.map(r => ({ ...r, url: inAppLeadUrl(r.url) })) })
   }
   const rows = await amoTasks()
   const at = Date.now()

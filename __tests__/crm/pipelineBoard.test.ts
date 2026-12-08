@@ -72,3 +72,13 @@ describe('воронка amo: колонки и фильтр', () => {
     expect(matchCard(card({ created_at: NOW / 1000 - 10 * 86400 }), { createdDays: 7 }, NOW)).toBe(false)
   })
 })
+
+describe('inAppLeadUrl', () => {
+  it('ссылку на сделку amo превращает в карточку приложения, остальное не трогает', async () => {
+    const { inAppLeadUrl } = await import('@/lib/crm/pipelineBoard')
+    expect(inAppLeadUrl('https://x.amocrm.ru/leads/detail/42')).toBe('/crm/lead/42')
+    expect(inAppLeadUrl('https://x.amocrm.ru/contacts/detail/42')).toBe('https://x.amocrm.ru/contacts/detail/42')
+    expect(inAppLeadUrl('/crm/deal/5')).toBe('/crm/deal/5')
+    expect(inAppLeadUrl(null)).toBe(null)
+  })
+})
