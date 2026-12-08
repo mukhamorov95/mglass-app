@@ -14,6 +14,8 @@ import { confirmDialog } from '@/lib/dialog'
 import { PAYMENT_LABEL } from '@/lib/measure/money'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 import { PRODUCTS } from '@/lib/crm/appDeals'
+import { BTN, BTN_GHOST, BTN_PRI } from '@/lib/crm/ui'
+import { Bar } from '@/app/crm/CrmUi'
 
 // Карточка Сделки (B2C). Паттерн — как /b2b-deal, но модель своя (deals — тонкая
 // группировка по объекту). Этаж и деньги приходят с сервера тем же кодом, что
@@ -82,12 +84,12 @@ const PAY_KIND: { key: string; label: string }[] = [
 const payLabel = (k: string) => PAY_KIND.find(x => x.key === k)?.label ?? k
 
 const DOC_STATUS: Record<string, string> = { draft: 'Черновик', final: 'Готово', sent: 'Отправлен', signed: 'Подписан', issued: 'Выставлен', paid: 'Оплачен', cancelled: 'Отменён' }
-const MEASURE_STATUS: Record<string, { label: string; tone: string; emoji: string }> = {
-  new:       { label: 'Заявка отправлена', tone: 'bg-amber-50 text-amber-700',   emoji: '🆕' },
-  scheduled: { label: 'Замер назначен',    tone: 'bg-blue-50 text-blue-700',     emoji: '🗓' },
-  done:      { label: 'Замер выполнен',    tone: 'bg-emerald-50 text-emerald-700', emoji: '✅' },
-  issue:     { label: 'Проблема на замере', tone: 'bg-red-50 text-red-700',       emoji: '⚠️' },
-  cancelled: { label: 'Замер отменён',     tone: 'bg-[#f0f0ec] text-[#6b6b66]',   emoji: '✕' },
+const MEASURE_STATUS: Record<string, { label: string; tone: string }> = {
+  new:       { label: 'Заявка отправлена', tone: 'bg-[#fdf3e1] text-[#a15c07]' },
+  scheduled: { label: 'Замер назначен',    tone: 'bg-[#eef3fb] text-[#2d5a9a]' },
+  done:      { label: 'Замер выполнен',    tone: 'bg-[#e8f4ec] text-[#1f7a3f]' },
+  issue:     { label: 'Проблема на замере', tone: 'bg-[#fdecea] text-[#b42318]' },
+  cancelled: { label: 'Замер отменён',     tone: 'bg-[#f0f0ec] text-[#6b6b66]' },
 }
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
@@ -111,8 +113,8 @@ function LoadError({ what, reason, className = 'px-5 py-4' }: { what: string; re
 }
 
 const TONE: Record<string, string> = {
-  plain: 'bg-[#f0f0ec] text-[#6b6b66]', sent: 'bg-blue-50 text-blue-700',
-  warn: 'bg-amber-50 text-amber-800', good: 'bg-emerald-50 text-emerald-700',
+  plain: 'bg-[#f0f0ec] text-[#6b6b66]', sent: 'bg-[#eef3fb] text-[#2d5a9a]',
+  warn: 'bg-[#fdf3e1] text-[#a15c07]', good: 'bg-[#e8f4ec] text-[#1f7a3f]',
 }
 
 export default function DealPage() {
@@ -454,11 +456,28 @@ export default function DealPage() {
     window.location.assign('/kp')
   }
 
-  if (loading) return <div className="p-6 text-[13px] text-[#9a9a95]">Загрузка…</div>
+  if (loading) return (
+    <div role="status" aria-label="Загружаю сделку" className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
+      <Bar w={70} h={10} />
+      <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-4 flex justify-between gap-4">
+        <div className="space-y-2.5 flex-1"><Bar w="40%" h={18} /><Bar w="60%" h={11} /><Bar w="30%" h={9} /></div>
+        <div className="space-y-2 flex flex-col items-end"><Bar w={110} h={18} /><Bar w={140} h={9} /></div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">{[104, 96, 76, 140, 110, 70].map((w, i) => <Bar key={i} w={w} h={28} className="rounded-md" />)}</div>
+      {[3, 2].map((n, i) => (
+        <div key={i} className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-4 space-y-2.5">
+          <Bar w={120} h={9} />{Array.from({ length: n }, (_, j) => <Bar key={j} w={`${60 + j * 12}%`} h={11} />)}
+        </div>
+      ))}
+    </div>
+  )
   if (error || !deal) return (
     <div className="p-6">
       <p className="text-[14px] font-semibold text-[#111110]">{error ?? 'Сделка не найдена'}</p>
-      <Link href="/deals" className="text-[13px] text-blue-600 hover:underline mt-2 inline-block">← К сделкам</Link>
+      <div className="mt-2 flex items-center gap-3">
+        {error && !/Нет доступа|не найдена/.test(error) && <button onClick={load} className={BTN}>Повторить</button>}
+        <Link href="/deals" className="text-[13px] text-[#1f5fbf] hover:underline">← К сделкам</Link>
+      </div>
     </div>
   )
 
@@ -468,15 +487,15 @@ export default function DealPage() {
     <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
       <div className="text-[13px]"><Link href="/deals" className="text-[#9a9a95] hover:text-[#6b6b66]">← Сделки</Link></div>
 
-      <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4">
+      <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-[20px] font-bold text-[#111110]">{deal.client_name || 'Без имени'}</h1>
-              {stage && <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${TONE[stage.tone]}`}>{stage.label}</span>}
-              {deal.source && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#f0f0ec] text-[#6b6b66]">{sourceLabel(deal.source)}</span>}
-              {deal.archived_at && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">В архиве</span>}
-              {deal.lost_at && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700">Отказ · {deal.lost_reason}</span>}
+              <h1 className="text-[20px] font-semibold text-[#111110]">{deal.client_name || 'Без имени'}</h1>
+              {stage && <span className={`text-[11px] font-semibold px-1.5 py-px rounded ${TONE[stage.tone]}`}>{stage.label}</span>}
+              {deal.source && <span className="text-[11px] font-semibold px-1.5 py-px rounded bg-[#f0f0ec] text-[#6b6b66]">{sourceLabel(deal.source)}</span>}
+              {deal.archived_at && <span className="text-[11px] font-semibold px-1.5 py-px rounded bg-[#fdf3e1] text-[#a15c07]">В архиве</span>}
+              {deal.lost_at && <span className="text-[11px] font-semibold px-1.5 py-px rounded bg-[#fdecea] text-[#b42318]">Отказ · {deal.lost_reason}</span>}
             </div>
             <p className="text-[13px] text-[#6b6b66] mt-0.5 flex items-center gap-2 flex-wrap">
               {deal.phone && telHref(deal.phone) ? (
@@ -498,7 +517,7 @@ export default function DealPage() {
             )}
           </div>
           <div className="text-right">
-            <p className="text-[18px] font-bold font-mono text-[#111110]">{fmt(total)}</p>
+            <p className="text-[20px] font-semibold tabular-nums text-[#111110]">{fmt(total)}</p>
             {/* План и факт рядом: раньше «поступило» было во вкладке, а сколько
                 должен по договору — нигде. */}
             {!!money && money.value > 0 && (
@@ -506,7 +525,7 @@ export default function DealPage() {
                 оплачено {fmt(money.paid)}{money.remaining > 0 ? ` · остаток ${fmt(money.remaining)}` : ' · закрыто'}
               </p>
             )}
-            <button onClick={() => setEdit(v => !v)} className="text-[12px] text-blue-600 hover:underline mt-1">
+            <button onClick={() => setEdit(v => !v)} className="text-[12px] text-[#1f5fbf] hover:underline mt-1">
               {edit ? 'Отмена' : 'Изменить'}
             </button>
           </div>
@@ -547,56 +566,56 @@ export default function DealPage() {
       </div>
 
       {/* Действия по сделке — документы и замер делаются отсюда, клиент уже подставлен. */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5">
         {/* Расчёт В ЭТУ сделку: калькулятор получает её id, сохранённый расчёт
             привязывается сюда, а не разбирается авто-правилом по телефону. */}
         <Link href={`/calculator/build?deal=${id}`}
-          className="text-[13px] font-semibold px-4 py-2 rounded-lg border-2 border-[#111110] text-[#111110] hover:bg-[#f0f0ec]">
-          ⚡ Новый расчёт
+          className={`${BTN} max-md:h-8 font-semibold`}>
+          Новый расчёт
         </Link>
         <button onClick={makeKp} disabled={calcs.length === 0}
-          className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
-          📄 Сделать КП
+          className={`${BTN_PRI} max-md:h-8 font-semibold`}>
+          Сделать КП
         </button>
-        <Link href="/contracts" className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec]">
-          📝 Договор
+        <Link href="/contracts" className={`${BTN} max-md:h-8`}>
+          Договор
         </Link>
         <button onClick={() => setMeasureForm(f => f ? null : { kind: priorMeasure ? 'repeat' : 'new', address: deal.address ?? '', scope: '', visit_price: '', payer: '', measurer_fee: '', notes: '' })}
           disabled={measuring}
-          className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec] disabled:opacity-40">
-          📐 Отправить на замер
+          className={`${BTN} max-md:h-8`}>
+          Отправить на замер
         </button>
         <button onClick={loadKpCandidates} disabled={kpBusy}
-          className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec] disabled:opacity-40">
-          🔗 Подтянуть КП
+          className={`${BTN} max-md:h-8`}>
+          Подтянуть КП
         </button>
         {deal.lost_at ? (
           <button onClick={unLost}
-            className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec]">
-            ↩︎ Вернуть в работу
+            className={`${BTN} max-md:h-8`}>
+            Вернуть в работу
           </button>
         ) : (
           <button onClick={() => setLostOpen(v => !v)}
-            className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec]">
-            ✕ Отказ
+            className={`${BTN} max-md:h-8 text-[#b42318]`}>
+            Отказ
           </button>
         )}
         <button onClick={toggleArchive} disabled={archiving}
-          className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#9a9a95] hover:text-[#111110] hover:bg-[#f0f0ec] disabled:opacity-40 ml-auto">
-          {deal.archived_at ? '↩︎ Вернуть из архива' : '🗄 В архив'}
+          className={`${BTN_GHOST} max-md:h-8 ml-auto`}>
+          {deal.archived_at ? 'Вернуть из архива' : 'В архив'}
         </button>
       </div>
 
       {/* Заявка на замер: адрес, что мерить, цена выезда и гонорар замерщика — сразу здесь. */}
       {measureForm && (
-        <div className="bg-white border border-[#111110] rounded-2xl px-5 py-4 space-y-3">
+        <div className="bg-white border border-[#111110] rounded-lg px-5 py-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] font-semibold text-[#111110]">📐 Заявка на замер</p>
+            <p className="text-[13px] font-semibold text-[#111110]">Заявка на замер</p>
             <button onClick={() => setMeasureForm(null)} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">Закрыть</button>
           </div>
           <div className="space-y-1">
             <div className="flex flex-wrap gap-2">
-              {([['new', '📐 Новый — объект, где ещё не были'], ['repeat', '🔁 Повторный — доснять или перемерить']] as const).map(([k, label]) => (
+              {([['new', 'Новый — объект, где ещё не были'], ['repeat', 'Повторный — доснять или перемерить']] as const).map(([k, label]) => (
                 <button key={k} type="button" onClick={() => setMeasureForm(f => f ? { ...f, kind: k } : f)}
                   className={`text-[12px] rounded-lg px-3 py-1.5 border ${measureForm.kind === k ? 'bg-[#111110] text-white border-[#111110]' : 'bg-white border-[#e4e4e0] text-[#4b4b47] hover:bg-[#f5f5f3]'}`}>{label}</button>
               ))}
@@ -641,7 +660,7 @@ export default function DealPage() {
 
       {/* Выбор свободного КП. Сначала совпавшие по телефону/имени, иначе последние. */}
       {kpPick && (
-        <div className="bg-white border border-[#111110] rounded-2xl px-5 py-4">
+        <div className="bg-white border border-[#111110] rounded-lg px-5 py-4">
           <div className="flex items-center justify-between gap-3 mb-2">
             <p className="text-[13px] font-semibold text-[#111110]">Какое КП привязать к сделке</p>
             <button onClick={() => setKpPick(null)} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">Закрыть</button>
@@ -670,7 +689,7 @@ export default function DealPage() {
       )}
 
       {lostOpen && !deal.lost_at && (
-        <div className="bg-white border border-[#111110] rounded-2xl px-5 py-4">
+        <div className="bg-white border border-[#111110] rounded-lg px-5 py-4">
           <p className="text-[13px] font-semibold text-[#111110] mb-2">Почему отказ?</p>
           <div className="flex flex-wrap gap-1.5">
             {LOSS_REASONS.map(r => (
@@ -686,7 +705,7 @@ export default function DealPage() {
 
       {/* Что дальше: обещание перезвонить + о чём договорились. Доска умеет
           сказать «тишина 12 дней», но не «обещал перезвонить в понедельник». */}
-      <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4 space-y-3">
+      <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-4 space-y-3">
         <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} />
         <p className="pt-1 text-[12px] font-semibold uppercase tracking-wider text-[#9a9a95]">Заметки</p>
         <div className="flex items-start gap-2">
@@ -713,13 +732,13 @@ export default function DealPage() {
       </div>
 
       {/* 10.4: звонки, переписка и этапы — одной лентой, без похода во «Входящие» и amo. */}
-      <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4">
+      <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-4">
         <DealFeed dealId={deal.id} reloadKey={deal.updated_at} />
       </div>
 
       {/* Ш3: что клиент собрал в 3D-конструкторе на сайте — открывается тем же расчётом. */}
       {siteLeads.length > 0 && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-3 space-y-1.5">
+        <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-3 space-y-1.5">
           <p className="text-[11px] uppercase tracking-wide text-[#9a9a95] font-semibold">Заявки с сайта — {siteLeads.length}</p>
           {siteLeads.map(l => (
             <div key={l.id} className="flex items-center justify-between gap-3 text-[13px]">
@@ -737,7 +756,7 @@ export default function DealPage() {
 
       {/* Другие сделки этого клиента: у одного человека может быть несколько объектов. */}
       {siblings.length > 0 && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-3">
+        <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-3">
           <p className="text-[11px] uppercase tracking-wide text-[#9a9a95] font-semibold mb-1.5">Другие сделки клиента — {siblings.length}</p>
           <div className="flex flex-wrap gap-1.5">
             {siblings.map(sb => (
@@ -753,18 +772,18 @@ export default function DealPage() {
 
       {/* Замер — состояние возвращается сюда через deal_id; файл прикладывается тут же. */}
       {loadErr.docs && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl">
+        <div className="bg-white border border-[#e4e4e0] rounded-lg">
           <LoadError what="документы и замер" reason={loadErr.docs} />
         </div>
       )}
       {docs && docs.measures.length > 0 && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4 space-y-2">
+        <div className="bg-white border border-[#e4e4e0] rounded-lg px-5 py-4 space-y-2">
           {docs.measures.map(m => {
-            const st = MEASURE_STATUS[m.status] ?? { label: m.status, tone: 'bg-[#f0f0ec] text-[#6b6b66]', emoji: '📐' }
+            const st = MEASURE_STATUS[m.status] ?? { label: m.status, tone: 'bg-[#f0f0ec] text-[#6b6b66]' }
             return (
               <div key={m.id} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-full ${st.tone}`}>{st.emoji} {st.label}{m.is_repeat ? ' · 🔁 повторный' : ''}</span>
+                  <span className={`text-[12px] font-semibold px-1.5 py-px rounded ${st.tone}`}>{st.label}{m.is_repeat ? ' · повторный' : ''}</span>
                   <span className="text-[11px] text-[#9a9a95]">
                     {m.scheduled_at ? `на ${date(m.scheduled_at)}` : date(m.created_at)}{m.measurer_name ? ` · ${m.measurer_name}` : ''}
                   </span>
@@ -775,16 +794,16 @@ export default function DealPage() {
                   {m.actual_price != null && <> → <b className="text-[#111110]">{Number(m.actual_price).toLocaleString('ru-RU')} ₽</b>{m.price_note ? ` (замерщик: ${m.price_note})` : ''}</>}
                   {m.visit_payment && <> · {PAYMENT_LABEL[m.visit_payment]}</>}
                 </p>
-                {m.result_note && <p className="text-[12px] text-[#111110] whitespace-pre-line">📝 Итог замера: {m.result_note}</p>}
-                {m.status === 'cancelled' && m.cancel_reason && <p className="text-[12px] text-[#6b6b66]">✕ Почему отменён: {m.cancel_reason}{m.cancelled_by_name ? ` — ${m.cancelled_by_name}` : ''}</p>}
+                {m.result_note && <p className="text-[12px] text-[#111110] whitespace-pre-line">Итог замера: {m.result_note}</p>}
+                {m.status === 'cancelled' && m.cancel_reason && <p className="text-[12px] text-[#6b6b66]">Почему отменён: {m.cancel_reason}{m.cancelled_by_name ? ` — ${m.cancelled_by_name}` : ''}</p>}
                 {Array.isArray(m.photos) && m.photos.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {m.photos.map((u, i) => (
-                      <a key={i} href={u} target="_blank" rel="noopener noreferrer" className="text-[12px] text-blue-600 hover:underline">📎 файл {i + 1}</a>
+                      <a key={i} href={u} target="_blank" rel="noopener noreferrer" className="text-[12px] text-[#1f5fbf] hover:underline">файл {i + 1}</a>
                     ))}
                   </div>
                 )}
-                <label className="inline-block text-[12px] text-blue-600 hover:underline cursor-pointer">
+                <label className="inline-block text-[12px] text-[#1f5fbf] hover:underline cursor-pointer">
                   + приложить файл замера
                   <input type="file" accept="image/*,application/pdf" className="hidden"
                     onChange={e => { const f = e.target.files?.[0]; if (f) attachMeasure(m.id, f); e.target.value = '' }} />
@@ -806,7 +825,7 @@ export default function DealPage() {
       </div>
 
       {tab === 'calcs' && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden">
+        <div className="bg-white border border-[#e4e4e0] rounded-lg overflow-hidden">
           {calcs.length === 0 ? (
             <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Пока нет расчётов по этой сделке.</p>
           ) : (
@@ -818,14 +837,14 @@ export default function DealPage() {
                       <span className="text-[13px] text-[#111110]">{PRODUCT[c.product_type] ?? c.product_type}</span>
                       <span className="text-[10px] text-[#9a9a95] bg-[#f5f5f3] px-1.5 py-0.5 rounded">{CALC_STATUS[c.status] ?? c.status}</span>
                       {i === 0 && calcs.length > 1 && <span className="text-[10px] text-[#9a9a95]">первичный</span>}
-                      {c.parent_calc_id && <span className="text-[10px] text-blue-600">пересчёт</span>}
+                      {c.parent_calc_id && <span className="text-[10px] text-[#1f5fbf]">пересчёт</span>}
                     </div>
                     <p className="text-[11px] text-[#9a9a95] mt-0.5">{date(c.created_at)}</p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-[13px] font-semibold font-mono text-[#111110] whitespace-nowrap">{fmt(Number(c.final_price) || 0)}</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-[#111110] whitespace-nowrap">{fmt(Number(c.final_price) || 0)}</span>
                     {c.product_type === 'quick' && (
-                      <button onClick={() => reopenQuick(c)} className="text-[12px] text-blue-600 hover:underline whitespace-nowrap">Открыть</button>
+                      <button onClick={() => reopenQuick(c)} className="text-[12px] text-[#1f5fbf] hover:underline whitespace-nowrap">Открыть</button>
                     )}
                     <button onClick={() => detach(c.id)} title="Убрать из сделки" className="text-[#c4c4be] hover:text-red-500">✕</button>
                   </div>
@@ -838,7 +857,7 @@ export default function DealPage() {
 
       {tab === 'docs' && (
         <div className="space-y-4">
-          <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden divide-y divide-[#f0f0ec]">
+          <div className="bg-white border border-[#e4e4e0] rounded-lg overflow-hidden divide-y divide-[#f0f0ec]">
             {docs === null ? (loadErr.docs ? <LoadError what="документы" reason={loadErr.docs} /> : <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Загрузка…</p>)
             : (docs.kps.length === 0 && docs.contracts.length === 0) ? (
               <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Пока нет документов. Нажмите «Сделать КП» — клиент и позиции подставятся из сделки.</p>
@@ -846,13 +865,13 @@ export default function DealPage() {
               <>
                 {docs.kps.map(d => (
                   <div key={`kp${d.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
-                    <div><span className="text-[13px] text-[#111110]">📄 КП №{d.number}</span>
+                    <div><span className="text-[13px] text-[#111110]">КП №{d.number}</span>
                       <p className="text-[11px] text-[#9a9a95]">{date(d.created_at)} · {DOC_STATUS[d.status] ?? d.status}{d.manager_name ? ` · ${d.manager_name}` : ''}</p></div>
                     <div className="flex items-center gap-3">
-                      <span className="text-[13px] font-semibold font-mono">{fmt(Number(d.total) || 0)}</span>
+                      <span className="text-[13px] font-semibold tabular-nums">{fmt(Number(d.total) || 0)}</span>
                       <Link href={`/kp/${d.id}/print`} className="text-[12px] text-[#6b6b66] hover:underline whitespace-nowrap">Открыть</Link>
                       {/* Итоговое КП — правкой этого (не заново): откроется на редактирование. */}
-                      <Link href={`/kp?edit=${d.id}`} className="text-[12px] text-blue-600 hover:underline whitespace-nowrap">Изменить</Link>
+                      <Link href={`/kp?edit=${d.id}`} className="text-[12px] text-[#1f5fbf] hover:underline whitespace-nowrap">Изменить</Link>
                     </div>
                   </div>
                 ))}
@@ -860,13 +879,13 @@ export default function DealPage() {
                     Без явной ссылки менеджер ищет его в документах и не находит. */}
                 {docs.contracts.map(d => (
                   <div key={`c${d.id}`} className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
-                    <div><span className="text-[13px] text-[#111110]">📝 Договор №{d.number}</span>
+                    <div><span className="text-[13px] text-[#111110]">Договор №{d.number}</span>
                       <p className="text-[11px] text-[#9a9a95]">{date(d.created_at)} · {DOC_STATUS[d.status] ?? d.status}{d.kp_id ? ` · из КП` : ''}</p></div>
                     <span className="flex items-center gap-3">
-                      <Link href={`/contracts/${d.id}/print`} className="text-[12px] text-blue-600 hover:underline">Договор</Link>
-                      <Link href={`/contracts/${d.id}/print?doc=invoice`} className="text-[12px] text-blue-600 hover:underline">Счёт</Link>
-                      <Link href={`/contracts/${d.id}/print?doc=act`} className="text-[12px] text-blue-600 hover:underline">Акт</Link>
-                      <span className="text-[13px] font-semibold font-mono">{fmt(Number(d.total) || 0)}</span>
+                      <Link href={`/contracts/${d.id}/print`} className="text-[12px] text-[#1f5fbf] hover:underline">Договор</Link>
+                      <Link href={`/contracts/${d.id}/print?doc=invoice`} className="text-[12px] text-[#1f5fbf] hover:underline">Счёт</Link>
+                      <Link href={`/contracts/${d.id}/print?doc=act`} className="text-[12px] text-[#1f5fbf] hover:underline">Акт</Link>
+                      <span className="text-[13px] font-semibold tabular-nums">{fmt(Number(d.total) || 0)}</span>
                     </span>
                   </div>
                 ))}
@@ -875,10 +894,10 @@ export default function DealPage() {
           </div>
 
           {/* Чертёж и файлы сделки — видны менеджеру (и цеху по роли). */}
-          <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden">
+          <div className="bg-white border border-[#e4e4e0] rounded-lg overflow-hidden">
             <div className="px-5 py-3 border-b border-[#f0f0ec] flex items-center justify-between">
               <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">Чертёж и файлы</p>
-              <label className="text-[12px] text-blue-600 hover:underline cursor-pointer">
+              <label className="text-[12px] text-[#1f5fbf] hover:underline cursor-pointer">
                 + приложить
                 <input type="file" accept="image/*,application/pdf" className="hidden"
                   onChange={e => { const f = e.target.files?.[0]; if (f) uploadFile(f); e.target.value = '' }} />
@@ -891,8 +910,8 @@ export default function DealPage() {
               <div className="divide-y divide-[#f0f0ec]">
                 {files.map(f => (
                   <div key={f.id} className="px-5 py-3 flex items-center justify-between gap-3">
-                    <a href={f.url} target="_blank" rel="noopener noreferrer" className="text-[13px] text-blue-600 hover:underline truncate">
-                      📐 {f.name || 'файл'}
+                    <a href={f.url} target="_blank" rel="noopener noreferrer" className="text-[13px] text-[#1f5fbf] hover:underline truncate">
+                      {f.name || 'файл'}
                     </a>
                     <div className="flex items-center gap-3">
                       <span className="text-[11px] text-[#9a9a95] whitespace-nowrap">{date(f.created_at)}{f.uploaded_by_name ? ` · ${f.uploaded_by_name}` : ''}</span>
@@ -910,7 +929,7 @@ export default function DealPage() {
         <>
         {/* Счета: отдельная запись со своим номером и суммой. Статус «оплачен»
             выводится из привязанных оплат, а не ставится галочкой. */}
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden mb-4">
+        <div className="bg-white border border-[#e4e4e0] rounded-lg overflow-hidden mb-4">
           <div className="px-5 py-3 border-b border-[#f0f0ec] flex items-center justify-between gap-3">
             <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">Счета</p>
             <button onClick={() => setInvOpen(v => !v)}
@@ -932,7 +951,7 @@ export default function DealPage() {
                 <label className="block text-[10px] text-[#9a9a95] mb-1">Сумма, ₽</label>
                 <input value={invForm.amount} onChange={e => setInvForm(f => ({ ...f, amount: e.target.value }))} inputMode="numeric"
                   placeholder={money?.remaining ? String(money.remaining) : '0'}
-                  className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                  className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] tabular-nums outline-none focus:border-[#111110]" />
               </div>
               <div>
                 <label className="block text-[10px] text-[#9a9a95] mb-1">Оплатить до</label>
@@ -955,11 +974,11 @@ export default function DealPage() {
                 <div key={inv.id} className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
                     <p className="text-[13px] text-[#111110]">
-                      🧾 Счёт {inv.number} · {INVOICE_PURPOSE[inv.purpose] ?? inv.purpose}
-                      {inv.state === 'paid' && <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">оплачен</span>}
-                      {inv.state === 'cancelled' && <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#f0f0ec] text-[#6b6b66]">отменён</span>}
+                      Счёт {inv.number} · {INVOICE_PURPOSE[inv.purpose] ?? inv.purpose}
+                      {inv.state === 'paid' && <span className="ml-2 text-[11px] font-semibold px-1.5 py-px rounded bg-[#e8f4ec] text-[#1f7a3f]">оплачен</span>}
+                      {inv.state === 'cancelled' && <span className="ml-2 text-[11px] font-semibold px-1.5 py-px rounded bg-[#f0f0ec] text-[#6b6b66]">отменён</span>}
                       {inv.state === 'issued' && inv.due_at && inv.due_at < new Date().toISOString().slice(0, 10) && (
-                        <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700">просрочен</span>
+                        <span className="ml-2 text-[11px] font-semibold px-1.5 py-px rounded bg-[#fdecea] text-[#b42318]">просрочен</span>
                       )}
                     </p>
                     <p className="text-[11px] text-[#9a9a95]">
@@ -968,7 +987,7 @@ export default function DealPage() {
                     </p>
                   </div>
                   <span className="flex items-center gap-3">
-                    <span className="text-[13px] font-semibold font-mono text-[#111110]">{fmt(inv.amount)}</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-[#111110]">{fmt(inv.amount)}</span>
                     {inv.state === 'issued' && (
                       <button onClick={() => cancelInvoice(inv.id)} className="text-[12px] text-[#9a9a95] hover:text-red-600">отменить</button>
                     )}
@@ -979,7 +998,7 @@ export default function DealPage() {
           )}
         </div>
 
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden">
+        <div className="bg-white border border-[#e4e4e0] rounded-lg overflow-hidden">
           {/* Оплаты прямо на сделке. Сумма свободная (не из %), отметок одного вида может
               быть несколько, дата — поступления денег (не записи). */}
           <div className="px-5 py-3 border-b border-[#f0f0ec] flex items-center justify-between">
@@ -987,14 +1006,14 @@ export default function DealPage() {
             {/* План и факт рядом: «поступило» без «сколько должен» не отвечает на
                 главный вопрос — сколько ещё ждать с клиента. */}
             {money && money.value > 0 ? (
-              <p className="text-[12.5px] font-mono text-[#4b4b47]">
+              <p className="text-[12.5px] tabular-nums text-[#4b4b47]">
                 по договору <b className="text-[#111110]">{fmt(money.value)}</b> · оплачено {fmt(money.paid)}
                 {money.remaining > 0
                   ? <> · остаток <b className="text-[#c2410c]">{fmt(money.remaining)}</b></>
                   : <span className="text-emerald-700"> · закрыто</span>}
               </p>
             ) : payments && payments.length > 0 ? (
-              <p className="text-[13px] font-semibold font-mono text-[#111110]">
+              <p className="text-[13px] font-semibold tabular-nums text-[#111110]">
                 поступило {fmt(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0))}
               </p>
             ) : null}
@@ -1017,7 +1036,7 @@ export default function DealPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-[13px] font-semibold font-mono text-[#111110]">{fmt(Number(p.amount) || 0)}</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-[#111110]">{fmt(Number(p.amount) || 0)}</span>
                     <button onClick={() => deletePayment(p.id)} title="Удалить" className="text-[#c4c4be] hover:text-red-500">✕</button>
                   </div>
                 </div>
@@ -1037,7 +1056,7 @@ export default function DealPage() {
             <div>
               <label className="block text-[10px] text-[#9a9a95] mb-1">Сумма, ₽</label>
               <input value={payForm.amount} onChange={e => setPayForm(f => ({ ...f, amount: e.target.value }))} inputMode="numeric" placeholder="0"
-                className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] tabular-nums outline-none focus:border-[#111110]" />
             </div>
             {/* Какой счёт закрывает эта оплата. Без счёта — просто деньги по сделке. */}
             {invoices.some(i => i.state === 'issued') && (

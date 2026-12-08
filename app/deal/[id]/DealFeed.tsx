@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import type { FeedActivity, FeedEntry, FeedStage } from '@/lib/crm/dealFeed'
+import { Bar, LoadFail } from '@/app/crm/CrmUi'
 
 // CRM 10.4: вся история клиента в карточке сделки — звонки, переписка, смены этапа.
 // Раньше за этим надо было идти во «Входящие» или в amo.
@@ -49,8 +50,8 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
     </div>
   )
 
-  if (err) return <div className="space-y-2">{head}<p className="text-[13px] text-[#a3322a]">Не загрузилась: {err}</p></div>
-  if (!data) return <div className="space-y-2">{head}<p className="text-[13px] text-[#9a9a95]">Загружаю…</p></div>
+  if (err) return <div className="space-y-2">{head}<LoadFail title="История не загрузилась" reason={err} onRetry={() => { setErr(null); load() }} /></div>
+  if (!data) return <div className="space-y-2">{head}<div role="status" aria-label="Загружаю" className="space-y-2 py-1">{[70, 50, 62].map((w, i) => <Bar key={i} w={`${w}%`} h={11} />)}</div></div>
 
   const shown = all ? data.entries : data.entries.slice(-SHOW)
   const hidden = data.entries.length - shown.length
