@@ -13,9 +13,10 @@ export const maxDuration = 120
 
 // Цифры дня для утреннего маркетинг-разбора: визиты сайтов (Метрика), входы с поиска
 // по страницам и заявки amo по каналам → marketing_daily_stats. amo — только чтение.
-// Окно 14 дней перезаписывается: Метрика доуточняет визиты, у заявок меняется статус.
+// Окно 35 дней (5 недель — хватает на «Счёт недели» за 4 недели) перезаписывается:
+// Метрика доуточняет визиты, у заявок меняется статус.
 // ?days=90 — разовая подгрузка истории.
-const WINDOW_DAYS = 14
+const WINDOW_DAYS = 35
 
 async function searchPages(counterId: number, date1: string, date2: string, token: string): Promise<PageRow[]> {
   const q = new URLSearchParams({
