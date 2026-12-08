@@ -5,6 +5,7 @@
 import { SELLER_B2B } from '@/lib/companyRequisites'
 import { itemName, type InvoiceOrder, type InvoiceRequisites } from '@/lib/b2b/invoiceMath'
 import { updLines, type UpdTotals } from '@/lib/b2b/updLines'
+import type { UpdInvoiceRef, UpdPaymentDoc } from '@/lib/b2b/updPaymentRefs'
 
 export type UpdViewLine = {
   name: string; qty: number; unitCode: string; unitName: string
@@ -18,6 +19,10 @@ export type UpdBody = {
   seller: { name: string; address: string; inn: string; kpp: string; directorTitle: string; directorShort: string }
   buyer: { name: string; address: string; inn: string; kpp: string }
   contract: string
+  /** Поле 5: чем клиент закрыл заказ (из выписки). Пусто — оплаты ещё нет, выдача не блокируется. */
+  paymentDocs?: UpdPaymentDoc[]
+  /** Счёт на оплату в основании [10]. Снимок: счёт после выдачи могли отменить сворачиванием. */
+  invoiceRef?: UpdInvoiceRef | null
   lines: UpdViewLine[]
   totals: UpdTotals
 }
@@ -43,7 +48,10 @@ function parseNotes(notes: string | null): Record<string, unknown> {
 export const updOrderNumber = (order: Pick<InvoiceOrder, 'id' | 'custom_number'>) =>
   order.custom_number?.trim() || String(order.id).padStart(5, '0')
 
-export function buildUpdBody(order: InvoiceOrder, req: InvoiceRequisites, buyerName: string, docDate: string): UpdBody {
+export function buildUpdBody(
+  order: InvoiceOrder, req: InvoiceRequisites, buyerName: string, docDate: string,
+  refs?: { paymentDocs?: UpdPaymentDoc[]; invoiceRef?: UpdInvoiceRef | null },
+): UpdBody {
   const orderNumber = updOrderNumber(order)
   const notes = parseNotes(order.notes)
   const contract = req.supply_contract_no
@@ -66,6 +74,8 @@ export function buildUpdBody(order: InvoiceOrder, req: InvoiceRequisites, buyerN
       inn: (req.inn || '').trim(), kpp: (req.kpp || '').trim(),
     },
     contract,
+    paymentDocs: refs?.paymentDocs ?? [],
+    invoiceRef: refs?.invoiceRef ?? null,
     lines: lines.map((l, i) => ({
       name: itemName(order.items[i]), qty: l.qty, unitCode: '796', unitName: 'шт',
       priceNoVat: l.priceNoVat, sumNoVat: l.sumNoVat, vatRate: l.vatRate, vat: l.vat, sumIncVat: l.sumIncVat,
@@ -75,8 +85,29 @@ export function buildUpdBody(order: InvoiceOrder, req: InvoiceRequisites, buyerN
 }
 
 // Черновик: номера ещё нет — печатается «б/н», чтобы бумагу нельзя было принять за документ.
-export function draftUpdView(order: InvoiceOrder, req: InvoiceRequisites, buyerName: string, docDate: string): UpdView {
-  return { ...buildUpdBody(order, req, buyerName, docDate), number: 'б/н', docDate }
+export function draftUpdView(
+  order: InvoiceOrder, req: InvoiceRequisites, buyerName: string, docDate: string,
+  refs?: { paymentDocs?: UpdPaymentDoc[]; invoiceRef?: UpdInvoiceRef | null },
+): UpdView {
+  return { ...buildUpdBody(order, req, buyerName, docDate, refs), number: 'б/н', docDate }
+}
+
+// Основание [10]: договор, затем счёт на оплату — как у бухпрограммы
+// («Договор поставки № 1 от 14.08.2024, Счет на оплату № 05858 (5038) от 05.11.2026»).
+// В скобках — номер заказа у клиента, если он у нас есть.
+export function updBasisText(body: Pick<UpdBody, 'contract' | 'invoiceRef'>): string {
+  const inv = body.invoiceRef
+  if (!inv?.no) return body.contract
+  const client = inv.clientNo ? ` (${inv.clientNo})` : ''
+  const date = inv.date ? ` от ${fmtDate(inv.date)}` : ''
+  return `${body.contract}, Счет на оплату № ${inv.no}${client}${date}`
+}
+
+// Поле 5: «№ 1007 от 17.11.2026», несколько платёжек — через запятую. Пусто — прочерки, как в бланке.
+export function updPaymentText(body: Pick<UpdBody, 'paymentDocs'>): string | null {
+  const docs = body.paymentDocs ?? []
+  if (!docs.length) return null
+  return docs.map(d => `№ ${d.no} от ${fmtDate(d.date)}`).join(', ')
 }
 
 export function issuedUpdView(row: UpdIssued): UpdView {
