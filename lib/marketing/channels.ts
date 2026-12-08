@@ -32,6 +32,7 @@ export type AmoLeadLite = {
   pipeline_id: number
   status_id: number
   created_at: number
+  price?: number | null
   custom_fields_values?: { field_name: string; values: { value: unknown }[] }[] | null
   _embedded?: { tags?: { name: string }[] }
 }
@@ -74,15 +75,22 @@ export function periodStart(days: number, now = Date.now()): number {
   return Math.floor(now / 1000) - days * 86400
 }
 
-export type ChannelRow = { key: ChannelKey; total: number; open: number; won: number; lost: number; stuckQualification: number }
+// wonSum — сумма бюджетов (поле «Бюджет» amo) успешных сделок; сделки без бюджета считаются нулём и
+// попадают в wonNoPrice, чтобы сумму не принимали за полную.
+export type ChannelRow = { key: ChannelKey; total: number; open: number; won: number; lost: number; stuckQualification: number; wonSum: number; wonNoPrice: number }
 
 export function aggregate(leads: AmoLeadLite[]): ChannelRow[] {
   const rows = new Map<ChannelKey, ChannelRow>()
-  for (const c of CHANNELS) rows.set(c.key, { key: c.key, total: 0, open: 0, won: 0, lost: 0, stuckQualification: 0 })
+  for (const c of CHANNELS) rows.set(c.key, { key: c.key, total: 0, open: 0, won: 0, lost: 0, stuckQualification: 0, wonSum: 0, wonNoPrice: 0 })
   for (const l of leads) {
     const r = rows.get(channelOf(l))!
     r.total++
-    if (l.status_id === WON) r.won++
+    if (l.status_id === WON) {
+      r.won++
+      const price = Number(l.price ?? 0)
+      if (price > 0) r.wonSum += price
+      else r.wonNoPrice++
+    }
     else if (l.status_id === LOST) r.lost++
     else r.open++
     if (l.pipeline_id === QUALIFICATION_PIPELINE && l.status_id !== WON && l.status_id !== LOST) r.stuckQualification++
