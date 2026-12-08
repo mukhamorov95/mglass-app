@@ -8,6 +8,7 @@ import { workMinutesBetween, timerLevel, waitKind, SOFT_LIMIT_MIN, WORK_HOURS, S
 import { stageZone } from '@/lib/salesZones'
 import CallButton from '@/app/crm/CallButton'
 import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCard'
+import { DealDocsMini } from '@/app/deal/[id]/DealDocuments'
 import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 import { fillTemplate, type ReplyTemplate } from '@/lib/crm/templates'
@@ -514,6 +515,7 @@ export default function InboxClient() {
             openDeal={openDeal}
             appDeals={feed.deals ?? []}
             calcs={summary?.id === selected ? summary.calculations : null}
+            openAppId={openApp?.id ?? null}
           />
         )}
 
@@ -678,8 +680,9 @@ function NowPanel({ line, task, dealId, contactId, now, onChanged }: {
 
 // «Заказ» — что известно о заказе и чего не хватает: изделие, размеры и фото из переписки, расчёты, бюджет и сделки amo.
 const SIZE_RE = /(\d{3,4})\s*(?:[xхX×*]|на)\s*(\d{3,4})/g
-function OrderPanel({ items, amo, openDeal, appDeals, calcs }: {
+function OrderPanel({ items, amo, openDeal, appDeals, calcs, openAppId }: {
   items: Item[]; amo: AmoInfo | null; openDeal: AmoDeal | null; appDeals: AppDeal[]; calcs: SummaryState['calculations'] | null
+  openAppId: number | null
 }) {
   const sizes = [...new Set(items.filter(i => i.direction === 'in' && i.text && !hasPassport(i.text)).flatMap(i => [...i.text!.matchAll(SIZE_RE)].map(m => `${m[1]} × ${m[2]}`)))].slice(-6)
   const photos = items.filter(i => i.direction === 'in').flatMap(i => (i.attachments ?? []).filter(a => a.uri && (a.kind ?? a.type) === 'image').map(a => a.uri!)).slice(-8)
@@ -708,6 +711,8 @@ function OrderPanel({ items, amo, openDeal, appDeals, calcs }: {
           : <span className="flex flex-col">{calcs.slice(0, 3).map(c => (
               <a key={c.id} href={`/calculations/${c.id}`} className="truncate hover:underline">{c.order_number ?? `№${c.id}`} · {c.product_type ?? 'изделие'}{c.final_price ? ` · ${RUB(c.final_price)}` : ''}</a>
             ))}{calcs.length > 3 && <span className="text-[var(--mg-label3)]">и ещё {calcs.length - 3}</span>}</span>}</dd>
+        {/* КП → Договор → Счёт → Акт открытой сделки приложения; клик — вкладка «Документы» сделки. */}
+        {openAppId && <><dt className="text-[var(--mg-label3)]">Документы</dt><dd><DealDocsMini dealId={openAppId} /></dd></>}
         {openDeal?.price ? <><dt className="text-[var(--mg-label3)]">Бюджет</dt><dd className="tabular-nums">{RUB(openDeal.price)} <span className="text-[var(--mg-label3)]">из amo</span></dd></> : null}
         {openDeal?.responsible && <><dt className="text-[var(--mg-label3)]">В amo ведёт</dt><dd>{openDeal.responsible}</dd></>}
       </dl>
