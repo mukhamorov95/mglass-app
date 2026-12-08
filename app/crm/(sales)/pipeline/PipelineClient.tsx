@@ -493,6 +493,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
           <span className="whitespace-nowrap text-[11.5px] tabular-nums text-[var(--mg-label3)]">{dt(kind === 'open' ? c.createdAt : c.closedAt ?? c.updatedAt)}</span>
         </span>
         <span className="mt-px flex items-center gap-1 text-[13px] text-[var(--mg-blue)]">
+          {c.orderNo && <span title="№ заказа" className="shrink-0 font-semibold tabular-nums text-[var(--mg-label)]">{c.orderNo}</span>}
           <span className="truncate" title={c.name}>{c.name}</span>
           {sig && <span role="link" title="Открыть карточку сделки" className="shrink-0 text-[11px] text-[var(--mg-label3)] hover:text-[var(--mg-blue)]"
             onClick={e => { e.preventDefault(); e.stopPropagation(); location.href = c.url }}>сделка →</span>}
