@@ -66,7 +66,7 @@ export default function TasksClient() {
   return (
     <div className="mx-auto max-w-[980px] px-4 py-5 md:px-6">
       <PageHeader title="Задачи"
-        sub={`Открытые задачи из amo и сделок приложения${at ? ` · обновлено в ${new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}`}
+        sub={`Открытые задачи из amo и сделок приложения${at ? ` · задачи amo — снимок на ${new Date(at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })}` : ''}`}
         right={seeAll ? <Segmented value={who} onChange={setWho} items={[{ id: 'all', label: 'Все' }, { id: 'mine', label: 'Мои' }]} /> : undefined} />
 
       <div className="mt-4 grid grid-cols-2 gap-2.5 md:grid-cols-4">
@@ -102,14 +102,14 @@ export default function TasksClient() {
                     </span>
                     {r.who && <span className="hidden items-center gap-1.5 text-[12px] text-[var(--mg-label2)] sm:flex"><Avatar name={r.who} size={20} />{r.who}</span>}
                     <span className={`w-[92px] flex-none text-right text-[12px] tabular-nums ${g.b === 'over' ? 'font-medium text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>{when(r.dueAt, g.b, now)}</span>
-                    <span className="text-[var(--mg-label3)]">{r.origin === 'amo' ? <IconOpen s={14} /> : null}</span>
+                    <span className="text-[var(--mg-label3)]">{r.url && !r.url.startsWith('/') ? <IconOpen s={14} /> : null}</span>
                   </>
                 )
                 const cls = 'flex items-center gap-3 px-3.5 py-2.5 hover:bg-[var(--mg-fill2)]'
                 return (
                   <li key={r.key}>
                     {!r.url ? <div className={cls}>{inner}</div>
-                      : r.origin === 'amo' ? <a href={r.url} target="_blank" rel="noreferrer" className={cls} title="Открыть в amo — задачу закрывают там">{inner}</a>
+                      : !r.url.startsWith('/') ? <a href={r.url} target="_blank" rel="noreferrer" className={cls} title="Открыть в amo — задачу закрывают там">{inner}</a>
                         : <Link href={r.url} className={cls}>{inner}</Link>}
                   </li>
                 )

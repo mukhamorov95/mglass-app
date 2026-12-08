@@ -44,15 +44,6 @@ export const CATEGORY_PARAMS: Record<string, Record<string, string>> = {
     Availability: 'Под заказ',
     CountryExpedition: 'Россия',
   },
-  'Мебель и интерьер → Столы и стулья': {
-    Category: 'Мебель и интерьер',
-    GoodsType: 'Столы и стулья',
-    GoodsSubType: 'Столы',
-    AdType: 'Товар произведён мной',
-    Condition: 'Новое',
-    Availability: 'Под заказ',
-    CountryExpedition: 'Россия',
-  },
   'Услуги → Обработка материалов': {
     Category: 'Предложение услуг',
     ServiceType: 'Оборудование, производство',
@@ -107,13 +98,33 @@ export const PROMO = { mode: 'Manual', options: '|8|100' } as const
 export const FEED_ENTRIES: FeedEntry[] = [
   {
     num: '1',
+    // 08.12: к пяти прежним кадрам добавлены три с Яндекс.Диска («Маркетинг/Контент/Зеркала»)
+    // — работающее объявление не трогаем, только дополняем.
     rubric: 'Мебель и интерьер → Зеркала',
-    photos: ['zerkalo-01.jpg', 'zerkalo-04.jpg', 'zerkalo-07.jpg', 'zerkalo-11.jpg', 'zerkalo-13898.jpg'],
+    photos: [
+      'zerkalo-01.jpg',
+      'zerkalo-04.jpg',
+      'zerkalo-07.jpg',
+      'zerkalo-11.jpg',
+      'zerkalo-13898.jpg',
+      'zerkalo-pr-01.jpg',
+      'zerkalo-pr-02.jpg',
+      'zerkalo-pr-03.jpg',
+    ],
   },
   {
     num: '2',
+    // 08.12: у «Резки» снова свои кадры — фигурный рез (овал, арка), зеркальное полотно
+    // и образец с полированной кромкой. Больше не повторяют объявление №1.
     rubric: 'Услуги → Обработка материалов',
-    photos: ['zerkalo-07.jpg', 'zerkalo-01.jpg', 'zerkalo-11.jpg', 'zerkalo-04.jpg', 'zerkalo-13898.jpg'],
+    photos: [
+      'rezka-oval-01.jpg',
+      'rezka-arka-01.jpg',
+      'rezka-arka-02.jpg',
+      'rezka-polotno-01.jpg',
+      'rezka-pr-01.jpg',
+      'rezka-kromka-01.jpg',
+    ],
     avitoId: 8308282933,
   },
 ]

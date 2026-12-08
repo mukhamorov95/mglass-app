@@ -20,9 +20,13 @@ const VIEWS = [
 ] as const
 
 // Списки рядом с воронкой (на телефоне — только три главных раздела внизу).
+// «Объекты» — только тем, кому они положены (canObjects); «Документы» — всем в CRM:
+// менеджер видит свои, владелец — все и может переключиться на свои.
 const LISTS = [
   { href: '/crm/tasks', label: 'Задачи', icon: IconCheck },
   { href: '/crm/clients', label: 'Клиенты', icon: IconUser },
+  { href: '/crm/objects', label: 'Объекты', icon: IconHome, objects: true },
+  { href: '/crm/documents', label: 'Документы', icon: IconDoc },
   { href: '/crm/me', label: 'Мои цифры', icon: IconHash },
 ] as const
 
@@ -68,8 +72,9 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
   }, [])
 
   // Карточка сделки — часть воронки: пункт «Воронка» остаётся подсвеченным.
-  const navPath = path.startsWith('/crm/deal/') ? '/crm/pipeline' : path
-  const active = [...VIEWS, ...LISTS].find(v => navPath === v.href || navPath.startsWith(v.href + '/'))?.href
+  const navPath = /^\/crm\/(deal|lead)\//.test(path) ? '/crm/pipeline' : path
+  const lists = LISTS.filter(v => !('objects' in v) || canObjects)
+  const active = [...VIEWS, ...lists].find(v => navPath === v.href || navPath.startsWith(v.href + '/'))?.href
   const when = now.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
   const initial = (userName[0] ?? '·').toUpperCase()
   const cnt = urgent ? <span className="min-w-[18px] rounded-full bg-[var(--mg-redBg)] px-[5px] text-center text-[11px] font-medium tabular-nums text-[var(--mg-red)]">{urgent}</span> : null
@@ -105,7 +110,7 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
           )
         })}
         <div className="mb-0.5 mt-4 px-2 text-[11px] font-medium text-[var(--mg-label3)]">Клиенты</div>
-        {LISTS.map(v => {
+        {lists.map(v => {
           const Icon = v.icon
           const on = active === v.href
           return (
@@ -115,11 +120,6 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
             </Link>
           )
         })}
-        {canObjects && (
-          <Link href="/sales/objects" className="mt-0.5 flex h-8 items-center gap-2 rounded-[8px] px-2 text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]">
-            <span className="grid w-4 place-items-center"><IconHome s={15} /></span>Объекты
-          </Link>
-        )}
         {canTeam && (
           <>
             <div className="mb-0.5 mt-4 px-2 text-[11px] font-medium text-[var(--mg-label3)]">Команда</div>
@@ -173,6 +173,10 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
       </div>
     </div>
   )
+}
+
+function IconDoc({ s = 15 }: { s?: number }) {
+  return <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></svg>
 }
 
 function SunIcon() {
