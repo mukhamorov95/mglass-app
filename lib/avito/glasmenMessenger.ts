@@ -44,14 +44,32 @@ async function call<T>(path: string): Promise<ApiResult<T>> {
     const status = /\b(\d{3})\b/.exec(msg)?.[1]
     return { ok: false, fail: { kind: status === '403' ? 'no_access' : 'error', status: Number(status ?? 0), body: msg } }
   }
-  const res = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } })
+  // Авито отдаёт разовые 500/502/503 (08.12 — «ошибка API (500)») и рвёт соединение; через
+  // пару секунд тот же запрос проходит. Один повтор, чтобы такой сбой не считался падением.
+  const get = () => fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) })
+  let res: Response
+  try {
+    res = await get()
+    if (res.status >= 500) { await new Promise(r => setTimeout(r, 2000)); res = await get() }
+  } catch {
+    await new Promise(r => setTimeout(r, 2000))
+    try { res = await get() } catch (e) {
+      return { ok: false, fail: { kind: 'error', status: 0, body: e instanceof Error ? e.message : String(e) } }
+    }
+  }
   if (!res.ok) {
-    const body = (await res.text()).slice(0, 400)
+    const body = plainBody(await res.text())
     // 403 и 404 на мессенджере — обычно тариф без Messenger API, а не поломка кода.
     const kind: ApiFail['kind'] = res.status === 403 || res.status === 404 ? 'no_access' : 'error'
     return { ok: false, fail: { kind, status: res.status, body } }
   }
   return { ok: true, value: await res.json() as T }
+}
+
+// Тело ошибки бывает HTML-страницей балансировщика: в Telegram (parse_mode HTML) она ломала
+// всё сообщение («Unsupported start tag "!doctype"», 05.12). Оставляем только текст.
+export function plainBody(t: string): string {
+  return t.replace(/<[^>]*>/g, ' ').replace(/[<>&]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400)
 }
 
 const iso = (sec: unknown): string | null =>
@@ -131,6 +149,6 @@ export function parseMessages(raw: RawMessage[], chatId: string): ChatMessage[] 
 
 export function failText(f: ApiFail): string {
   if (f.kind === 'not_configured') return 'ключи GLASMEN не заданы (AVITO_GLASMEN_CLIENT_ID / SECRET / USER_ID)'
-  if (f.kind === 'no_access') return `нет доступа к мессенджеру (${f.status}): ${f.body}`
-  return `ошибка API (${f.status}): ${f.body}`
+  if (f.kind === 'no_access') return `нет доступа к мессенджеру (${f.status}): ${plainBody(f.body)}`
+  return `ошибка API (${f.status}): ${plainBody(f.body) || 'пустой ответ'}`
 }

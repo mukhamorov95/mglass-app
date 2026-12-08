@@ -44,8 +44,12 @@ const SOURCE_FIELDS = [
   'amount_note', 'comment', 'source_updated_at',
 ] as const
 
-const sourceRow = (c: CalendarCard) =>
-  Object.fromEntries(SOURCE_FIELDS.map(k => [k, c[k as keyof CalendarCard] ?? null]))
+// Причина из карточки пишется, только если в карточке она есть: причину, поставленную
+// офисом в приложении, пустая карточка не стирает.
+const sourceRow = (c: CalendarCard) => ({
+  ...Object.fromEntries(SOURCE_FIELDS.map(k => [k, c[k as keyof CalendarCard] ?? null])),
+  ...(c.fault_cause ? { fault_cause: c.fault_cause } : {}),
+})
 
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n))
 const norm = (s: string) => s.trim().toLowerCase()

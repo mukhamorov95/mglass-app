@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase-browser'
 import { SkeletonTable } from '@/components/ui/Skeleton'
 import { busyThatDay, splitOrderNos } from '@/lib/installations/installers'
+import { FAULT_CAUSES, causeLabel, faultProblem, type FaultCause } from '@/lib/installations/faults'
 
 // Монтажи — одно окно отдела реализации: выезд бригады по устоявшейся форме компании,
 // копия в чат монтажной группы одним нажатием, ссылка в Google Календарь, статусы
@@ -38,6 +39,8 @@ type Inst = {
   kind: Kind
   crew_members: string[] | null
   amount_note: string | null
+  fault_cause: FaultCause | null   // причина доделки/рекламации; у выездов из календаря может быть пусто
+  fault_note: string | null
 }
 
 type SyncState = { lastCardDate: string | null; lastOkAt: string | null; lastError: string | null; lastErrorAt: string | null }
@@ -86,6 +89,7 @@ const EMPTY_FORM = {
   scheduled_date: '', time_from: '', time_to: '', contact_before: 'за 30 минут',
   crew_id: '' as string, amount: '', order_total: '', comment: '',
   kind: 'install' as Kind, people: [] as string[],
+  fault_cause: '' as FaultCause | '', fault_note: '',
 }
 
 // Текст заявки для чата монтажной группы — та же форма, что компания шлёт руками
@@ -99,6 +103,7 @@ function chatText(i: Inst, crewName: string | null): string {
     `Номер заказа: #${i.order_no}`,
     (i.crew_members?.length ? i.crew_members.join(', ') : crewName) ? `Бригада: ${i.crew_members?.length ? i.crew_members.join(', ') : crewName}` : null,
     KIND[i.kind] ? `Вид: ${KIND[i.kind]!.label}` : null,
+    i.fault_cause ? `Причина: ${causeLabel(i.fault_cause)}${i.fault_note ? ` (${i.fault_note})` : ''}` : null,
     i.title ? `Изделие: ${i.title}` : null,
     i.client_name ? `ФИО: ${i.client_name}` : null,
     i.address ? `Адрес: ${i.address}` : null,
@@ -268,6 +273,7 @@ export default function InstallationsPage() {
       crew_id: i.crew_id != null ? String(i.crew_id) : '', amount: i.amount != null ? String(i.amount) : '',
       order_total: i.order_total != null ? String(i.order_total) : '', comment: i.comment ?? '',
       kind: i.kind, people: i.crew_members ?? [],
+      fault_cause: i.fault_cause ?? '', fault_note: i.fault_note ?? '',
     })
     setEditId(i.id); setFormOpen(true)
   }
@@ -276,12 +282,17 @@ export default function InstallationsPage() {
     const orderNos = splitOrderNos(form.order_no)
     if (!orderNos.length) { flash('Укажите номер заказа'); return }
     if (!form.people.length && !form.crew_id) { flash('Кто едет? Отметьте людей'); return }
+    const faultErr = faultProblem(form.kind, form.fault_cause, form.fault_note)
+    if (faultErr) { flash(faultErr); return }
+    const followUp = form.kind === 'rework' || form.kind === 'claim'
     setSaving(true)
     try {
       const row = {
         order_no: orderNos.join('+'),
         order_nos: orderNos,
         kind: form.kind,
+        fault_cause: followUp ? form.fault_cause || null : null,
+        fault_note: followUp ? form.fault_note.trim() || null : null,
         crew_members: form.people.length ? form.people : null,
         title: form.title.trim() || null,
         client_name: form.client_name.trim() || null,
@@ -456,6 +467,19 @@ export default function InstallationsPage() {
                 ))}
               </div>
             </div>
+            {(form.kind === 'rework' || form.kind === 'claim') && (
+              <div>
+                <span className={lbl}>Почему {form.kind === 'claim' ? 'рекламация' : 'доделка'}? *</span>
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {FAULT_CAUSES.map(c => (
+                    <button key={c.key} type="button" title={c.hint} onClick={() => setForm({ ...form, fault_cause: c.key })}
+                      className={`px-3 py-1.5 rounded-lg text-[12px] border ${form.fault_cause === c.key ? 'bg-[#111110] text-white border-[#111110]' : 'border-[#e4e4e0] text-[#111110]'}`}>{c.label}</button>
+                  ))}
+                </div>
+                <input className={`${inputCls} mt-1.5`} value={form.fault_note} onChange={e => setForm({ ...form, fault_note: e.target.value })}
+                  placeholder={form.fault_cause === 'other' ? 'Что случилось — обязательно' : 'Подробнее (необязательно): что именно не так'} />
+              </div>
+            )}
             <div><span className={lbl}>Изделие / что монтируем</span><input className={inputCls} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Душевая (заменить дверь)…" /></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div><span className={lbl}>ФИО клиента</span><input className={inputCls} value={form.client_name} onChange={e => setForm({ ...form, client_name: e.target.value })} /></div>
@@ -504,6 +528,9 @@ export default function InstallationsPage() {
                       <p className="text-[14px] font-bold text-[#111110]">
                         {[i.time_from, i.time_to].filter(Boolean).join('–')} · #{i.order_no}
                         {KIND[i.kind] && <span className={`ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded ${KIND[i.kind]!.cls}`}>{KIND[i.kind]!.label}</span>}
+                        {(i.kind === 'rework' || i.kind === 'claim') && (i.fault_cause
+                          ? <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#f0f0ec] text-[#4b4b47]" title={i.fault_note ?? undefined}>причина: {causeLabel(i.fault_cause).toLowerCase()}</span>
+                          : <button onClick={() => openEdit(i)} className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" title="Без причины не видно, где теряем — укажите">причина?</button>)}
                         {i.status === 'done' && <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">{i.closed_by === 'installer' ? 'закрыл монтажник' : 'закрыт'}</span>}
                         {i.status === 'unfinished' && <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700">не закончено</span>}
                         {i.source === 'gcal' && <span className="ml-2 text-[9px] font-medium px-1.5 py-0.5 rounded border border-[#e4e4e0] text-[#9a9a95]" title="Перенесено из Google Календаря офиса. Прошедший выезд закрыт по дате: в календаре отметок о закрытии нет.">из календаря</span>}

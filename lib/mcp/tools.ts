@@ -6,6 +6,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { internalAppUrl } from '@/lib/appUrl'
 import { listCrews, listInstallers, loadTrips } from '@/lib/installations/installerServer'
 import { addDays, buildBoard, isHanging, mskToday, splitOrderNos, type KindFilter, type TripKind } from '@/lib/installations/installers'
+import { faultProblem, isFaultCause, lossReport } from '@/lib/installations/faults'
 import { REQ_COLS, loadMeasurers, tryBook } from '@/lib/measure/server'
 import { measurerStats, type StatRow } from '@/lib/measure/stats'
 import { addDays as addDaysMsk, mskToIso } from '@/lib/measure/slots'
@@ -58,6 +59,7 @@ async function unwrap<T extends object>(r: T | Response): Promise<Exclude<T, Res
 }
 
 const INSTALL_KINDS: TripKind[] = ['install', 'claim', 'rework', 'stage']
+const FAULT_CAUSE_KEYS = ['measure', 'production', 'install', 'other']
 const AGENT_KEYS = ['revenue', 'analyst', 'production', 'catalog'] as const
 
 export const TOOLS: ToolDef[] = [
@@ -158,7 +160,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'installer_stats',
     title: 'Рейтинг бригад и монтажников',
-    description: 'Статистика и рейтинг бригад и монтажников за период: сделано, не закончено, висит, рекламации, «с первого раза».',
+    description: 'Статистика и рейтинг бригад и монтажников за период: сделано, не закончено, висит, рекламации, «с первого раза». В losses — «где теряем»: доделки и рекламации по причинам (measure — замер, production — производство, install — монтаж, other, unknown — не разобрано) и доля монтажей с первого раза по бригадам и людям; unclassified — выезды без причины.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -176,7 +178,11 @@ export const TOOLS: ToolDef[] = [
       const loadFrom = [addDays(today, -90), from].sort()[0]
       const loadTo = [addDays(to, 60), today].sort().at(-1)!
       const [installers, crews, trips] = await Promise.all([listInstallers(), listCrews(), loadTrips(loadFrom, loadTo)])
-      return { from, to, kind, ...buildBoard(installers, crews, trips, { from, to, today, kind }) }
+      const { unclassified, ...losses } = lossReport(trips, installers, crews, { from, to })
+      return {
+        from, to, kind, ...buildBoard(installers, crews, trips, { from, to, today, kind }),
+        losses: { ...losses, unclassified: unclassified.map(t => ({ id: t.id, date: t.scheduled_date, order_no: t.order_no, kind: t.kind, title: t.title, people: t.crew_members ?? t.crew_name, result_note: t.result_note })) },
+      }
     },
   },
   {
@@ -281,6 +287,8 @@ export const TOOLS: ToolDef[] = [
         order_no: { type: 'string', description: 'Номер заказа; несколько — через +' },
         people: { type: 'array', items: { type: 'string' }, description: 'Кто едет — имена монтажников' },
         kind: { type: 'string', enum: INSTALL_KINDS, description: 'По умолчанию install' },
+        fault_cause: { type: 'string', enum: FAULT_CAUSE_KEYS, description: 'Обязательно для rework и claim: measure (замер), production (производство), install (монтаж), other (другое — тогда fault_note обязательно)' },
+        fault_note: { type: 'string', description: 'Что именно не так' },
         scheduled_date: { type: 'string', description: 'YYYY-MM-DD' },
         time_from: { type: 'string', description: 'ЧЧ:ММ' },
         time_to: { type: 'string', description: 'ЧЧ:ММ' },
@@ -300,9 +308,14 @@ export const TOOLS: ToolDef[] = [
       const people = Array.isArray(a.people) ? a.people.map(p => str(p, 100)).filter((p): p is string => !!p) : []
       if (!people.length) throw new ToolInputError('Кто едет? Укажите имена монтажников')
       const kind = (INSTALL_KINDS.includes(a.kind as TripKind) ? a.kind : 'install') as TripKind
+      const faultNote = str(a.fault_note, 500)
+      const faultErr = faultProblem(kind, a.fault_cause, faultNote)
+      if (faultErr) throw new ToolInputError(faultErr)
+      const followUp = kind === 'rework' || kind === 'claim'
       for (const t of ['time_from', 'time_to'] as const) if (a[t] != null && a[t] !== '' && !TIME.test(String(a[t]))) throw new ToolInputError(`${t}: время ЧЧ:ММ`)
       const row = {
         order_no: orderNos.join('+'), order_nos: orderNos, kind, crew_members: people,
+        fault_cause: followUp ? a.fault_cause : null, fault_note: followUp ? faultNote : null,
         scheduled_date: date(a.scheduled_date, 'scheduled_date'),
         time_from: str(a.time_from, 5), time_to: str(a.time_to, 5),
         title: str(a.title, 500), client_name: str(a.client_name, 200), phone: str(a.phone, 50),
@@ -317,13 +330,15 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'mark_installation',
     title: 'Отметить выезд',
-    description: 'Отметить выезд: done (сделано), unfinished (не закончено, нужен ещё выезд) или planned (вернуть в план). Можно добавить итог.',
+    description: 'Отметить выезд: done (сделано), unfinished (не закончено, нужен ещё выезд) или planned (вернуть в план). Можно добавить итог. У доделки и рекламации можно поставить причину (fault_cause) — так разбирают выезды без причины из installer_stats.losses.unclassified.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'number', description: 'id выезда из list_installations' },
         status: { type: 'string', enum: ['done', 'unfinished', 'planned'] },
         result_note: { type: 'string', description: 'Итог: что сделано / что осталось' },
+        fault_cause: { type: 'string', enum: FAULT_CAUSE_KEYS, description: 'Только для rework/claim: measure, production, install, other' },
+        fault_note: { type: 'string', description: 'Пояснение причины; для other обязательно' },
       },
       required: ['id', 'status'],
     },
@@ -341,6 +356,17 @@ export const TOOLS: ToolDef[] = [
       }
       const note = str(a.result_note)
       if (note) patch.result_note = note
+      if (a.fault_cause != null) {
+        if (!isFaultCause(a.fault_cause)) throw new ToolInputError('fault_cause: measure | production | install | other')
+        const { data: cur } = await svc().from('installations').select('kind').eq('id', id).maybeSingle()
+        const k = (cur as { kind?: string } | null)?.kind ?? ''
+        if (k !== 'rework' && k !== 'claim') throw new ToolInputError('Причина нужна только доделке и рекламации')
+        const fnote = str(a.fault_note, 500)
+        const err = faultProblem(k, a.fault_cause, fnote)
+        if (err) throw new ToolInputError(err)
+        patch.fault_cause = a.fault_cause
+        patch.fault_note = fnote
+      }
       const { data, error } = await svc(who.userId).from('installations').update(patch).eq('id', id).neq('status', 'canceled')
         .select('id, order_no, status, result_note, scheduled_date').maybeSingle()
       if (error) throw new Error(error.message)

@@ -5,6 +5,8 @@
 // легло в поле, уходит в comment / amount_note дословно. В том же календаре личные события
 // (поездки, «набрать») — карточкой считается только событие с полями «Номер заказа» и «Бригада».
 
+import { faultCauseOf, type FaultCause } from './faults'
+
 export type InstallKind = 'install' | 'claim' | 'rework' | 'stage'
 
 export type GcalEventLike = {
@@ -34,14 +36,15 @@ export type CalendarCard = {
   amount: number | null
   amount_note: string | null
   comment: string | null
+  fault_cause: FaultCause | null   // «Причина: монтаж» в карточке доделки/рекламации
   source_updated_at: string | null
 }
 
 const LABELS: Record<string, keyof Fields> = {
   'время': 'time', 'номер заказа': 'order_no', 'бригада': 'crew', 'изделие': 'product', 'фио': 'client',
-  'адрес': 'address', 'пропуск': 'entry', 'телефон': 'phone', 'сумма монтажа': 'amount',
+  'адрес': 'address', 'пропуск': 'entry', 'телефон': 'phone', 'сумма монтажа': 'amount', 'причина': 'cause',
 }
-type Fields = { time?: string; order_no?: string; crew?: string; product?: string; client?: string; address?: string; entry?: string; phone?: string; amount?: string }
+type Fields = { time?: string; order_no?: string; crew?: string; product?: string; client?: string; address?: string; entry?: string; phone?: string; amount?: string; cause?: string }
 export type CardFields = Fields & { extra: string[] }
 
 const decode = (s: string) => s
@@ -171,14 +174,18 @@ export function parseCalendarCard(ev: GcalEventLike): CalendarCard | null {
   const crewTail = /\((.*)$/.exec(f.crew ?? '')?.[1]
   // «вторая половина дня» — окна нет, но слова офиса не теряем
   const timeText = f.time && !time.from ? `Время: ${f.time}` : null
-  const extra = [timeText, ...f.extra, crewTail ? `Бригада: ${crewTail}` : null].filter(Boolean).join('\n')
+  const kind = kindOf(summary, f.product ?? '')
+  // Причина — только у доделки и рекламации; слово не узнали — остаётся в комментарии.
+  const cause = kind === 'rework' || kind === 'claim' ? faultCauseOf(f.cause) : null
+  const causeText = f.cause && !cause ? `Причина: ${f.cause}` : null
+  const extra = [timeText, ...f.extra, crewTail ? `Бригада: ${crewTail}` : null, causeText].filter(Boolean).join('\n')
 
   return {
     external_key: `gcal:${ev.id}`,
     order_no: nos.length ? nos.join('+') : (orderCell || summary || '—'),
     order_nos: nos.length ? nos : orderNosOf(summary),
     title: f.product ? clean(f.product) : null,
-    kind: kindOf(summary, f.product ?? ''),
+    kind,
     client_name: f.client || null,
     phone: f.phone || null,
     address: f.address || null,
@@ -191,6 +198,7 @@ export function parseCalendarCard(ev: GcalEventLike): CalendarCard | null {
     amount: money.amount,
     amount_note: money.note,
     comment: extra || null,
+    fault_cause: cause,
     source_updated_at: ev.updated ?? null,
   }
 }
