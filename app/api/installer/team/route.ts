@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getInstallerActor, installersTable, installerUsers, listInstallers, loadTrips } from '@/lib/installations/installerServer'
+import { getInstallerActor, installersTable, installerUsers, listCrews, listInstallers, loadTrips } from '@/lib/installations/installerServer'
 import { addDays, mskToday, normName, tripPeople } from '@/lib/installations/installers'
 
 // Справочник монтажников: кто это, какими именами его пишут в карточках, какая учётка.
@@ -11,7 +11,7 @@ export async function GET() {
   if (actor.kind !== 'office') return NextResponse.json({ error: 'Доступ запрещён' }, { status: 403 })
   try {
     const today = mskToday()
-    const [installers, users, trips] = await Promise.all([listInstallers(), installerUsers(), loadTrips(addDays(today, -90), addDays(today, 30))])
+    const [installers, users, crews, trips] = await Promise.all([listInstallers(), installerUsers(), listCrews(), loadTrips(addDays(today, -90), addDays(today, 30))])
     // Имена из карточек, которых нет ни у одного монтажника: их выезды никому не видны.
     const known = new Set(installers.filter(i => i.active).flatMap(i => [i.name, ...i.aliases]).map(normName))
     const unknown: Record<string, number> = {}
@@ -20,13 +20,13 @@ export async function GET() {
       for (const p of tripPeople(t)) if (!known.has(p)) unknown[p] = (unknown[p] ?? 0) + 1
     }
     const unmatched = Object.entries(unknown).map(([name, trips]) => ({ name, trips })).sort((a, b) => b.trips - a.trips)
-    return NextResponse.json({ installers, users, unmatched, canEdit: actor.owner })
+    return NextResponse.json({ installers, users, crews, unmatched, canEdit: actor.owner })
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 })
   }
 }
 
-type Body = { id?: number; name?: string; aliases?: string[] | string; user_id?: string | null; phone?: string | null; photo_url?: string | null; active?: boolean }
+type Body = { id?: number; crew_id?: number | null; name?: string; aliases?: string[] | string; user_id?: string | null; phone?: string | null; photo_url?: string | null; active?: boolean }
 
 function clean(b: Body) {
   const row: Record<string, unknown> = {}
@@ -43,6 +43,7 @@ function clean(b: Body) {
     row.photo_url = u
   }
   if (typeof b.active === 'boolean') row.active = b.active
+  if (b.crew_id !== undefined) row.crew_id = b.crew_id ? Number(b.crew_id) : null
   return row
 }
 

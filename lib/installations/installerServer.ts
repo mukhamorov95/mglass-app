@@ -12,6 +12,7 @@ export type InstallerRow = InstallerLike & {
   phone: string | null
   photo_url: string | null
   active: boolean
+  crew_id: number | null     // бригада справочника (Арген + Женя — одна бригада)
 }
 
 export type Actor =
@@ -43,7 +44,7 @@ export async function listInstallers(): Promise<InstallerRow[]> {
   return (data ?? []) as InstallerRow[]
 }
 
-const TRIP_COLS = 'id, order_no, order_nos, title, client_name, phone, address, entry_note, scheduled_date, time_from, time_to, contact_before, comment, status, kind, crew_members, result_note, closed_by, closed_at, installation_crews(name)'
+const TRIP_COLS = 'id, crew_id, order_no, order_nos, title, client_name, phone, address, entry_note, scheduled_date, time_from, time_to, contact_before, comment, status, kind, crew_members, result_note, closed_by, closed_at, installation_crews(name)'
 
 type RawTrip = Omit<Trip, 'crew_name'> & { installation_crews: { name: string } | { name: string }[] | null }
 
@@ -80,6 +81,10 @@ export async function updateTrip(id: number, patch: Record<string, unknown>, act
 }
 
 export const installersTable = () => svc().from('installers')
+export const listCrews = async () => {
+  const { data } = await svc().from('installation_crews').select('id, name, active').order('name')
+  return (data ?? []) as { id: number; name: string; active: boolean }[]
+}
 export const installerUsers = async () => {
   const { data } = await svc().from('users').select('id, name, email, active').eq('role', 'installer').order('name')
   return data ?? []

@@ -121,3 +121,32 @@ describe('busyThatDay', () => {
     expect(busyThatDay(rows, '2026-12-10', ['Арген', 'Вова'], 902)).toEqual({ 'Арген': 1, 'Вова': 0 })
   })
 })
+
+import { buildBoard } from '@/lib/installations/installers'
+
+describe('buildBoard', () => {
+  const installers = [
+    { id: 1, name: 'Арген', aliases: [], crew_id: 1 },
+    { id: 2, name: 'Женя', aliases: [], crew_id: 1 },
+    { id: 3, name: 'Вова', aliases: ['Владимир'], crew_id: 2 },
+    { id: 4, name: 'Виталий', aliases: [], crew_id: null },
+  ]
+  const crews = [{ id: 1, name: 'Женя, Арген' }, { id: 2, name: 'Владимир' }]
+  const trips = [
+    trip({ id: 1, scheduled_date: '2026-12-01', status: 'done', crew_members: ['Арген', 'Женя'] }),
+    trip({ id: 2, scheduled_date: '2026-12-02', status: 'done', crew_members: ['Женя', 'Фаррух'] }),
+    trip({ id: 3, scheduled_date: '2026-12-03', status: 'done', crew_members: ['Вова'] }),
+    trip({ id: 4, scheduled_date: '2026-12-03', status: 'done', crew_members: ['Вова'], kind: 'claim' }),
+    trip({ id: 5, scheduled_date: '2026-11-03', status: 'done', crew_members: ['Виталий'] }),
+  ]
+  it('бригада считает выезд один раз; люди — каждый свои; вне периода не входит', () => {
+    const b = buildBoard(installers, crews, trips, { from: '2026-12-01', to: '2026-12-31', today: '2026-12-08', kind: 'all' })
+    expect(b.crews.map(c => [c.name, c.stats.trips, c.rank])).toEqual([['Арген + Женя', 2, 1], ['Вова', 2, 2]])
+    expect(b.people.map(p => [p.name, p.stats.trips])).toEqual([['Женя', 2], ['Вова', 2], ['Арген', 1]])
+    expect(b.people.find(p => p.name === 'Виталий')).toBeUndefined()
+  })
+  it('вкладка по виду выезда', () => {
+    const b = buildBoard(installers, crews, trips, { from: '2026-12-01', to: '2026-12-31', today: '2026-12-08', kind: 'claim' })
+    expect(b.crews.map(c => c.name)).toEqual(['Вова'])
+  })
+})

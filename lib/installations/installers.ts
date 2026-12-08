@@ -157,3 +157,43 @@ export function busyThatDay(trips: Pick<Trip, 'id' | 'scheduled_date' | 'status'
   }
   return out
 }
+
+// ─── Рейтинг для руководства (К3) ────────────────────────────────────────────
+
+export type KindFilter = 'all' | TripKind
+export type BoardRow = { key: string; name: string; subtitle: string | null; photo_url: string | null; stats: InstallerStats; rank: number }
+
+type BoardInstaller = InstallerLike & { photo_url?: string | null; crew_id?: number | null; active?: boolean }
+type BoardTrip = Trip & { crew_id?: number | null }
+
+const inPeriod = (t: Trip, from: string, to: string) => !!t.scheduled_date && t.scheduled_date >= from && t.scheduled_date <= to
+
+// Бригада = её люди из справочника: выезд бригады — выезд любого её человека или выезд,
+// привязанный к бригаде напрямую. Один выезд считается один раз, даже если ехали оба.
+export function crewTrips(trips: BoardTrip[], crewId: number, members: InstallerLike[]): BoardTrip[] {
+  return trips.filter(t => t.crew_id === crewId || members.some(m => belongsTo(t, m)))
+}
+
+export function buildBoard(
+  installers: BoardInstaller[],
+  crews: { id: number; name: string }[],
+  trips: BoardTrip[],
+  opts: { from: string; to: string; today: string; kind: KindFilter },
+): { people: BoardRow[]; crews: BoardRow[] } {
+  const byKind = (t: Trip) => opts.kind === 'all' || t.kind === opts.kind
+  const active = installers.filter(i => i.active !== false)
+  const row = (key: string, name: string, subtitle: string | null, photo: string | null, mine: Trip[]) => ({
+    key, name, subtitle, photo_url: photo,
+    stats: installerStats(mine.filter(t => inPeriod(t, opts.from, opts.to) && byKind(t)), opts.today, mine),
+  })
+  const people = rankInstallers(active.map(i => {
+    const crew = crews.find(c => c.id === i.crew_id)
+    return row(`p${i.id}`, i.name, crew ? `бригада «${crew.name}»` : null, i.photo_url ?? null, trips.filter(t => belongsTo(t, i)))
+  }).filter(r => r.stats.trips > 0))
+  const crewRows = rankInstallers(crews.map(c => {
+    const members = active.filter(i => i.crew_id === c.id)
+    if (!members.length) return null
+    return row(`c${c.id}`, members.map(m => m.name).join(' + '), `бригада «${c.name}»`, null, crewTrips(trips, c.id, members))
+  }).filter((r): r is NonNullable<typeof r> => r !== null && r.stats.trips > 0))
+  return { people, crews: crewRows }
+}
