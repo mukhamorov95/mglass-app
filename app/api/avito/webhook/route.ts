@@ -14,6 +14,9 @@ import { muteIfHumanInThread } from '@/lib/avito/humanInThread'
 import { webhookGate } from '@/lib/avito/webhookGate'
 import { CRM_ZONES } from '@/lib/crmStages'
 import { appUrl } from '@/lib/appUrl'
+import { priceRange, type PriceRange } from '@/lib/avito/priceRange'
+import { quickCalc } from '@/lib/quickCalc'
+import { isShadowMode, shadowHistory } from '@/lib/avito/shadow'
 
 // Робот ведёт заявку только в зоне «Квалификация»; дальше курирует человек.
 const QUALIFICATION_STAGES = new Set(CRM_ZONES.find(z => z.zone === 'Квалификация')?.stages ?? [])
@@ -107,6 +110,8 @@ export async function POST(req: NextRequest) {
         text: `МЕНЕДЖЕР: ${outText.slice(0, 4000)}`,
       })
     }
+    // Теневой режим: ответ менеджера кладём рядом с черновиком Ивана — для сравнения.
+    await attachManagerReply(service, outLead.id, outText).catch(() => {})
     if (!outLead.bot_muted) {
       await service.from('crm_leads').update({
         bot_muted: true, bot_muted_at: new Date().toISOString(),
@@ -179,6 +184,14 @@ export async function POST(req: NextRequest) {
   if (v.user_id != null && lead.avito_user_id !== v.user_id) followupPatch.avito_user_id = v.user_id
   await service.from('crm_leads').update(followupPatch).eq('id', leadId)
 
+  // Теневой режим (решение владельца 08.12.2026): Иван выключен для клиентов, но
+  // пишет черновик на каждое сообщение. Клиенту ничего не уходит, карточку не меняем.
+  if (!(await isBotEnabled(service)) && await isShadowMode(service)) {
+    await writeShadowDraft(service, lead, text).catch(async e => {
+      await service.from('crm_lead_events').insert({ lead_id: leadId, kind: 'system', author: 'AI', text: `Тень Ивана: ошибка ${e instanceof Error ? e.message.slice(0, 200) : ''}` })
+    })
+  }
+
   // Один замок: карточку ведёт менеджер / бот выключен по карточке / заявка вышла
   // из квалификации / сделка закрыта — Иван молчит, сообщение сохранено выше.
   const curStage = (lead.stage as string | null) ?? null
@@ -232,7 +245,9 @@ export async function POST(req: NextRequest) {
 
   let turn
   try {
-    turn = await runAvitoManager(history, known, { examples, knowledge, flags: (lead.flags ?? {}) as LeadFlags })
+    const leadFlags = (lead.flags ?? {}) as LeadFlags
+    const range = await ivanPriceRange(history, known, leadFlags)
+    turn = await runAvitoManager(history, known, { examples, knowledge, flags: leadFlags, priceRange: range })
   } catch (e) {
     const emsg = e instanceof Error ? e.message : String(e)
     const estatus = (e as { status?: number } | null)?.status
@@ -438,4 +453,40 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ ok: true })
+}
+
+// Вилка цены по калькулятору — только для частных клиентов; сбой расчёта = без вилки.
+async function ivanPriceRange(history: DialogMsg[], known: LeadKnown, flags: LeadFlags): Promise<PriceRange | null> {
+  if (flags.b2b) return null
+  const clientText = history.filter(m => m.from === 'client').map(m => m.text).join('\n')
+  try { return await priceRange(clientText, known, quickCalc) } catch { return null }
+}
+
+async function writeShadowDraft(service: ReturnType<typeof db>, lead: Record<string, unknown>, clientText: string) {
+  const leadId = lead.id as number
+  const { data: evs } = await service.from('crm_lead_events')
+    .select('text').eq('lead_id', leadId).eq('kind', 'message')
+    .order('id', { ascending: false }).limit(40)
+  const history = shadowHistory(((evs ?? []) as { text: string }[]).map(e => e.text).reverse())
+  const known: LeadKnown = {
+    name: lead.name as string | null, product: lead.product as string | null,
+    sizes: lead.sizes as string | null, city: lead.city as string | null,
+    budget: lead.budget as string | null, phone: lead.phone as string | null,
+  }
+  const flags = (lead.flags ?? {}) as LeadFlags
+  const [knowledge, range] = await Promise.all([loadBotKnowledge(service), ivanPriceRange(history, known, flags)])
+  const turn = await runAvitoManager(history, known, { knowledge, flags, priceRange: range })
+  await service.from('ivan_shadow_drafts').insert({
+    lead_id: leadId, client_text: clientText.slice(0, 2000), draft: turn.reply,
+    price_low: range?.low ?? null, price_high: range?.high ?? null,
+    needs_human: turn.needs_human, flags: turn.flags,
+  })
+}
+
+async function attachManagerReply(service: ReturnType<typeof db>, leadId: number, text: string) {
+  const { data } = await service.from('ivan_shadow_drafts')
+    .select('id').eq('lead_id', leadId).is('manager_reply', null)
+    .order('id', { ascending: false }).limit(1)
+  const row = (data?.[0] ?? null) as { id: number } | null
+  if (row) await service.from('ivan_shadow_drafts').update({ manager_reply: text.slice(0, 2000) }).eq('id', row.id)
 }
