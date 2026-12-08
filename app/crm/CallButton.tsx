@@ -27,13 +27,13 @@ export default function CallButton({ dealId, phone, compact, primary, noMobile, 
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <button onClick={call} disabled={state.kind === 'busy'}
         className={dark
-          ? `h-6 rounded-md border px-2 text-[12px] disabled:opacity-50 ${dark === 'pri' ? 'border-[#f3f3f0] bg-[#f3f3f0] text-[#111110]' : 'border-[#3a3a37] bg-[#2a2a28] text-[#f3f3f0]'}`
+          ? `h-6 rounded-[8px] border px-2 text-[12px] disabled:opacity-50 ${dark === 'pri' ? 'border-[var(--mg-fill2)] bg-[var(--mg-fill2)] text-[var(--mg-label)]' : 'border-[var(--mg-label2)] bg-[var(--mg-label)] text-[var(--mg-fill2)]'}`
           : primary
-          ? 'h-6 rounded-md border border-[#111110] bg-[#111110] px-2 text-[12px] text-white hover:bg-[#2b2b29] disabled:opacity-50'
-          : `rounded-lg border border-[#e4e4e0] px-2.5 py-1 text-[13px] hover:border-[#9a9a95] disabled:opacity-50 ${compact ? 'text-[#6b6b66]' : 'font-medium text-[#111110]'}`}>
+          ? 'h-6 rounded-[8px] border border-[var(--mg-label)] bg-[var(--mg-label)] px-2 text-[12px] text-white hover:bg-[var(--mg-label)] disabled:opacity-50'
+          : `rounded-lg border border-[var(--mg-separator)] px-2.5 py-1 text-[13px] hover:border-[var(--mg-label3)] disabled:opacity-50 ${compact ? 'text-[var(--mg-label2)]' : 'font-medium text-[var(--mg-label)]'}`}>
         {state.kind === 'busy' ? 'Соединяю…' : 'Позвонить'}
       </button>
-      {!noMobile && <a href={`tel:${phone}`} title="Набрать с этого телефона, без АТС" className="text-[12px] text-[#9a9a95] hover:text-[#111110]">с телефона</a>}
+      {!noMobile && <a href={`tel:${phone}`} title="Набрать с этого телефона, без АТС" className="text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-label)]">с телефона</a>}
       {state.text && <span className={`text-[12px] ${state.kind === 'err' ? (dark ? 'text-[#f4a39b]' : 'text-[#a3322a]') : dark ? 'text-[#9fd3ae]' : 'text-[#2f8a4c]'}`}>{state.text}</span>}
     </span>
   )
