@@ -53,7 +53,7 @@ const CALL_NAME = /^(пропущенн|входящ|исходящ|звонок
 const fmtPhone = (d?: string) => (d && d.length === 10 ? `+7 ${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}` : null)
 const tagCls = (t: string) => TAG_OUTLINE.find(([re]) => re.test(t))?.[1] ?? 'text-[#5f5f5a] border-[#e4e4e0] bg-[#fafaf8]'
 
-type Preset = { key: string; label: string; f: BoardFilter; dot?: string }
+type Preset = { key: string; label: string; short?: string; f: BoardFilter; dot?: string }
 type Prefill = { contactId: number; client_name: string; phone: string; tags: string[] }
 
 // Канал первого обращения → тег источника сделки.
@@ -61,18 +61,19 @@ const CHANNEL_SOURCE: Record<string, string> = { phone: 'Входящий зво
 
 // Порядок и названия — как в фильтре amo, к которому привыкли менеджеры.
 const TASK_LABEL = { any: 'Задачи: все', none: 'Без задач', late: 'Просроченные задачи', today: 'Задачи на сегодня' } as const
+const TASK_SHORT = { any: 'Все', none: 'Без задач', late: 'Просрочено', today: 'Сегодня' } as const
 
 const PRESETS: Preset[] = [
   { key: 'all', label: 'Все сделки', f: {} },
-  { key: 'mine', label: 'Только мои сделки', f: {} },
-  { key: 'won', label: 'Успешно завершённые', f: { status: 'won' } },
-  { key: 'lost', label: 'Нереализованные сделки', f: { status: 'lost' } },
+  { key: 'mine', label: 'Только мои сделки', short: 'Мои', f: {} },
+  { key: 'won', label: 'Успешно завершённые', short: 'Успешные', f: { status: 'won' } },
+  { key: 'lost', label: 'Нереализованные сделки', short: 'Нереализ.', f: { status: 'lost' } },
   { key: 'notask', label: 'Без задач', f: { task: 'none' }, dot: '#e8a33d' },
-  { key: 'late', label: 'Просроченные задачи', f: { task: 'late' }, dot: '#d9473a' },
-  { key: 'today', label: 'Задачи на сегодня', f: { task: 'today' } },
+  { key: 'late', label: 'Просроченные задачи', short: 'Просрочено', f: { task: 'late' }, dot: '#d9473a' },
+  { key: 'today', label: 'Задачи на сегодня', short: 'Сегодня', f: { task: 'today' } },
   { key: 'nobudget', label: 'Без бюджета', f: { noBudget: true } },
-  { key: 'stuck', label: `Без движения ${STUCK_DAYS}+ дн`, f: { stuckDays: STUCK_DAYS } },
-  { key: 'week', label: 'Созданы за 7 дней', f: { createdDays: 7 } },
+  { key: 'stuck', label: `Без движения ${STUCK_DAYS}+ дн`, short: `${STUCK_DAYS}+ дн`, f: { stuckDays: STUCK_DAYS } },
+  { key: 'week', label: 'Созданы за 7 дней', short: '7 дней', f: { createdDays: 7 } },
 ]
 
 export default function PipelineClient() {
@@ -230,18 +231,19 @@ export default function PipelineClient() {
     .map(c => ({ ...c, cards: c.cards.filter(x => matchCard(x, filter, now)) })), [board, filter, now])
   const openCols = columns.filter(c => c.kind === 'open')
   const shownOpen = openCols.reduce((s, c) => s + c.cards.length, 0)
-  const chips = [
-    preset !== 'all' ? PRESETS.find(p => p.key === preset)?.label : null,
-    period ? PERIODS.find(p => p.key === period)?.label : null,
-    extra.responsibles?.length ? `Ответственный: ${extra.responsibles.join(', ')}` : null,
-    extra.createdBy?.length ? `Создал: ${extra.createdBy.join(', ')}` : null,
-    extra.stageIds?.length ? `Этап: ${extra.stageIds.length}` : null,
-    extra.tags?.length ? `Теги: ${extra.tags.join(', ')}` : null,
-    extra.sources?.length ? `Источник: ${extra.sources.join(', ')}` : null,
-    extra.products?.length ? `Изделие: ${extra.products.join(', ')}` : null,
-    extra.task && extra.task !== 'any' ? TASK_LABEL[extra.task] : null,
-    extra.priceFrom != null || extra.priceTo != null ? `Бюджет ${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'}` : null,
-  ].filter(Boolean) as string[]
+  const pr = preset !== 'all' ? PRESETS.find(p => p.key === preset) : null
+  const chips = ([
+    pr ? [pr.label, pr.short ?? pr.label] : null,
+    period ? [PERIODS.find(p => p.key === period)?.label ?? '', PERIODS.find(p => p.key === period)?.label ?? ''] : null,
+    extra.responsibles?.length ? [`Ответственный: ${extra.responsibles.join(', ')}`, extra.responsibles.join(', ')] : null,
+    extra.createdBy?.length ? [`Создал: ${extra.createdBy.join(', ')}`, `Создал: ${extra.createdBy.join(', ')}`] : null,
+    extra.stageIds?.length ? [`Этап: ${extra.stageIds.length}`, `Этап: ${extra.stageIds.length}`] : null,
+    extra.tags?.length ? [`Теги: ${extra.tags.join(', ')}`, extra.tags.join(', ')] : null,
+    extra.sources?.length ? [`Источник: ${extra.sources.join(', ')}`, extra.sources.join(', ')] : null,
+    extra.products?.length ? [`Изделие: ${extra.products.join(', ')}`, extra.products.join(', ')] : null,
+    extra.task && extra.task !== 'any' ? [TASK_LABEL[extra.task], TASK_SHORT[extra.task]] : null,
+    extra.priceFrom != null || extra.priceTo != null ? [`Бюджет ${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'}`, `${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'} ₽`] : null,
+  ].filter(Boolean) as [string, string][])
   const reset = () => { setPreset('all'); setExtra({}); setQ(''); setPeriod(''); setTagQ('') }
   const toggle = (k: 'tags' | 'sources' | 'products', v: string) =>
     setExtra(e => { const cur: string[] = e[k] ?? []; return { ...e, [k]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] } })
@@ -252,7 +254,7 @@ export default function PipelineClient() {
         <div ref={boxRef} className="relative min-w-0 max-w-[520px] flex-1">
           <div className="flex h-8 cursor-text items-center gap-2 overflow-hidden rounded-md border border-[#e4e4e0] bg-white px-2.5" onClick={() => setOpen(true)}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#9a9a95" strokeWidth="1.6" className="flex-none"><circle cx="7" cy="7" r="5" /><path d="M11 11l3.5 3.5" /></svg>
-            {chips.map(c => <span key={c} title={c} className="min-w-0 shrink truncate whitespace-nowrap rounded bg-[#ecece8] px-1.5 text-[12px]">{c}</span>)}
+            {chips.map(([full, short]) => <span key={full} title={full} className="min-w-0 shrink truncate whitespace-nowrap rounded bg-[#ecece8] px-1.5 text-[12px]"><span className="md:hidden">{short}</span><span className="max-md:hidden">{full}</span></span>)}
             <input value={q} onChange={e => setQ(e.target.value)} onFocus={() => setOpen(true)}
               placeholder={chips.length ? '' : 'Поиск и фильтр'}
               className="min-w-[40px] flex-1 bg-transparent text-[13px] outline-none placeholder:text-[#9a9a95]" />
