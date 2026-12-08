@@ -39,13 +39,13 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
 
   const head = (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <p className="text-[12px] font-semibold uppercase tracking-wider text-[#9a9a95]">
+      <p className="text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">
         История клиента
         {data && <span className="font-normal normal-case tracking-normal"> · звонков {data.counts.calls}{data.counts.missed ? ` (пропущено ${data.counts.missed})` : ''} · сообщений {data.counts.messages}</span>}
       </p>
       <div className="flex items-center gap-3 text-[12px]">
-        {data?.contactId && <Link href={`/crm/inbox?c=${data.contactId}`} className="text-[#6b6b66] hover:underline">Во «Входящих» →</Link>}
-        <button onClick={() => load()} className="text-[#6b6b66] hover:underline">Обновить</button>
+        {data?.contactId && <Link href={`/crm/inbox?c=${data.contactId}`} className="text-[var(--mg-label2)] hover:underline">Во «Входящих» →</Link>}
+        <button onClick={() => load()} className="text-[var(--mg-label2)] hover:underline">Обновить</button>
       </div>
     </div>
   )
@@ -59,18 +59,18 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
     <div className="space-y-2">
       {head}
       {!data.contactId && (
-        <p className="text-[13px] text-[#9a9a95]">Клиент не найден среди звонков и переписки по этому телефону — звонков и сообщений пока не было.</p>
+        <p className="text-[13px] text-[var(--mg-label3)]">Клиент не найден среди звонков и переписки по этому телефону — звонков и сообщений пока не было.</p>
       )}
-      {data.matchedBy === 'phone' && <p className="text-[11.5px] text-[#9a9a95]">Клиент найден по номеру телефона.</p>}
-      {data.entries.length === 0 && data.contactId && <p className="text-[13px] text-[#9a9a95]">Пока пусто.</p>}
+      {data.matchedBy === 'phone' && <p className="text-[11.5px] text-[var(--mg-label3)]">Клиент найден по номеру телефона.</p>}
+      {data.entries.length === 0 && data.contactId && <p className="text-[13px] text-[var(--mg-label3)]">Пока пусто.</p>}
       {hidden > 0 && (
-        <button onClick={() => setAll(true)} className="w-full rounded-lg border border-[#e4e4e0] py-1.5 text-[12.5px] text-[#6b6b66] hover:border-[#9a9a95]">
+        <button onClick={() => setAll(true)} className="w-full rounded-lg border border-[var(--mg-separator)] py-1.5 text-[12.5px] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]">
           Показать раньше — ещё {hidden}
         </button>
       )}
-      {all && data.truncated && <p className="text-center text-[11.5px] text-[#9a9a95]">Показаны последние 200 событий; всё — во «Входящих».</p>}
+      {all && data.truncated && <p className="text-center text-[11.5px] text-[var(--mg-label3)]">Показаны последние 200 событий; всё — во «Входящих».</p>}
       {shown.length > 0 && (
-        <div className="max-h-[520px] overflow-y-auto rounded-lg bg-[#f5f5f3] px-3 py-2">
+        <div className="max-h-[520px] overflow-y-auto rounded-lg bg-[var(--mg-fill2)] px-3 py-2">
           {shown.map(e => e.type === 'stage' ? <StageRow key={e.key} s={e.item} /> : <ActivityRow key={e.key} a={e.item} />)}
         </div>
       )}
@@ -81,7 +81,7 @@ export default function DealFeed({ dealId, reloadKey }: { dealId: number; reload
 function Pill({ children, red }: { children: React.ReactNode; red?: boolean }) {
   return (
     <div className="my-1.5 flex justify-center">
-      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-[#fdecea] text-[#b42318]' : 'bg-[#ecece8] text-[#5f5f5a]'}`}>{children}</span>
+      <span className={`rounded-full px-3 py-1 text-[12px] ${red ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]'}`}>{children}</span>
     </div>
   )
 }
@@ -102,18 +102,18 @@ function ActivityRow({ a }: { a: FeedActivity }) {
   const files = (a.attachments ?? []).filter(x => x.uri)
   return (
     <div className={`my-1.5 flex ${out ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug ${out ? (a.author_kind === 'bot' ? 'bg-[#eef0fb]' : 'bg-[#e8f3e8]') : 'bg-white'}`}>
-        {who && <div className="mb-0.5 text-[11px] font-medium text-[#5f5f5a]">{who}</div>}
+      <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug ${out ? (a.author_kind === 'bot' ? 'bg-[#eef0fb]' : 'bg-[#e8f3e8]') : 'bg-[var(--mg-surface)]'}`}>
+        {who && <div className="mb-0.5 text-[11px] font-medium text-[var(--mg-label2)]">{who}</div>}
         {a.text && <div className="whitespace-pre-wrap break-words">{a.text}</div>}
-        {!a.text && !files.length && <div className="text-[12.5px] italic text-[#9a9a95]">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
+        {!a.text && !files.length && <div className="text-[12.5px] italic text-[var(--mg-label3)]">{out ? 'Текст не сохранён — ответ до 13.10' : 'Без текста'}</div>}
         {files.map((f, i) => {
           const k = f.kind ?? f.type ?? ''
           // eslint-disable-next-line @next/next/no-img-element
-          if (k === 'image') return <a key={i} href={f.uri} target="_blank" rel="noreferrer"><img src={f.uri} alt="" className="mt-1 max-h-48 rounded-md" /></a>
+          if (k === 'image') return <a key={i} href={f.uri} target="_blank" rel="noreferrer"><img src={f.uri} alt="" className="mt-1 max-h-48 rounded-[8px]" /></a>
           if (k === 'audio') return <audio key={i} controls preload="none" src={f.uri} className="mt-1 h-9 w-56" />
           return <a key={i} href={f.uri} target="_blank" rel="noreferrer" className="mt-1 block text-[12.5px] underline">{k === 'video' ? 'Видео' : 'Файл'} ↗</a>
         })}
-        <div className="mt-0.5 text-right text-[10px] text-[#9a9a95]">{a.channel && CH[a.channel] ? `${CH[a.channel]} · ` : ''}{fmtAt(a.occurred_at)}</div>
+        <div className="mt-0.5 text-right text-[10px] text-[var(--mg-label3)]">{a.channel && CH[a.channel] ? `${CH[a.channel]} · ` : ''}{fmtAt(a.occurred_at)}</div>
       </div>
     </div>
   )

@@ -3,6 +3,8 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient as createServerClient } from '@/lib/supabase-server'
 import { requireAnyPageAccess } from '@/lib/apiAuth'
 import { AI_MODELS } from '@/lib/aiModels'
+import { createServiceClient } from '@/lib/supabase-service'
+import { loadAssistantKnowledge, salesRulesBlock } from '@/lib/knowledge/assistantKnowledge'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -81,7 +83,8 @@ ${context ? `\nКонтекст: ${context}` : ''}
     const response = await anthropic.messages.create({
       model: AI_MODELS.smart,
       max_tokens: 2048,
-      system: 'Ты — специалист по продажам компании MGlass. Пишешь коммерческие предложения чётко и профессионально.',
+      system: 'Ты — специалист по продажам компании MGlass. Пишешь коммерческие предложения чётко и профессионально.'
+        + salesRulesBlock(await loadAssistantKnowledge(createServiceClient()), 'по ней — состав, условия, формулировки КП; суммы — только из расчёта'),
       messages: [{ role: 'user', content: prompt }],
     })
 

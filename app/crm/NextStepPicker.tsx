@@ -16,19 +16,19 @@ export function NextStepPicker({ value, onChange }: { value: NextStepValue; onCh
       <div className="flex flex-wrap gap-1">
         {TASK_KINDS.map(k => (
           <button key={k.key} type="button" onClick={() => onChange({ ...value, kind: k.key, title: k.label })}
-            className={`rounded border px-2 text-[12px] leading-6 ${value.kind === k.key ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] hover:border-[#9a9a95]'}`}>{k.label}</button>
+            className={`rounded border px-2 text-[12px] leading-6 ${value.kind === k.key ? 'border-[var(--mg-label)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'border-[var(--mg-separator)] hover:border-[var(--mg-label3)]'}`}>{k.label}</button>
         ))}
       </div>
       <input value={value.title} onChange={e => onChange({ ...value, title: e.target.value })} placeholder="Что сделать"
-        className="h-8 w-full rounded-md border border-[#e4e4e0] px-2.5 text-[13px] outline-none focus:border-[#9a9a95]" />
+        className="h-8 w-full rounded-[8px] border border-[var(--mg-separator)] px-2.5 text-[13px] outline-none focus:border-[var(--mg-label3)]" />
       <div className="flex flex-wrap items-center gap-1">
         {quick.map(q => (
           <button key={q.label} type="button" onClick={() => { setCustom(false); onChange({ ...value, due_at: q.at }) }}
-            className={`rounded border px-2 text-[12px] leading-6 ${!custom && value.due_at === q.at ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] hover:border-[#9a9a95]'}`}>{q.label}</button>
+            className={`rounded border px-2 text-[12px] leading-6 ${!custom && value.due_at === q.at ? 'border-[var(--mg-label)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'border-[var(--mg-separator)] hover:border-[var(--mg-label3)]'}`}>{q.label}</button>
         ))}
         <input type="datetime-local" value={localValue}
           onChange={e => { setCustom(true); if (e.target.value) onChange({ ...value, due_at: new Date(`${e.target.value}:00+03:00`).toISOString() }) }}
-          className="h-7 rounded border border-[#e4e4e0] px-1.5 text-[12px]" title="Своя дата и время (Москва)" />
+          className="h-7 rounded border border-[var(--mg-separator)] px-1.5 text-[12px]" title="Своя дата и время (Москва)" />
       </div>
     </div>
   )

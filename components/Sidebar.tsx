@@ -1126,6 +1126,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
             </div>
             <p className="text-[11px] text-[#3c3c4399] truncate leading-tight">{userEmail}</p>
           </div>
+          {role !== 'partner' && (
+            <a href="/requests" onClick={() => setMobileOpen(false)}
+              className="block px-2 py-1.5 rounded-[8px] text-[12px] text-[#3c3c43b3] hover:bg-[#7878801f] transition-colors">
+              💸 Мои заявки на оплату
+            </a>
+          )}
           <button onClick={logout}
             className="w-full text-left px-2 py-1.5 rounded-[8px] text-[12px] text-[#3c3c4380] hover:text-red-500 hover:bg-red-50 transition-colors">
             Выйти

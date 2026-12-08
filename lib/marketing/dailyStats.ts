@@ -1,4 +1,4 @@
-import { channelOf, type AmoLeadLite, type ChannelKey } from './channels'
+import { channelOf, isPaidLead, type AmoLeadLite, type ChannelKey } from './channels'
 import { moscowDate, sourceOf, SOURCES, type MetrikaRow, type SourceKey } from './traffic'
 
 // Снимок дня для утреннего разбора: таблица marketing_daily_stats.
@@ -42,13 +42,56 @@ export function channelRows(leads: AmoLeadLite[]): StatRow[] {
     const id = `${date}|${key}`
     let row = map.get(id)
     if (!row) {
-      row = { date, kind: 'channel', key, metrics: { total: 0, open: 0, won: 0, lost: 0 } }
+      row = { date, kind: 'channel', key, metrics: { total: 0, paid: 0, open: 0, won: 0, lost: 0 } }
       map.set(id, row)
     }
     row.metrics.total++
+    if (isPaidLead(l)) row.metrics.paid++
     if (l.status_id === WON) row.metrics.won++
     else if (l.status_id === LOST) row.metrics.lost++
     else row.metrics.open++
   }
   return [...map.values()]
+}
+
+export type GoalKey = 'lead' | 'phone' | 'messenger'
+export const GOAL_KEYS: GoalKey[] = ['lead', 'phone', 'messenger']
+export type GoalRow = { date: string; source: string; goal: GoalKey; reaches: number }
+
+// Обращения на сайте ложатся в строку дня сайта: lead / phone / messenger и часть с рекламы (*_ad).
+// Ключ пишется только у собираемых целей: «0» — обращений не было, нет ключа — цель не собирается.
+export function withGoals(rows: StatRow[], slug: string, goals: GoalRow[], collected: GoalKey[]): StatRow[] {
+  const byDate = new Map(rows.map((r) => [r.date, r]))
+  const zero = () => Object.fromEntries(collected.flatMap((g) => [[g, 0], [`${g}_ad`, 0]]))
+  for (const r of rows) Object.assign(r.metrics, zero())
+  for (const g of goals) {
+    if (!collected.includes(g.goal) || !g.reaches) continue
+    let row = byDate.get(g.date)
+    if (!row) {
+      row = { date: g.date, kind: 'site', key: slug, metrics: { visits: 0, pageviews: 0, ...zero() } }
+      byDate.set(g.date, row)
+      rows.push(row)
+    }
+    row.metrics[g.goal] += g.reaches
+    if (g.source === 'ad') row.metrics[`${g.goal}_ad`] += g.reaches
+  }
+  return rows
+}
+
+export type SpendRow = { date: string; spend: number }
+
+// Расход рекламы по дням — в ту же строку сайта (spend).
+export function withSpend(rows: StatRow[], slug: string, spend: SpendRow[]): StatRow[] {
+  const byDate = new Map(rows.map((r) => [r.date, r]))
+  for (const r of rows) r.metrics.spend = 0
+  for (const s of spend) {
+    let row = byDate.get(s.date)
+    if (!row) {
+      row = { date: s.date, kind: 'site', key: slug, metrics: { visits: 0, pageviews: 0, spend: 0 } }
+      byDate.set(s.date, row)
+      rows.push(row)
+    }
+    row.metrics.spend = Math.round((row.metrics.spend + s.spend) * 100) / 100
+  }
+  return rows
 }

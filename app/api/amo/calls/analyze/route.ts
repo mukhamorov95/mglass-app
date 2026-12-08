@@ -3,6 +3,8 @@ import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import { createClient } from '@/lib/supabase-server'
 import { AI_MODELS } from '@/lib/aiModels'
+import { createServiceClient } from '@/lib/supabase-service'
+import { loadAssistantKnowledge, salesRulesBlock } from '@/lib/knowledge/assistantKnowledge'
 
 // Анализ остаётся в call_analyses; в AmoCRM ничего не пишем — CRM только на чтение.
 const AMO_TOKEN = process.env.AMO_ACCESS_TOKEN!
@@ -95,7 +97,8 @@ ${ANALYSIS_SCHEMA}
   const msg = await anthropic.messages.create({
     model:      AI_MODELS.smart,
     max_tokens: 1500,
-    system:     ANALYSIS_SYSTEM,
+    // Звонок оцениваем по правилам компании из базы, а не по общим скриптам.
+    system:     ANALYSIS_SYSTEM + salesRulesBlock(await loadAssistantKnowledge(createServiceClient()), 'звонок оценивай по этим правилам и ссылайся на нарушенное'),
     messages:   [{ role: 'user', content: prompt }],
   })
 

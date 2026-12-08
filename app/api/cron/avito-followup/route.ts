@@ -136,6 +136,6 @@ export async function GET(req: NextRequest) {
   }
   await markAgentRun('ivan', stat.errors.length ? 'warn' : 'info',
     `Напоминания замолчавшим: ${totalSent} отправлено${stat.errors.length ? `, ошибок ${stat.errors.length}` : ''}`,
-    { name: 'Иван, Авито' })
+    { name: 'Иван' })
   return NextResponse.json({ ok: true, ...stat, tasks: taskStat })
 }

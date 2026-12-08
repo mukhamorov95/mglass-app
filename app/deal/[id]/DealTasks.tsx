@@ -48,9 +48,9 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[12px] font-semibold uppercase tracking-wider text-[#9a9a95]">Следующий шаг</p>
+        <p className="text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">Следующий шаг</p>
         {current && mode === 'view' && (
-          <button onClick={() => setMode('plan')} className="text-[12px] text-[#6b6b66] hover:text-[#111110]">+ ещё дело</button>
+          <button onClick={() => setMode('plan')} className="text-[12px] text-[var(--mg-label2)] hover:text-[var(--mg-label)]">+ ещё дело</button>
         )}
       </div>
 
@@ -58,23 +58,23 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
       {tasks === null && err && <LoadFail title="Дела не загрузились" reason={err} onRetry={() => { setErr(null); load() }} />}
 
       {tasks && !current && mode === 'view' && !closed && (
-        <div className="rounded-lg border border-[#f4c9c4] bg-[#fdecea] px-3 py-2 text-[13px] text-[#b42318]">
+        <div className="rounded-lg border border-[#f4c9c4] bg-[var(--mg-redBg)] px-3 py-2 text-[13px] text-[var(--mg-red)]">
           У сделки нет следующего шага — она «заснёт».{' '}
           <button onClick={() => setMode('plan')} className="font-semibold underline">Запланировать</button>
         </div>
       )}
 
       {current && mode === 'view' && (
-        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[#f4c9c4] bg-[#fdecea]' : 'border-[#e4e4e0] bg-[#fafaf8]'}`}>
+        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[#f4c9c4] bg-[var(--mg-redBg)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface2)]'}`}>
           <div className="min-w-0 flex-1">
-            <p className="text-[14px] font-medium text-[#111110]">{current.title}</p>
-            <p className={`text-[12px] ${late ? 'text-[#b42318]' : 'text-[#6b6b66]'}`}>
+            <p className="text-[14px] font-medium text-[var(--mg-label)]">{current.title}</p>
+            <p className={`text-[12px] ${late ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>
               {late ? 'просрочено · ' : ''}{fmtDue(current.due_at, now)}{current.assignee_name ? ` · ${current.assignee_name}` : ''}
             </p>
           </div>
-          <button onClick={() => setMode('done')} className="rounded-lg bg-[#111110] px-3 py-1.5 text-[13px] font-semibold text-white">Выполнено</button>
+          <button onClick={() => setMode('done')} className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)]">Выполнено</button>
           <select value="" disabled={busy} onChange={e => { const at = e.target.value; if (at) run(() => call(`/api/crm/tasks/${current.id}`, 'PATCH', { due_at: at })) }}
-            className="h-8 rounded-lg border border-[#e4e4e0] bg-white px-2 text-[13px]">
+            className="h-8 rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-2 text-[13px]">
             <option value="">Перенести…</option>
             {quickDue(now).map(q => <option key={q.label} value={q.at}>{q.label}</option>)}
           </select>
@@ -82,45 +82,45 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
       )}
 
       {mode === 'done' && current && (
-        <div className="space-y-2 rounded-lg border border-[#e4e4e0] px-3 py-3">
+        <div className="space-y-2 rounded-lg border border-[var(--mg-separator)] px-3 py-3">
           <p className="text-[13px] font-medium">«{current.title}» — чем закончилось?</p>
           <textarea autoFocus value={result} onChange={e => setResult(e.target.value)} rows={2} placeholder="Например: дозвонился, ждёт расчёт до пятницы"
-            className="w-full resize-y rounded-lg border border-[#e4e4e0] px-3 py-2 text-[13px] outline-none focus:border-[#111110]" />
+            className="w-full resize-y rounded-lg border border-[var(--mg-separator)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-label)]" />
           {!closed && <>
             <p className="text-[13px] font-medium">Что дальше?</p>
             <NextStepPicker value={next} onChange={setNext} />
           </>}
           <div className="flex flex-wrap gap-2">
-            {!closed && <button disabled={busy} onClick={() => completeAndPlan(true)} className="rounded-lg bg-[#111110] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40">Сохранить и запланировать</button>}
-            <button disabled={busy} onClick={() => completeAndPlan(false)} className="rounded-lg border border-[#e4e4e0] px-3 py-1.5 text-[13px] text-[#6b6b66] disabled:opacity-40">{closed ? 'Сохранить' : 'Без следующего шага'}</button>
-            <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[#9a9a95]">Отмена</button>
+            {!closed && <button disabled={busy} onClick={() => completeAndPlan(true)} className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">Сохранить и запланировать</button>}
+            <button disabled={busy} onClick={() => completeAndPlan(false)} className="rounded-lg border border-[var(--mg-separator)] px-3 py-1.5 text-[13px] text-[var(--mg-label2)] disabled:opacity-40">{closed ? 'Сохранить' : 'Без следующего шага'}</button>
+            <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[var(--mg-label3)]">Отмена</button>
           </div>
         </div>
       )}
 
       {mode === 'plan' && (
-        <div className="space-y-2 rounded-lg border border-[#e4e4e0] px-3 py-3">
+        <div className="space-y-2 rounded-lg border border-[var(--mg-separator)] px-3 py-3">
           <NextStepPicker value={next} onChange={setNext} />
           <div className="flex gap-2">
             <button disabled={busy} onClick={() => run(() => call(`/api/crm/deals/${dealId}/tasks`, 'POST', next))}
-              className="rounded-lg bg-[#111110] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40">Запланировать</button>
-            <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[#9a9a95]">Отмена</button>
+              className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">Запланировать</button>
+            <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[var(--mg-label3)]">Отмена</button>
           </div>
         </div>
       )}
 
-      {err && tasks !== null && <p className="text-[12.5px] text-[#b42318]">{err}</p>}
+      {err && tasks !== null && <p className="text-[12.5px] text-[var(--mg-red)]">{err}</p>}
 
       {done.length > 0 && (
-        <div className="divide-y divide-[#f0f0ec]">
+        <div className="divide-y divide-[var(--mg-separator)]">
           {(showAll ? done : done.slice(0, 3)).map(t => (
             <div key={t.id} className="py-1.5 text-[12.5px]">
-              <span className="text-[#2f8a4c]">✓</span> <span className="text-[#111110]">{t.title || kindLabel(t.kind)}</span>
-              <span className="text-[#9a9a95]"> · {fmtDue(t.done_at!, now)}</span>
-              {t.result && <p className="whitespace-pre-wrap pl-4 text-[#6b6b66]">{t.result}</p>}
+              <span className="text-[#2f8a4c]">✓</span> <span className="text-[var(--mg-label)]">{t.title || kindLabel(t.kind)}</span>
+              <span className="text-[var(--mg-label3)]"> · {fmtDue(t.done_at!, now)}</span>
+              {t.result && <p className="whitespace-pre-wrap pl-4 text-[var(--mg-label2)]">{t.result}</p>}
             </div>
           ))}
-          {done.length > 3 && !showAll && <button onClick={() => setShowAll(true)} className="pt-1.5 text-[12px] text-[#9a9a95]">ещё {done.length - 3}</button>}
+          {done.length > 3 && !showAll && <button onClick={() => setShowAll(true)} className="pt-1.5 text-[12px] text-[var(--mg-label3)]">ещё {done.length - 3}</button>}
         </div>
       )}
     </div>

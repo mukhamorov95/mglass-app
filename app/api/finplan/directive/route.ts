@@ -71,8 +71,9 @@ export async function POST(req: NextRequest) {
   if (cur?.status !== 'exec_ok') return NextResponse.json({ error: 'Сначала план недели утверждает исполнительный директор' }, { status: 409 })
   try {
     const { reqs, free } = await loadFundFree(svc, unit, today(), week)
-    const approved = reqs.filter(q => q.week_end === week && q.status === 'approved')
-      .map(q => ({ id: q.id, fund_id: q.fund_id, amount: Number(q.approved_amount ?? q.amount) }))
+    // Одобренная заявка всегда с фондом — проверка payment_requests_fund_when_decided.
+    const approved = reqs.filter(q => q.week_end === week && q.status === 'approved' && q.fund_id != null)
+      .map(q => ({ id: q.id, fund_id: q.fund_id as number, amount: Number(q.approved_amount ?? q.amount) }))
     const freeMap = new Map([...free.values()].map(f => [f.fund_id, f.free]))
     const short = directiveShortages(freeMap, approved)
     if (short.length) return NextResponse.json({ error: 'Одобрено больше, чем свободно в фондах', shortages: short }, { status: 409 })
