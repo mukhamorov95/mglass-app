@@ -72,7 +72,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
               {late ? 'просрочено · ' : ''}{fmtDue(current.due_at, now)}{current.assignee_name ? ` · ${current.assignee_name}` : ''}
             </p>
           </div>
-          <button onClick={() => setMode('done')} className="rounded-lg bg-[var(--mg-label)] px-3 py-1.5 text-[13px] font-semibold text-white">Выполнено</button>
+          <button onClick={() => setMode('done')} className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)]">Выполнено</button>
           <select value="" disabled={busy} onChange={e => { const at = e.target.value; if (at) run(() => call(`/api/crm/tasks/${current.id}`, 'PATCH', { due_at: at })) }}
             className="h-8 rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-2 text-[13px]">
             <option value="">Перенести…</option>
@@ -91,7 +91,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
             <NextStepPicker value={next} onChange={setNext} />
           </>}
           <div className="flex flex-wrap gap-2">
-            {!closed && <button disabled={busy} onClick={() => completeAndPlan(true)} className="rounded-lg bg-[var(--mg-label)] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40">Сохранить и запланировать</button>}
+            {!closed && <button disabled={busy} onClick={() => completeAndPlan(true)} className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">Сохранить и запланировать</button>}
             <button disabled={busy} onClick={() => completeAndPlan(false)} className="rounded-lg border border-[var(--mg-separator)] px-3 py-1.5 text-[13px] text-[var(--mg-label2)] disabled:opacity-40">{closed ? 'Сохранить' : 'Без следующего шага'}</button>
             <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[var(--mg-label3)]">Отмена</button>
           </div>
@@ -103,7 +103,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
           <NextStepPicker value={next} onChange={setNext} />
           <div className="flex gap-2">
             <button disabled={busy} onClick={() => run(() => call(`/api/crm/deals/${dealId}/tasks`, 'POST', next))}
-              className="rounded-lg bg-[var(--mg-label)] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40">Запланировать</button>
+              className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">Запланировать</button>
             <button disabled={busy} onClick={() => setMode('view')} className="px-2 text-[13px] text-[var(--mg-label3)]">Отмена</button>
           </div>
         </div>

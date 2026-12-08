@@ -356,9 +356,9 @@ export default function InboxClient() {
                 >
                   <ChBadge kind={r.last_channel} missed={r.state === 'missed'} />
                   <span className="flex min-w-0 items-center gap-1.5 font-semibold">
-                    {r.waiting_since && <i className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--mg-label)]" />}
+                    {r.waiting_since && <i className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--mg-tint)]" />}
                     <span className="truncate" title={displayName(r.name, r.channels)}>{displayName(r.name, r.channels)}</span>
-                    {isNew && <span className="shrink-0 rounded bg-[var(--mg-label)] px-1.5 py-px text-[11px] font-normal text-white">новый</span>}
+                    {isNew && <span className="shrink-0 rounded bg-[var(--mg-tint)] px-1.5 py-px text-[11px] font-normal text-[var(--mg-onTint)]">новый</span>}
                     {!r.owner_name && <span className="shrink-0 rounded bg-[var(--mg-orangeBg)] px-1.5 py-px text-[11px] font-normal text-[var(--mg-orange)]">без отв.</span>}
                     {r.owner_name && <span className="shrink-0 truncate text-[11px] font-normal text-[var(--mg-label3)]">{r.owner_name}</span>}
                   </span>
@@ -411,8 +411,8 @@ export default function InboxClient() {
   return (
     <div className="flex h-full bg-[var(--mg-fill2)] text-[var(--mg-label)]">
       <aside className={`${pane === 'card' ? 'flex' : 'hidden'} w-full flex-col overflow-y-auto border-r border-[var(--mg-separator)] bg-[var(--mg-surface)] md:flex md:w-[380px] md:shrink-0`}>
-        <div className="border-b border-[var(--mg-separator)] bg-[var(--mg-label)] px-3.5 pb-3 pt-3 text-[var(--mg-fill2)]">
-          <button onClick={() => open(null)} className="flex w-full items-center gap-1.5 text-[12px] text-[var(--mg-label3)] hover:text-white">
+        <div className="border-b border-[var(--mg-separator)] bg-[var(--mg-tint)] px-3.5 pb-3 pt-3 text-[var(--mg-onTint)]">
+          <button onClick={() => open(null)} className="flex w-full items-center gap-1.5 text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-onTint)]">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 3L5 8l5 5" /></svg>Входящие
             <span className="ml-auto hidden items-center gap-[3px] md:inline-flex"><Kbd dark>K</Kbd><Kbd dark>J</Kbd> соседний клиент</span>
           </button>
@@ -425,16 +425,16 @@ export default function InboxClient() {
               {[...phones.map(p => fmtPhone(p.value)), ...[...new Set(feed.channels.filter(c => c.kind !== 'phone').map(c => CH[c.kind]?.label ?? c.kind))]].join(' · ')}
             </div>
           )}
-          {orderLine && <div className="mt-2.5 truncate font-semibold text-white" title={orderLine}>{orderLine}</div>}
+          {orderLine && <div className="mt-2.5 truncate font-semibold text-[var(--mg-onTint)]" title={orderLine}>{orderLine}</div>}
           <div className="mt-2 flex gap-0.5">
             {[1, 2, 3].map(n => <i key={n} className={`h-[3px] flex-1 rounded-sm ${zone && n <= zone ? 'bg-[var(--mg-fill2)]' : 'bg-[var(--mg-label2)]'}`} />)}
           </div>
           <div className="mt-1 grid grid-cols-3 text-[11px] text-[var(--mg-label2)]">
-            {[1, 2, 3].map(n => <span key={n} className={`${n === 2 ? 'text-center' : n === 3 ? 'text-right' : ''} ${zone === n ? 'font-semibold text-white' : ''}`}>{ZONE_NAMES[n]}</span>)}
+            {[1, 2, 3].map(n => <span key={n} className={`${n === 2 ? 'text-center' : n === 3 ? 'text-right' : ''} ${zone === n ? 'font-semibold text-[var(--mg-onTint)]' : ''}`}>{ZONE_NAMES[n]}</span>)}
           </div>
           <div className="mt-1 text-[12px] text-[var(--mg-label3)]">
-            {stageLine ?? (openDeal ? <>Этап: <b className="font-semibold text-white">{openDeal.stage}</b>{zone ? '' : ` · ${openDeal.pipeline}`}</>
-              : <>Этап: <b className="font-semibold text-white">{openApp?.stage ?? 'открыта'}</b></>)}
+            {stageLine ?? (openDeal ? <>Этап: <b className="font-semibold text-[var(--mg-onTint)]">{openDeal.stage}</b>{zone ? '' : ` · ${openDeal.pipeline}`}</>
+              : <>Этап: <b className="font-semibold text-[var(--mg-onTint)]">{openApp?.stage ?? 'открыта'}</b></>)}
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {phones[0] && <CallButton phone={`+7${phones[0].value}`} dark={missedNow ? 'pri' : 'plain'} noMobile />}
@@ -598,12 +598,12 @@ function Help({ tip }: { tip: string }) {
   return (
     <span className="group relative ml-auto inline-grid h-4 w-4 shrink-0 cursor-help place-items-center rounded-full border border-[var(--mg-separator)] text-[10px] text-[var(--mg-label3)]">
       ?
-      <span className="pointer-events-none absolute right-0 top-5 z-20 hidden w-[260px] rounded-[8px] bg-[var(--mg-label)] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[#eee] group-hover:block">{tip}</span>
+      <span className="pointer-events-none absolute right-0 top-5 z-20 hidden w-[260px] rounded-[8px] bg-[var(--mg-tint)] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[var(--mg-onTint)] group-hover:block">{tip}</span>
     </span>
   )
 }
 
-const DARK_BTN = 'h-6 rounded-[8px] border border-[var(--mg-label2)] bg-[var(--mg-label)] px-2 text-[12px]'
+const DARK_BTN = 'h-6 rounded-[8px] border border-[var(--mg-label2)] bg-[var(--mg-tint)] px-2 text-[12px]'
 const SEC = 'mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[var(--mg-label3)]'
 const LIGHT_BTN = 'h-6 rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[12px] hover:bg-[var(--mg-fill2)] disabled:opacity-50'
 
@@ -716,7 +716,7 @@ function OrderPanel({ items, amo, openDeal, appDeals, calcs }: {
 const ZONE_NAMES: Record<number, string> = { 1: 'Квалификация', 2: 'Продажа', 3: 'Производство' }
 
 function Kbd({ children, dark }: { children: React.ReactNode; dark?: boolean }) {
-  return <kbd className={`rounded border border-b-2 px-1 font-sans text-[10px] ${dark ? 'border-[var(--mg-label2)] bg-[var(--mg-label)] text-[var(--mg-label3)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface)] text-[var(--mg-label2)]'}`}>{children}</kbd>
+  return <kbd className={`rounded border border-b-2 px-1 font-sans text-[10px] ${dark ? 'border-[var(--mg-label2)] bg-[var(--mg-tint)] text-[var(--mg-label3)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface)] text-[var(--mg-label2)]'}`}>{children}</kbd>
 }
 
 // Причина закрытия без ответа — выбором, а не окном браузера; своя — строкой и Enter.
@@ -791,7 +791,7 @@ function FeedItem({ it }: { it: Item }) {
   const ch = CH[it.channel ?? '']
   const who = out ? (bot ? 'Бот' : it.author_name ?? 'Менеджер') : null
   return (
-    <div className={`max-w-[84%] whitespace-pre-wrap break-words rounded-[10px] border px-2.5 py-[7px] md:max-w-[68%] ${out ? `self-end ${bot ? 'border-[var(--mg-label2)] bg-[var(--mg-label2)]' : 'border-[var(--mg-label)] bg-[var(--mg-label)]'} text-[var(--mg-fill2)]` : 'self-start border-[var(--mg-separator)] bg-[var(--mg-surface)]'}`}>
+    <div className={`max-w-[84%] whitespace-pre-wrap break-words rounded-[10px] border px-2.5 py-[7px] md:max-w-[68%] ${out ? `self-end ${bot ? 'border-[var(--mg-label2)] bg-[var(--mg-label2)]' : 'border-[var(--mg-tint)] bg-[var(--mg-tint)]'} text-[var(--mg-onTint)]` : 'self-start border-[var(--mg-separator)] bg-[var(--mg-surface)]'}`}>
       {it.text && (hasPassport(it.text) && !reveal
         ? <button onClick={() => setReveal(true)} className="text-left text-[12.5px] italic opacity-80 hover:underline">Паспортные данные скрыты — показать</button>
         : <div>{it.text}</div>)}
@@ -952,7 +952,7 @@ function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; 
           className="h-10 flex-1 resize-none bg-transparent leading-[1.4] outline-none"
         />
         <button onClick={submit} disabled={busy || uploading > 0 || (!text.trim() && !(note && files.length)) || (!note && !opt)}
-          className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[var(--mg-label)] bg-[var(--mg-label)] px-2.5 text-white hover:bg-[var(--mg-label)] disabled:opacity-40">
+          className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[var(--mg-tint)] bg-[var(--mg-tint)] px-2.5 text-[var(--mg-onTint)] hover:bg-[var(--mg-tint)] disabled:opacity-40">
           {done ?? action}
         </button>
       </div>
