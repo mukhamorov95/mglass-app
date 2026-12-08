@@ -12,6 +12,8 @@ import { addDays as addDaysMsk, mskToIso } from '@/lib/measure/slots'
 import { buildMeasureMessage } from '@/lib/measure/message'
 import { isStatPeriod, periodRange, type StatPeriod } from '@/lib/team-stats/period'
 import type { McpPrincipal } from './oauth'
+import { ToolInputError } from './errors'
+import { CALC_TOOLS } from './calcTools'
 
 type Args = Record<string, unknown>
 export type ToolDef = {
@@ -23,7 +25,7 @@ export type ToolDef = {
   run: (args: Args, who: McpPrincipal) => Promise<unknown>
 }
 
-export class ToolInputError extends Error {}
+export { ToolInputError }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -445,5 +447,7 @@ export const TOOLS: ToolDef[] = [
     },
   },
 ]
+
+TOOLS.splice(TOOLS.findIndex(t => !t.readOnly), 0, ...CALC_TOOLS)
 
 export const TOOL_BY_NAME = new Map(TOOLS.map(t => [t.name, t]))

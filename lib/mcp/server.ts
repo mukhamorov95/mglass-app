@@ -69,9 +69,13 @@ export async function handleOne(req: JsonRpcReq, who: McpPrincipal): Promise<Jso
       const args = (params?.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>
       const t0 = Date.now()
       try {
-        const out = await tool.run(args, who)
+        const raw = await tool.run(args, who)
         await audit(who, method, name, args, true, null, Date.now() - t0)
-        return ok(req.id, { content: [{ type: 'text', text: JSON.stringify(out, null, 1) }], structuredContent: out as Record<string, unknown>, isError: false })
+        // Картинки (эскизы) — отдельными блоками image, в JSON их не дублируем.
+        const { _images, ...out } = (raw && typeof raw === 'object' ? raw : { result: raw }) as { _images?: { data: string; mimeType: string }[] } & Record<string, unknown>
+        const content: unknown[] = [{ type: 'text', text: JSON.stringify(out, null, 1) }]
+        for (const img of _images ?? []) content.push({ type: 'image', data: img.data, mimeType: img.mimeType })
+        return ok(req.id, { content, structuredContent: out, isError: false })
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
         await audit(who, method, name, args, false, msg, Date.now() - t0)

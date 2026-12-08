@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase-service', () => ({ createServiceClient: () => ({ from: () => ({ insert: async () => ({}) }) }) }))
 
 import { authorizationServerMetadata, isAllowedRedirectUri, pkceOk, protectedResourceMetadata } from '@/lib/mcp/oauth'
