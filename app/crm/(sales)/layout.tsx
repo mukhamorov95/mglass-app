@@ -10,5 +10,5 @@ import CrmShell from './CrmShell'
 export default async function CrmSalesLayout({ children }: { children: React.ReactNode }) {
   const role = await getRole()
   if (!isOwnerRole(role) && !CRM_ROLES.includes(role ?? '')) redirect('/crm/leads')
-  return <CrmShell userName={await crmUserName()} isOwner={isOwnerRole(role)} canObjects={canAccessRoute(role, '/sales/objects')}>{children}</CrmShell>
+  return <CrmShell userName={await crmUserName()} isOwner={isOwnerRole(role)} canObjects={canAccessRoute(role, '/sales/objects')} canTeam={isOwnerRole(role) || role === 'commercial'}>{children}</CrmShell>
 }

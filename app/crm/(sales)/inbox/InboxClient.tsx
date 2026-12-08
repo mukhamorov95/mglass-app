@@ -10,6 +10,7 @@ import CallButton from '@/app/crm/CallButton'
 import { cleanName, hasPassport, nowLine, paidInChat } from '@/lib/crm/clientCard'
 import { dueState, fmtDue, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
+import { fillTemplate, type ReplyTemplate } from '@/lib/crm/templates'
 import { loadJson } from '@/lib/toast'
 import { chatOptions, defaultChat, mailtoHref, type ChatKind } from '@/lib/crm/composer'
 import { MAX_NOTE_FILES, type NoteFile } from '@/lib/crm/noteFiles'
@@ -90,6 +91,7 @@ function ChBadge({ kind, missed }: { kind: string | null; missed?: boolean }) {
 }
 
 // Шаблоны ответа — как на макете; нажатие подставляет текст в поле.
+// Запасные шаблоны, если общие не загрузились (основные — /api/crm/templates, правятся в списке).
 const TEMPLATES = ['Здравствуйте! Подскажите размеры проёма — посчитаю сегодня', 'Пришлите фото места установки', 'Замер бесплатный, когда удобно?', 'Перезвоню в течение 10 минут', 'Срок изготовления 10 рабочих дней']
 const isBall = (r: Row, now: number) => r.state === 'none' && r.last_direction === 'out' && r.last_author_kind !== 'bot' && isBallText(r.last_kind, r.last_text) && now - Date.parse(r.last_activity_at) >= BALL_DAYS * 86_400_000
 
@@ -607,7 +609,7 @@ export default function InboxClient() {
           )}
         </div>
 
-        <Composer key={selected} id={selected} enabled={loaded && !!feed.replyEnabled} channels={[...(loaded ? feed.channels : current?.channels ?? []), ...(amo?.id === selected && amo.amoEmail ? [{ kind: 'email', value: amo.amoEmail, label: null }] : [])]} lastChannel={current?.last_channel ?? null} onSent={() => setTick(t => t + 1)} />
+        <Composer key={selected} id={selected} enabled={loaded && !!feed.replyEnabled} channels={[...(loaded ? feed.channels : current?.channels ?? []), ...(amo?.id === selected && amo.amoEmail ? [{ kind: 'email', value: amo.amoEmail, label: null }] : [])]} lastChannel={current?.last_channel ?? null} clientName={loaded ? feed.contact.name : current?.name ?? null} onSent={() => setTick(t => t + 1)} />
       </section>
     </div>
   )
@@ -839,7 +841,16 @@ async function toJpeg(file: File): Promise<Blob> {
 // Поле внизу переписки, как в amo: «Чат» — канал клиента на выбор (WhatsApp, Telegram, MAX, Авито, почта),
 // «Примечание» — запись в карточке для сотрудников, клиенту не уходит. Пока владелец не включил
 // отправку (CRM_REPLY_ENABLED), чат копирует текст — отвечать в amoCRM; почта открывает письмо у сотрудника.
-function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; enabled: boolean; channels: Channel[]; lastChannel: string | null; onSent: () => void }) {
+function Composer({ id, enabled, channels, lastChannel, clientName, onSent }: { id: number; enabled: boolean; channels: Channel[]; lastChannel: string | null; clientName: string | null; onSent: () => void }) {
+  const [tpl, setTpl] = useState<{ list: ReplyTemplate[]; canShared: boolean; me: string | null } | null>(null)
+  const [tplEdit, setTplEdit] = useState(false)
+  useEffect(() => {
+    let live = true
+    getJson<{ templates: ReplyTemplate[]; canShared: boolean; me: string | null }>('/api/crm/templates')
+      .then(j => { if (live) setTpl({ list: j.templates, canShared: j.canShared, me: j.me }) }, () => {})
+    return () => { live = false }
+  }, [])
+  const tplTexts = tpl?.list.length ? tpl.list.map(t => t.text) : TEMPLATES
   const options = chatOptions(channels)
   const [mode, setMode] = useState<'chat' | 'note'>('chat')
   const [picked, setChat] = useState<ChatKind | null>(null)
@@ -935,11 +946,14 @@ function Composer({ id, enabled, channels, lastChannel, onSent }: { id: number; 
       </div>
       {!note && (
         <div className="flex gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none]">
-          {TEMPLATES.map(t => (
-            <button key={t} onClick={() => setText(t)} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-[9px] text-[12px] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]">{t}</button>
-          ))}
+          {tplTexts.map(t => {
+            const filled = fillTemplate(t, { client: clientName, manager: tpl?.me })
+            return <button key={t} onClick={() => setText(filled)} title={t} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-[9px] text-[12px] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]">{filled}</button>
+          })}
+          {tpl && <button onClick={() => setTplEdit(true)} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-xl px-[9px] text-[12px] text-[var(--mg-blue)] hover:underline">Шаблоны…</button>}
         </div>
       )}
+      {tplEdit && tpl && <TemplatesEditor init={tpl} onClose={list => { setTpl(t => t && list ? { ...t, list } : t); setTplEdit(false) }} />}
       {err && <p className="mb-1 text-[12px] text-[var(--mg-red)]">{err}</p>}
       {note && (files.length > 0 || uploading > 0) && (
         <div className="mb-1.5 flex flex-wrap gap-1.5">
@@ -1049,3 +1063,55 @@ function FeedSkeleton() {
     </div>
   )
 }
+
+// Правка шаблонов: свои — каждый, общие — владелец и РОП. {имя} и {менеджер} подставляются сами.
+function TemplatesEditor({ init, onClose }: { init: { list: ReplyTemplate[]; canShared: boolean }; onClose: (list: ReplyTemplate[] | null) => void }) {
+  const [list, setList] = useState(init.list)
+  const [draft, setDraft] = useState('')
+  const [shared, setShared] = useState(false)
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const call = (method: string, body?: object, q = '') => {
+    setBusy(true); setErr(null)
+    fetch(`/api/crm/templates${q}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? r.statusText); setList(j.templates); setDraft(''); setEditing(null) })
+      .catch(e => setErr(errText(e))).finally(() => setBusy(false))
+  }
+  return (
+    <div className="fixed inset-0 z-[70] grid place-items-center bg-black/30 p-4" onClick={() => onClose(list)}>
+      <div role="dialog" aria-label="Шаблоны ответов" onClick={e => e.stopPropagation()} className="max-h-[80vh] w-full max-w-[560px] overflow-y-auto rounded-[16px] bg-[var(--mg-surface)] p-4 shadow-[var(--mg-shadowCard)]">
+        <div className="mb-1 flex items-center"><h2 className="flex-1 text-[16px] font-semibold">Шаблоны ответов</h2><button onClick={() => onClose(list)} className="text-[13px] text-[var(--mg-label2)]">Готово</button></div>
+        <p className="mb-3 text-[12px] text-[var(--mg-label3)]">{'{имя}'} — имя клиента (нет имени — обращение убирается), {'{менеджер}'} — ваше имя. Общие видит вся команда{init.canShared ? '' : ', правит РОП'}.</p>
+        {err && <p className="mb-2 text-[12px] text-[var(--mg-red)]">{err}</p>}
+        <ul className="divide-y divide-[var(--mg-separator)]">
+          {list.map(t => {
+            const can = t.mine || (t.shared && init.canShared)
+            return (
+              <li key={t.id} className="flex items-start gap-2 py-2 text-[13px]">
+                {editing?.id === t.id
+                  ? <textarea value={editing.text} onChange={e => setEditing({ id: t.id, text: e.target.value })} rows={2} className="min-w-0 flex-1 rounded-[8px] border border-[var(--mg-separator)] bg-transparent px-2 py-1" />
+                  : <span className="min-w-0 flex-1">{t.text}</span>}
+                <span className="shrink-0 text-[11px] text-[var(--mg-label3)]">{t.shared ? 'общий' : 'мой'}</span>
+                {can && (editing?.id === t.id
+                  ? <button disabled={busy} onClick={() => call('PATCH', editing)} className="shrink-0 text-[12px] text-[var(--mg-blue)]">Сохранить</button>
+                  : <>
+                      <button onClick={() => setEditing({ id: t.id, text: t.text })} className="shrink-0 text-[12px] text-[var(--mg-blue)]">Изменить</button>
+                      <button disabled={busy} onClick={() => call('DELETE', undefined, `?id=${t.id}`)} className="shrink-0 text-[12px] text-[var(--mg-red)]">Удалить</button>
+                    </>)}
+              </li>
+            )
+          })}
+        </ul>
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--mg-separator)] pt-3">
+          <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={2} placeholder="Новый шаблон, например: Здравствуйте, {имя}! Отправляю КП" className="rounded-[8px] border border-[var(--mg-separator)] bg-transparent px-2 py-1.5 text-[13px]" />
+          <div className="flex items-center gap-3">
+            {init.canShared && <label className="flex items-center gap-1.5 text-[12.5px] text-[var(--mg-label2)]"><input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />для всей команды</label>}
+            <button disabled={busy || !draft.trim()} onClick={() => call('POST', { text: draft, shared })} className="ml-auto rounded-[8px] bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] text-[var(--mg-onTint)] disabled:opacity-40">Добавить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
