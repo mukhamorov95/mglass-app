@@ -166,7 +166,11 @@ export default function UpdRegistryClient() {
         {/* Серия */}
         <section className={card}>
           <h2 className="text-[15px] font-semibold text-[#111110]">Серия номеров</h2>
-          {data && data.series.length > 0 ? (
+          {/* Пока ответ не пришёл, «не включена» не утверждаем: 07.12 экран так сказал про уже
+              включённую серию, и это разошлось с базой. Неизвестное — «Загружаю…». */}
+          {!data ? (
+            <p className="text-[13px] text-[#9a9a95] mt-2">Загружаю…</p>
+          ) : data.series.length > 0 ? (
             <ul className="mt-2 space-y-1.5">
               {data.series.map(s => (
                 <li key={s.year} className="text-[13px] text-[#111110]">
