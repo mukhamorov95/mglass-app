@@ -225,7 +225,7 @@ describe('ответы владельца 08.12.2026', () => {
     expect(showerCostLines({ glass: 1, hardware: 1, glassCount: 2, zone: 'region' }, IP_RATES).missing).toContain('км от МКАД для замера')
   })
 
-  it('B2B: вырезы, матовка, пескоструй — свой цех; триплекс — подрядчик с НДС; фацет — без НДС', () => {
+  it('B2B: вырезы, матовка, пескоструй — свой цех; триплекс и фацет — подрядчики без НДС', () => {
     const lines = b2bCostLines([{ category: 'стекло', costMaterial: 1000, costFacet: 300, services: [
       { name: 'Вырез внешний I категории', costPrice: 200 },
       { name: 'Матовка под сенсорную кнопку', costPrice: 200 },
@@ -233,7 +233,7 @@ describe('ответы владельца 08.12.2026', () => {
       { name: 'Триплекс', costPrice: 700 },
     ] }])
     expect(lines.find(l => l.key === 'own_services')).toMatchObject({ amount: 900, own: true })
-    expect(lines.find(l => l.key === 'services')).toMatchObject({ amount: 700, inputVat: true })
+    expect(lines.find(l => l.key === 'services')).toMatchObject({ amount: 700, inputVat: false })
     expect(lines.find(l => l.key === 'facet')).toMatchObject({ amount: 300, inputVat: false })
   })
 

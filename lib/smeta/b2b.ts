@@ -3,8 +3,8 @@ import type { CostLine } from './estimate'
 // Состав B2B-заказа → строки сметы. Берёт сохранённые позиции калькулятора (b2b_orders.items)
 // как есть: суммы «как платим», с НДС поставщика.
 //
-// Входной НДС — только у стекла, изделий производства и подрядчиков с НДС (триплекс). Закалка и
-// фацет — подрядчики без НДС (владелец 08.12.2026), доставка на закалку и упаковка — без НДС.
+// Входной НДС — только у стекла и изделий производства. Закалка, фацет, триплекс — подрядчики
+// без НДС (владелец 08.12.2026), доставка на закалку и упаковка — без НДС.
 // Кромка, вырезы, матовка, пескоструй, чертежи — свой цех на окладе (владелец 26.11 и 08.12.2026):
 // видны в смете, в переменные не входят. Экономика заказа (lib/unitEconomics.ts) вычитает НДС
 // с закалки, а калькулятор (calcItem) — со всей себестоимости и включает кромку: ошибки B1 и B2.
@@ -37,7 +37,7 @@ export function b2bCostLines(items: Item[], extra: { clientDelivery?: number | n
     { key: 'material', label: 'Материал', amount: material, inputVat: true },
     { key: 'tempering', label: 'Закалка (подрядчик без НДС)', amount: tempering, inputVat: false },
     { key: 'facet', label: 'Фацет (подрядчик без НДС)', amount: facet, inputVat: false },
-    { key: 'services', label: 'Подрядные услуги (триплекс)', amount: services, inputVat: true },
+    { key: 'services', label: 'Подрядные услуги без НДС (триплекс)', amount: services, inputVat: false },
     { key: 'transport', label: 'Доставка на закалку', amount: transport, inputVat: false },
     { key: 'packaging', label: 'Упаковка', amount: packaging, inputVat: false },
     { key: 'edge', label: 'Кромка (цех на окладе)', amount: edge, own: true },
