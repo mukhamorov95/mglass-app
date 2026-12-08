@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { getRole, isOwnerRole } from '@/lib/getRole'
-import { buildFunnel, FUNNEL_LINES, lastDays, share, unitCost, windowDays, type Funnel } from '@/lib/marketing/funnel'
+import { adCosts, buildFunnel, FUNNEL_LINES, lastDays, share, unitCost, windowDays, type Funnel } from '@/lib/marketing/funnel'
 import { directAuthorizeUrl, getDirectSpendToken } from '@/lib/marketing/metrikaToken'
 import { SITES } from '@/lib/marketing/sites'
 import { buildWeeks, todayMoscow } from '@/lib/marketing/traffic'
@@ -77,7 +77,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
     {
       title: 'Итог по заявкам',
       value: `${num(f.won)} успешно`,
-      lines: [`провал ${num(f.lost)} · в работе ${num(f.open)}`, 'статус — на момент ночного сбора'],
+      lines: [`провал ${num(f.lost)} · в работе ${num(f.open)}`, `с рекламы: замер ${num(f.paidMeasure)} · оплата ${num(f.paidDeal)} · провал ${num(f.paidLost)}`, 'статус — на момент ночного сбора'],
     },
   ]
 
@@ -145,6 +145,30 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
           </div>
         ))}
       </section>
+
+      {site.directLogin && (
+        <section className="mt-6">
+          <h2 className="text-lg font-semibold text-[#111110]">Сколько стоит реклама: заявка и сделка</h2>
+          <p className="mt-1 text-sm text-[#9a9a95]">
+            Расход Директа за {span(period.from, period.to)} ÷ сколько пришло с рекламы. Заявки и сделки — по меткам рекламы в amoCRM, по дню создания
+            заявки; «дошла до замера» — сейчас на этапе «Замер назначен» или дальше, «сделка с оплатой» — сейчас в зоне «Производство» или «Успешно».
+          </p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-5">
+            {adCosts(f).map((c) => (
+              <div key={c.key} className="rounded-xl border border-[#e4e4e0] bg-white p-4">
+                <div className="text-xs text-[#9a9a95]">за {c.label}</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-[#111110]">{rub(c.cost)}</div>
+                <div className="mt-1 text-xs text-[#111110]/70">
+                  {f.spend === null ? 'расход не собран' : c.count ? `${num(c.count)} шт.` : 'пока ни одной'}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-[#9a9a95]">
+            От заявки до оплаты проходит около 56 дней (медиана): в коротком окне «сделка с оплатой» отстаёт от расхода. Для вердикта по каналу берите 90 дней.
+          </p>
+        </section>
+      )}
 
       <section className="mt-8">
         <h2 className="text-lg font-semibold text-[#111110]">Точки: как было → как стало</h2>
@@ -239,6 +263,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
                 <th className="px-3 py-2 text-right font-normal">с рекламы</th>
                 <th className="px-3 py-2 text-right font-normal">Заявки в CRM</th>
                 <th className="px-3 py-2 text-right font-normal">с рекламы</th>
+                <th className="px-3 py-2 text-right font-normal">₽ за заявку с рекламы</th>
                 <th className="px-3 py-2 text-right font-normal">Успешно</th>
               </tr>
             </thead>
@@ -259,6 +284,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
                     <td className="px-3 py-1.5 text-right tabular-nums">{num(x.contactsAd)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{num(x.crm)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{num(x.crmPaid)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{rub(unitCost(x.spend, x.crmPaid))}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{num(x.won)}</td>
                   </tr>
                 )
