@@ -140,8 +140,8 @@ export async function upsertSaleFromContract(
   opts: { paidAt: string; manager?: string | null; actorName?: string | null },
 ): Promise<number | null> {
   const { data: existing } = await svc.from('crm_sales')
-    .select('id, sale_date, calculation_id, import_batch').eq('contract_id', contract.id).maybeSingle()
-  const prev = existing as { id: number; sale_date: string; calculation_id: number | null; import_batch: string | null } | null
+    .select('id, sale_date, calculation_id, import_batch, manager').eq('contract_id', contract.id).maybeSingle()
+  const prev = existing as { id: number; sale_date: string; calculation_id: number | null; import_batch: string | null; manager: string | null } | null
   // Строку уже приняла книга владельца — она источник правды, поля не переписываем.
   if (prev?.import_batch) return prev.id
 
@@ -152,7 +152,8 @@ export async function upsertSaleFromContract(
     order_no: contract.number?.trim() || `Д-${contract.id}`,
     client: contractClientName(contract.customer),
     amount: Number(contract.total ?? 0),
-    manager: contract.manager_name ?? opts.manager ?? opts.actorName ?? null,
+    // Менеджера, поправленного в продаже руками, следующая оплата не перетирает.
+    manager: prev?.manager || (contract.manager_name ?? opts.manager ?? opts.actorName ?? null),
     source: 'auto_contract_payment',
     needs_review: true,
     voided: false,
