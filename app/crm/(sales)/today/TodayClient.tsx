@@ -8,6 +8,7 @@ import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
 import { cleanName } from '@/lib/crm/clientCard'
 import { timerLevel, workMinutesBetween } from '@/lib/crm/responseTimer'
 import { waitLabel } from '@/lib/crm/waitLabel'
+import { STUCK_DAYS, stuckByZone, type StuckSummary } from '@/lib/crm/stuckDeals'
 import type { TodayItem, TodayLists } from '@/lib/crm/today'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
@@ -238,6 +239,7 @@ export default function TodayClient({ userName }: { userName: string }) {
 
         <aside className="flex flex-col gap-3">
           {data?.seeAll && <SpeedPanel />}
+          {data?.seeAll && <StuckPanel />}
           <ChannelsPanel h={health} err={healthErr} onRetry={() => { setHealthErr(null); loadHealth() }} now={now} />
         </aside>
       </div>
@@ -322,6 +324,59 @@ function SpeedPanel() {
             )
           })}
           {rows?.truncated && <div className="mt-1 text-[11px] text-[#a15c07]">Данные неполные: обращений больше 1000.</div>}
+        </>
+      )}
+    </div>
+  )
+}
+
+const ZONE_NAME: Record<string, string> = { '1': 'Квалификация', '2': 'Продажа', '3': 'Производство', null: 'Этап вне таблицы зон' }
+
+// РОП: открытые сделки воронки без изменений STUCK_DAYS дней — по зонам и по ответственным.
+// Данные — тот же ответ, что у воронки (/api/crm/pipeline, кэш снимка amo), только чтение.
+function StuckPanel() {
+  const [s, setS] = useState<StuckSummary | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const [all, setAll] = useState(false)
+  useEffect(() => {
+    loadJson<{ columns?: Parameters<typeof stuckByZone>[0] }>('/api/crm/pipeline')
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setS(stuckByZone(r.data.columns ?? [], Date.now())); setErr(null) })
+  }, [tick])
+  const people = s ? (all ? s.people : s.people.filter(p => p.stuck > 0).slice(0, 6)) : []
+  return (
+    <div className="rounded-lg border border-[#e4e4e0] bg-white px-3.5 py-3">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">
+        Зависшие сделки
+        <Help tip={`Открытая сделка воронки «Продажи», в которой ничего не менялось ${STUCK_DAYS} дней и больше (по дате последнего изменения в amo или в приложении). Знаменатель — все открытые сделки зоны или менеджера. Зона — по таблице этапов (SYSTEM.md).`} />
+      </div>
+      {err && <LoadFail reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="mt-2 text-[12px]" />}
+      {!s && !err && <PanelSkeleton rows={4} />}
+      {s && (
+        <>
+          <div className="mb-1 mt-1.5 flex items-baseline gap-1.5">
+            <b className="text-[22px] font-semibold tabular-nums">{s.total.stuck}</b>
+            <span className="tabular-nums text-[#9a9a95]">из {s.total.open}</span>
+            <span className="text-[#5f5f5a]">без движения {STUCK_DAYS}+ дн</span>
+          </div>
+          {s.zones.map(z => (
+            <div key={String(z.zone)} className="flex items-center gap-2 border-t border-[#f0f0ec] py-1 text-[12px] first-of-type:border-t-0">
+              <span className="min-w-0 flex-1 truncate">{z.zone ? `${z.zone} · ` : ''}{ZONE_NAME[String(z.zone)]}</span>
+              <span className={`tabular-nums ${z.stuck ? 'text-[#111110]' : 'text-[#9a9a95]'}`}>{z.stuck} из {z.open}</span>
+            </div>
+          ))}
+          <div className="mt-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">По ответственным</div>
+          {people.length === 0 && <div className="text-[12px] text-[#9a9a95]">Зависших нет.</div>}
+          {people.map(p => (
+            <div key={p.name} className="flex items-center gap-2 py-1 text-[12px]">
+              <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-[#e7e5de] text-[10px] font-semibold text-[#4a4a46]">{p.name[0]?.toUpperCase()}</span>
+              <span className="min-w-0 flex-1 truncate" title={p.name}>{p.name}</span>
+              <span className="tabular-nums text-[#111110]">{p.stuck} из {p.open}</span>
+            </div>
+          ))}
+          {s.people.length > people.length || all
+            ? <button onClick={() => setAll(v => !v)} className="mt-1 text-[12px] text-[#5f5f5a] hover:text-[#111110]">{all ? 'Свернуть' : `Все ответственные (${s.people.length})`}</button>
+            : null}
         </>
       )}
     </div>
