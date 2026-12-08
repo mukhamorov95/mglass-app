@@ -96,7 +96,7 @@ export default function LabClient() {
       </aside>
 
       {/* Рамка iPhone на компьютере; на телефоне — во весь экран. */}
-      <div className="relative h-[100dvh] w-full md:h-[852px] md:w-[393px] md:shrink-0 md:overflow-hidden md:rounded-[55px] md:border-[10px] md:border-[#1c1c1e] md:shadow-[0_30px_80px_rgba(0,0,0,0.25)]">
+      <div className="relative h-[100dvh] w-full md:h-[min(852px,calc(100dvh-40px))] md:w-[393px] md:shrink-0 md:overflow-hidden md:rounded-[55px] md:border-[10px] md:border-[#1c1c1e] md:shadow-[0_30px_80px_rgba(0,0,0,0.25)]">
         <Proto key={variant} variant={variant} theme={theme} board={board} err={err} now={now} />
         <div className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+6px)] z-[80] flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/70 p-1 text-[12px] font-semibold text-white backdrop-blur md:hidden">
           {VARIANTS.map(x => <button key={x.id} onClick={() => setVariant(x.id)} className={`h-6 w-7 rounded-full ${variant === x.id ? 'bg-white text-black' : ''}`}>{x.short}</button>)}
@@ -201,11 +201,12 @@ function Proto({ variant, theme, board, err, now }: { variant: Variant; theme: T
             {view === 'list' && (
               <div className="mg-scroll mt-2 flex gap-4 overflow-x-auto border-b border-[var(--mg-separator)] px-4">
                 {[{ id: 'all' as const, name: 'Все этапы' }, ...stages].map(s => {
-                  const n = s.id === 'all' ? shown.length + (stage === 'all' ? 0 : 0) : base.filter(c => c.stageId === s.id && matchQuick(c, quick)).length
+                  const n = s.id === 'all' ? base.filter(c => matchQuick(c, quick)).length : base.filter(c => c.stageId === s.id && matchQuick(c, quick)).length
                   const on = stage === s.id
+                  if (n === 0 && !on && s.id !== 'all') return null
                   return (
                     <button key={s.id} onClick={() => setStage(s.id)} className={`relative shrink-0 whitespace-nowrap py-2 text-[15px] ${on ? 'font-semibold text-[var(--mg-label)]' : 'text-[var(--mg-label2)]'}`}>
-                      {s.name} <span className="tabular-nums text-[var(--mg-label3)]">{s.id === 'all' ? base.filter(c => matchQuick(c, quick)).length : n}</span>
+                      {s.name} <span className="tabular-nums text-[var(--mg-label3)]">{n}</span>
                       {on && <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[var(--mg-tint)]" />}
                     </button>
                   )
