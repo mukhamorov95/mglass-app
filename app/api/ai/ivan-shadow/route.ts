@@ -10,7 +10,7 @@ export async function GET() {
   if (guard instanceof NextResponse) return guard
   const svc = createServiceClient()
   const { data, error } = await svc.from('ivan_shadow_drafts')
-    .select('id, lead_id, client_text, draft, manager_reply, price_low, price_high, needs_human, verdict, verdict_note, created_at')
+    .select('id, lead_id, source, chat_type, client_text, draft, manager_reply, price_low, price_high, needs_human, verdict, verdict_note, created_at')
     .order('id', { ascending: false }).limit(200)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const rows = data ?? []

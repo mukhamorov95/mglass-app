@@ -5,12 +5,13 @@ import Link from 'next/link'
 import { SHADOW_VERDICTS, type ShadowVerdict } from '@/lib/avito/shadow'
 
 type Draft = {
-  id: number; lead_id: number; client_text: string; draft: string; manager_reply: string | null
+  id: number; lead_id: number | null; source: 'avito' | 'chat'; chat_type: string | null; client_text: string; draft: string; manager_reply: string | null
   price_low: number | null; price_high: number | null; needs_human: boolean
   verdict: ShadowVerdict | null; verdict_note: string | null; created_at: string
 }
 type Stats = { total: number; graded: number; as_is_pct: number | null }
 
+const CHAT_LABEL: Record<string, string> = { whatsapp: 'WhatsApp', telegram: 'Telegram', max: 'MAX' }
 const rub = (n: number) => n.toLocaleString('ru-RU') + ' ₽'
 const when = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -46,7 +47,7 @@ export default function IvanShadowPage() {
       <Link href="/ai/knowledge" style={{ fontSize: 13 }}>← База знаний</Link>
       <h1 style={{ fontSize: 22, margin: '8px 0' }}>Иван в тени</h1>
       <p style={{ color: '#6b7280', fontSize: 14, marginTop: 0 }}>
-        Иван пишет черновик на каждое сообщение клиента в Авито, клиенту ничего не уходит. Оцените: отправили бы вы этот ответ?
+        Иван пишет черновик на сообщения клиентов в Авито и в переписках сделок amoCRM (WhatsApp, Telegram, MAX), клиенту ничего не уходит. Оцените: отправили бы вы этот ответ?
         Цель — 70% «как есть» две недели подряд.
       </p>
       {stats && (
@@ -63,7 +64,9 @@ export default function IvanShadowPage() {
         <div key={d.id} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10 }}>
           <div style={{ fontSize: 12, color: '#6b7280', display: 'flex', gap: 10 }}>
             <span>{when(d.created_at)}</span>
-            <Link href={`/crm/${d.lead_id}`}>карточка #{d.lead_id}</Link>
+            {d.lead_id != null
+              ? <Link href={`/crm/${d.lead_id}`}>Авито, карточка #{d.lead_id}</Link>
+              : <span>сделка amoCRM, {CHAT_LABEL[d.chat_type ?? ''] ?? d.chat_type ?? 'чат'}</span>}
             {d.price_low != null && d.price_high != null && <span>вилка: {rub(d.price_low)} – {rub(d.price_high)}</span>}
             {d.needs_human && <span>Иван передал бы менеджеру</span>}
           </div>

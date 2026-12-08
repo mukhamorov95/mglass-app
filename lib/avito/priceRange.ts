@@ -90,3 +90,15 @@ export function priceRangeBrief(r: PriceRange): string {
   return `- Вилка цены (посчитал калькулятор, с монтажом, без доставки): от ${rub(r.low)} ₽ (${r.lowLabel}) до ${rub(r.high)} ₽ (${r.highLabel}). ` +
     'Если клиент спросил цену — назови ровно эти две суммы и скажи, что точная цена после замера. Других сумм не называй.'
 }
+
+// Вилка по истории диалога: только частный клиент, сбой расчёта = без вилки.
+export async function priceRangeForDialog(
+  history: { from: 'client' | 'manager'; text: string }[],
+  known: { product?: string | null; sizes?: string | null },
+  b2b: boolean,
+  calc: Calc,
+): Promise<PriceRange | null> {
+  if (b2b) return null
+  const clientText = history.filter(m => m.from === 'client').map(m => m.text).join('\n')
+  try { return await priceRange(clientText, known, calc) } catch { return null }
+}
