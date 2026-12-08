@@ -10,13 +10,14 @@ type User = {
   id: string
   email: string
   name: string | null
-  role: 'admin' | 'manager' | 'buyer' | 'ceo' | 'cfo' | 'commercial' | 'production' | 'seo' | 'measurer'
+  role: 'admin' | 'manager' | 'buyer' | 'ceo' | 'cfo' | 'commercial' | 'production' | 'seo' | 'measurer' | 'installer'
   active: boolean
   manager_code: number | null
   see_all_orders: boolean
   can_view_all_clients: boolean
   can_view_all_deals: boolean
   amo_user_id: number | null
+  pbx_ext: string | null
   max_discount_percent: number | null
   can_delete: boolean
   permissions: UserPermissions
@@ -45,6 +46,7 @@ const ROLE_LABELS: Record<string, { label: string; color: string }> = {
   seo:        { label: 'SEO',           color: 'bg-rose-50 text-rose-700' },
   cfo:        { label: 'Финдиректор',   color: 'bg-teal-50 text-teal-700' },
   measurer:   { label: 'Замерщик',      color: 'bg-cyan-50 text-cyan-700' },
+  installer:  { label: 'Монтажник',     color: 'bg-sky-50 text-sky-800' },
   office:     { label: 'Офис-менеджер', color: 'bg-sky-50 text-sky-700' },
   logist:     { label: 'Логистика',     color: 'bg-lime-50 text-lime-700' },
   partner:    { label: 'Клиент B2B',    color: 'bg-fuchsia-50 text-fuchsia-700' },
@@ -87,7 +89,7 @@ export default function UsersPage() {
   const [showInvite, setShowInvite]     = useState(false)
   const [inviteEmail, setInviteEmail]   = useState('')
   const [invitePassword, setInvitePassword] = useState('')
-  const [inviteRole, setInviteRole]     = useState<'partner' | 'manager' | 'production' | 'office' | 'logist' | 'buyer' | 'measurer' | 'admin'>('manager')
+  const [inviteRole, setInviteRole]     = useState<'partner' | 'manager' | 'production' | 'office' | 'logist' | 'buyer' | 'measurer' | 'installer' | 'admin'>('manager')
   const [inviteName, setInviteName]     = useState('')
   const [inviteLink, setInviteLink]     = useState<string | null>(null)
   const [linkCopied, setLinkCopied]     = useState(false)
@@ -350,6 +352,7 @@ export default function UsersPage() {
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="Видит всех клиентов или только своих">Клиенты</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="Видит все лиды CRM или только свои назначенные">Лиды CRM</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="AmoCRM User ID для раздела Менеджер">AMO ID</th>
+                  <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest" title="Внутренний номер АТС: с него звонит кнопка «Позвонить» в CRM">Внутр. №</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest">Статус</th>
                   <th className="text-center px-3 py-3 text-[10px] font-semibold text-[#9a9a95] uppercase tracking-widest">Доступ</th>
                 </tr>
@@ -429,6 +432,7 @@ export default function UsersPage() {
                             <option value="manager">Менеджер</option>
                             <option value="buyer">Закупщик</option>
                             <option value="measurer">Замерщик</option>
+                            <option value="installer">Монтажник</option>
                             <option value="ceo">CEO</option>
                             <option value="cfo">Финдиректор</option>
                             <option value="commercial">Коммерческий</option>
@@ -593,6 +597,16 @@ export default function UsersPage() {
                             placeholder="ID"
                             onChange={e => updateUser(u.id, { amo_user_id: e.target.value ? Number(e.target.value) : null })}
                             className="w-24 text-center border border-[#e4e4e0] rounded-lg px-2 py-1 text-[12px] font-mono outline-none focus:border-[#111110] placeholder-[#c4c4be]"
+                          />
+                        </td>
+
+                        <td className="px-3 py-3 text-center">
+                          <input
+                            defaultValue={u.pbx_ext ?? ''}
+                            placeholder="—"
+                            inputMode="numeric"
+                            onBlur={e => { const v = e.target.value.replace(/\D/g, '') || null; if (v !== (u.pbx_ext ?? null)) updateUser(u.id, { pbx_ext: v }) }}
+                            className="w-16 text-center border border-[#e4e4e0] rounded-lg px-2 py-1 text-[12px] font-mono outline-none focus:border-[#111110] placeholder-[#c4c4be]"
                           />
                         </td>
 
@@ -782,6 +796,7 @@ export default function UsersPage() {
                         </optgroup>
                         <optgroup label="Прочие">
                           <option value="measurer">Замерщик</option>
+                          <option value="installer">Монтажник</option>
                           <option value="admin">Администратор</option>
                         </optgroup>
                       </select>

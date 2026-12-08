@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Ревизия списка изделий по заметкам менеджера: какие позиции убрать
 // (ложные срабатывания — бра вместо зеркала и т.п.). Текстовый вызов, без картинок.
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 800,
       system: 'Ты помогаешь менеджеру стекольной компании чистить список изделий, найденных AI в дизайн-проекте. ' +
         'По замечаниям менеджера определи, какие позиции — ложные срабатывания (например, бра/светильник принят за зеркало) и подлежат удалению. ' +

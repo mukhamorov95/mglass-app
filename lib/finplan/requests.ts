@@ -4,7 +4,7 @@
 // Деньги — в копейках внутри, рубли на выходе.
 
 export type ReqLike = {
-  id: number; fund_id: number; amount: number; approved_amount: number | null
+  id: number; fund_id: number | null; amount: number; approved_amount: number | null
   status: string; week_end: string | null; closed_at: string | null; decision?: string | null
 }
 export type PayLike = { request_id: number; amount: number }
@@ -29,7 +29,7 @@ export function sumsOf(req: ReqLike, pays: PayLike[], reserved: boolean): Sums {
 export function reservesByFund(reqs: ReqLike[], pays: PayLike[], finalWeeks: ReadonlySet<string>, exceptWeek?: string): Map<number, number> {
   const out = new Map<number, number>()
   for (const q of reqs) {
-    if (!q.week_end || !finalWeeks.has(q.week_end) || q.week_end === exceptWeek) continue
+    if (q.fund_id == null || !q.week_end || !finalWeeks.has(q.week_end) || q.week_end === exceptWeek) continue
     const s = sumsOf(q, pays, true)
     if (s.reserve > 0) out.set(q.fund_id, r((k(out.get(q.fund_id)) + k(s.reserve))))
   }

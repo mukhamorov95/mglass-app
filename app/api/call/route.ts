@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { isOnlinePbxConfigured, onlinePbxDefaultExt, onlinePbxCall } from '@/lib/onlinepbx'
 import { isSipuniConfigured, defaultSipNumber, sipuniCallNumber } from '@/lib/sipuni'
+import { canSeeDeal, requireDealActor } from '@/lib/b2c/dealScope'
 
 // Единая кнопка «Позвонить» из CRM. Провайдер выбирается по env: если настроен
 // OnlinePBX — звоним через него, иначе фолбэк на SIPUNI. Переключение кабинета —
@@ -32,11 +33,22 @@ export async function POST(req: NextRequest) {
     }, { status: 400 })
   }
 
-  let body: { lead_id?: number; phone?: string; ext?: string }
+  let body: { lead_id?: number; deal_id?: number; phone?: string; ext?: string }
   try { body = await req.json() } catch { return NextResponse.json({ error: 'bad json' }, { status: 400 }) }
 
   const sb = createServiceClient()
   let phone = (body.phone ?? '').trim()
+  // Сделка CRM: телефон берём из неё, и только если звонящий эту сделку видит.
+  const dealId = Number(body.deal_id) || null
+  if (dealId) {
+    const actor = await requireDealActor()
+    if (actor instanceof NextResponse) return actor
+    const { data: deal } = await sb.from('deals').select('phone, created_by, manager_id').eq('id', dealId).maybeSingle()
+    if (!deal || !canSeeDeal(actor, deal as { created_by: string | null; manager_id: string | null })) {
+      return NextResponse.json({ error: 'Сделка не найдена' }, { status: 404 })
+    }
+    phone = ((deal as { phone: string | null }).phone ?? '').trim()
+  }
   const leadId = Number(body.lead_id) || null
   if (leadId && !phone) {
     const { data } = await sb.from('crm_leads').select('phone').eq('id', leadId).maybeSingle()
@@ -45,7 +57,12 @@ export async function POST(req: NextRequest) {
   if (!phone) return NextResponse.json({ error: 'нет телефона у лида — клиент ещё не оставил номер' }, { status: 400 })
 
   const provider = onlinePbx ? 'onlinepbx' : 'sipuni'
-  const ext = (body.ext || (onlinePbx ? onlinePbxDefaultExt() : defaultSipNumber()) || '').trim()
+  // Звоним со своего внутреннего номера: АТС сначала звонит тому, кто нажал кнопку.
+  // Общий номер по умолчанию — только если свой не задан в «Пользователях».
+  const user = await getSessionUser()
+  const { data: me } = user ? await sb.from('users').select('pbx_ext').eq('id', user.id).maybeSingle() : { data: null }
+  const ownExt = (me as { pbx_ext: string | null } | null)?.pbx_ext ?? null
+  const ext = (ownExt || body.ext || (onlinePbx ? onlinePbxDefaultExt() : defaultSipNumber()) || '').trim()
   if (!ext) {
     return NextResponse.json({ error: onlinePbx ? 'не задан внутренний номер (ONLINEPBX_DEFAULT_EXT)' : 'не задан внутренний номер (SIPUNI_DEFAULT_SIPNUMBER)' }, { status: 400 })
   }
@@ -70,5 +87,5 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok, provider, result: raw })
+  return NextResponse.json({ ok, provider, ext, ownExt: !!ownExt, result: raw })
 }

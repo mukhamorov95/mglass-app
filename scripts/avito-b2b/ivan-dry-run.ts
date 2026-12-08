@@ -57,7 +57,7 @@ async function main() {
       // при дисквалификации — иначе отказ «не наш профиль» заканчивался бы просьбой
       // оставить телефон. Условие скопировано из app/api/avito/webhook/route.ts.
       const handoff = d.action === 'handoff' || d.action === 'close_measure' || turn.needs_human
-      const reply = handoff ? handoffReply(turn.reply, !!turn.extracted.phone) : turn.reply
+      const reply = handoff ? handoffReply(turn.reply, !!turn.extracted.phone, d.action === 'close_measure') : turn.reply
       console.log(`ИВАН: ${reply}`)
       console.log(`  лимит ${turn.budget} симв., сокращение: ${turn.shortened}`)
       console.log(`  действие кода: ${d.action} (${d.reason}); нужен человек: ${turn.needs_human}`)

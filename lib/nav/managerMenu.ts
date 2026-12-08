@@ -37,7 +37,8 @@ export const MANAGER_MGLASS: NavEntry[] = [
   // Воронка — до продажи, «Продажи M-Glass» — фактические продажи и оплаты
   // (книга «Продажи Мгласс»). Не дубли. Название — решение владельца 05.10.
   { sectionLabel: 'Воронка и продажи', icon: '📊', items: [
-    { href: '/crm',               label: 'Воронка продаж',        icon: '📊' },
+    { href: '/crm',               label: 'CRM',                   icon: '📊' },
+    { href: '/crm/leads',         label: 'Лиды Авито (старая воронка)', icon: '🗃️' },
     { href: '/sales',             label: 'Продажи M-Glass',       icon: '💰' },
     // По месяцам: этот год против прошлого (владелец 22.10). Менеджер видит свои продажи.
     { href: '/sales/dynamics',    label: 'Динамика продаж',       icon: '📊' },
@@ -110,7 +111,6 @@ export const OWNER_AI: NavEntry[] = [
     { href: '/ai-stats',           label: 'Статистика AI',  icon: '📈' },
   ] },
   { sectionLabel: 'Агенты', icon: '⚡', items: [
-    { href: '/admin/agents',            label: 'AI-агенты',         icon: '⚡' },
-    { href: '/admin/ai-control-center', label: 'AI Control Center', icon: '🎛️' },
+    { href: '/admin/agents',            label: 'ИИ-агенты',         icon: '⚡' },
   ] },
 ]

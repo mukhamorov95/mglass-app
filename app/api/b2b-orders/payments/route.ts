@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
 
     // Платежи по этим заказам напрямую + счета, куда эти заказы входят (для оплат, привязанных к счёту).
     const [directPayments, invoiceParts] = await Promise.all([
-      readIn(orderIds, part => svc.from('payments').select('id, amount, b2b_order_id, invoice_id, voided_at, source, entered_by_name, paid_at')
+      readIn(orderIds, part => svc.from('payments').select('id, amount, b2b_order_id, invoice_id, voided_at, source, entered_by_name, paid_at, method')
         .in('b2b_order_id', part).is('voided_at', null).order('id')),
       readIn(orderIds, part => svc.from('invoices').select('id, order_ids, amount').overlaps('order_ids', part).order('id')),
     ])
@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
     const invoiceIds = [...invoicesById.keys()]
 
     const invoicePaymentRows = invoiceIds.length
-      ? await readIn(invoiceIds, part => svc.from('payments').select('id, amount, b2b_order_id, invoice_id, voided_at, source, entered_by_name, paid_at')
+      ? await readIn(invoiceIds, part => svc.from('payments').select('id, amount, b2b_order_id, invoice_id, voided_at, source, entered_by_name, paid_at, method')
         .in('invoice_id', part).is('voided_at', null).order('id'))
       : []
     const invoicePayments = invoicePaymentRows.map(toPayment)
@@ -105,6 +105,7 @@ export async function GET(req: NextRequest) {
     const toWho = (p: Row): PaidByPayment => ({
       id: n(p.id), source: (p.source as string | null) ?? null,
       entered_by_name: (p.entered_by_name as string | null) ?? null, paid_at: (p.paid_at as string | null) ?? null,
+      method: (p.method as string | null) ?? null,
     })
     const whoPays = new Map<number, PaidByPayment[]>()
     const addWho = (orderId: number, p: Row) => {

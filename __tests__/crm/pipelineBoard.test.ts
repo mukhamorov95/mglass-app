@@ -55,6 +55,8 @@ describe('воронка amo: колонки и фильтр', () => {
     expect(matchCard(c, { q: 'клиент душ' }, NOW)).toBe(true)
     expect(matchCard(c, { q: 'дизайнер' }, NOW)).toBe(true)
     expect(matchCard(c, { q: 'партнёр' }, NOW)).toBe(false)
+    expect(matchCard(c, { responsibles: ['Яна'] }, NOW)).toBe(true)
+    expect(matchCard(c, { responsibles: ['Семён'] }, NOW)).toBe(false)
   })
 
   it('фильтры: тег, изделие, бюджет, задачи, свежесть', () => {

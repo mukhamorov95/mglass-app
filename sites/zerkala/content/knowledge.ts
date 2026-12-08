@@ -36,8 +36,8 @@ export const LIGHT_TECH: string[] = [
 export const MATERIALS: { name: string; thickness: string; text: string }[] = [
   { name: "Серебро", thickness: "4, 5, 6 мм", text: "Точное отражение — подходит почти везде" },
   { name: "Осветлённое", thickness: "4, 6 мм", text: "Без зеленоватого оттенка — чище цвета на больших полотнах" },
-  { name: "Бронза", thickness: "4, 6 мм", text: "Тёплое отражение — к дереву и латуни" },
-  { name: "Графит", thickness: "4, 6 мм", text: "Серое отражение — для тёмных и минималистичных интерьеров" },
+  { name: "Бронза", thickness: SITE.tintedThickness, text: "Тёплое отражение — к дереву и латуни" },
+  { name: "Графит", thickness: SITE.tintedThickness, text: "Серое отражение — для тёмных и минималистичных интерьеров" },
   { name: "Состаренное", thickness: "4 мм", text: "Рисунок «патины» — классика, лофт, панно" },
 ];
 

@@ -6,6 +6,9 @@ import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from 
 import { launchedOrders } from '@/lib/liveOrders'
 import { PROD_SINCE } from '@/lib/orderFlags'
 import { internalAppUrl } from '@/lib/appUrl'
+import { AI_MODELS } from '@/lib/aiModels'
+import { numberWarning } from '@/lib/agents/numberCheck'
+import { AGENT_BY_KEY } from '@/lib/agents/registry'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -37,6 +40,61 @@ function parseB2bStatus(notes: unknown): string {
 
 const GOAL_MONTHLY = 15_000_000
 const GOAL_DAILY   = Math.round(GOAL_MONTHLY / 30) // 500 000
+
+const CEO_SYSTEM = `Ты — CEO-агент M-Glass (зеркала, душевые, стеклянные перегородки). Твоя одна функция —
+назвать главное узкое место дня и дать прогноз выхода на цель 15 млн ₽ в месяц. Факты дня
+владелец уже получил утренним брифингом — не пересказывай их, а делай вывод.
+
+Как читать B2B: воронка «просчёт → перенесено в заказ → оплата», цикл 2–7 дней. Если перенесено
+больше нуля, а оплат ноль — это норма, не узкое место. Здоровье воронки оценивай по остатку
+к оплате. Не пиши «воронка сломана», если есть просчёты или заказы, и не пиши «нет оплат»,
+если оплаты есть.
+
+Цифры бери только из данных сообщения: код сверит каждое число и пометит выдуманное.
+
+Ответ — вызовом инструмента decide:
+1. bottleneck — одно главное узкое место (конверсия, followup, B2B-pipeline, производство).
+2. agent_task — какому агенту дать задачу: revenue (догонялка), production (цех), catalog
+   (справочники) или none.
+3. owner_question — один конкретный вопрос владельцу, если без его решения не сдвинуться, иначе null.
+4. forecast_months — через сколько месяцев цель при текущем темпе.
+5. done_today — что агенты сделали сегодня, по логам.
+6. summary — 2–3 предложения для отчёта.`
+
+type CeoDecision = {
+  bottleneck: string
+  focus_metric: string
+  agent_task: { agent: string; instruction: string }
+  owner_question: string | null
+  forecast_months: number
+  done_today: string[]
+  summary: string
+}
+
+const CEO_DECIDE_TOOL = {
+  name: 'decide',
+  description: 'Решение CEO-агента на сегодня.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      bottleneck: { type: 'string' },
+      focus_metric: { type: 'string' },
+      agent_task: {
+        type: 'object',
+        properties: {
+          agent: { type: 'string', enum: ['revenue', 'production', 'catalog', 'none'] },
+          instruction: { type: 'string' },
+        },
+        required: ['agent', 'instruction'],
+      },
+      owner_question: { type: ['string', 'null'] },
+      forecast_months: { type: 'number' },
+      done_today: { type: 'array', items: { type: 'string' } },
+      summary: { type: 'string' },
+    },
+    required: ['bottleneck', 'focus_metric', 'agent_task', 'owner_question', 'forecast_months', 'done_today', 'summary'],
+  },
+}
 
 export async function GET(req: Request) {
   if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -161,7 +219,7 @@ export async function GET(req: Request) {
       return s + Math.max(total - prepaid, 0)
     }, 0)
 
-    // «Оплачено» = только подтверждённые оплаты (B2B paid) — единая методика с agent-analyst.
+    // «Оплачено» = только подтверждённые оплаты (B2B paid) — та же методика, что была у слитого агента «Аналитик».
     // Созданные розничные заказы — это создание, не оплата; показываем отдельно.
     const totalRevenue = b2bPaidRevenue
     const convRate     = calcCount > 0 ? (orderCount / calcCount * 100).toFixed(1) : '0'
@@ -188,6 +246,7 @@ export async function GET(req: Request) {
     // ── Статус агентов ───────────────────────────────────────────────────────
     const agents: Record<string, { enabled: boolean; last_action: string; runs: number }> = {}
     for (const a of agentSettings ?? []) {
+      if (AGENT_BY_KEY[a.agent_key]?.kind !== 'background') continue // только живые фоновые агенты из реестра
       agents[a.agent_key] = {
         enabled:     a.enabled,
         last_action: a.last_action_text ?? 'не запускался',
@@ -202,16 +261,15 @@ export async function GET(req: Request) {
     // ── AI-анализ ──────────────────────────────────────────────────────────
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
-    const analysisPrompt = `Ты — AI CEO MGlass. Проанализируй текущее состояние бизнеса и прими решение.
-
-МЕТРИКИ СЕГОДНЯ (00:00 Москвы → сейчас):
+    // Правила — в системном промпте (стабильны), данные дня — в сообщении.
+    const analysisData = `МЕТРИКИ СЕГОДНЯ (00:00 Москвы → сейчас):
 - Расчётов (B2C, 24ч): ${calcCount} | Заказов: ${orderCount} | Конверсия: ${convRate}%
 - B2C заказов создано на сумму: ${orderRevenue.toLocaleString('ru-RU')} ₽ (создание, не оплата)
 - B2B просчёты (pipeline): ${b2bCount} шт · ${b2bQuoteRevenue24.toLocaleString('ru-RU')} ₽
 - B2B перенесено в заказы (конверсия): ${b2bLaunchedCount} шт · ${b2bLaunchedRevenue.toLocaleString('ru-RU')} ₽
 - B2B оплачено сегодня: ${b2bPaidCount} заказов · ${b2bPaidRevenue.toLocaleString('ru-RU')} ₽
 - B2B остаток к оплате (все активные): ${unpaidOrderCount} заказов · ${unpaidAmount.toLocaleString('ru-RU')} ₽
-- ИТОГО оплачено (только подтверждённые оплаты B2B, методика = analyst): ${totalRevenue.toLocaleString('ru-RU')} ₽ (цель: ${GOAL_DAILY.toLocaleString('ru-RU')} ₽/день = ${pctOfGoal}%)
+- ИТОГО оплачено (только подтверждённые оплаты B2B): ${totalRevenue.toLocaleString('ru-RU')} ₽ (цель: ${GOAL_DAILY.toLocaleString('ru-RU')} ₽/день = ${pctOfGoal}%)
 - В цехе (заказы с открытыми этапами production_tasks): ${inProdCount}
 - Ждут followup: ${pendingFollowup} клиентов
 - Темп к месяцу из ОПЛАТ (7д): ~${monthlyPace.toLocaleString('ru-RU')} ₽/мес (цель: ${GOAL_MONTHLY.toLocaleString('ru-RU')} ₽); выставлено КП за 7д: ${weekQuoted.toLocaleString('ru-RU')} ₽
@@ -223,50 +281,27 @@ ${Object.entries(agents).map(([k, v]) => `- ${k}: ${v.enabled ? '🟢 актив
 ${recentLogs || 'нет активности'}
 
 ПРЕДЫДУЩИЙ ФОКУС: ${memory.last_focus ?? 'нет'}
-ПРЕДЫДУЩИЙ УЗКИЙ ГОРЛЫШКО: ${memory.last_bottleneck ?? 'нет'}
+ПРЕДЫДУЩЕЕ УЗКОЕ МЕСТО: ${memory.last_bottleneck ?? 'нет'}`
 
-ВАЖНО — B2B-специфика:
-Воронка: просчёт → перенесено в заказ → оплата | pipeline к оплате.
-Цикл 2–7 дней: просчёты ≠ мгновенная оплата. Если перенесено > 0 и оплат = 0 — НОРМА, не узкое место.
-Оценивать здоровье pipeline по "остаток к оплате". Не называть "воронка сломана" при наличии просчётов или заказов.
-ЗАПРЕЩЕНО: писать "нет оплат" если b2bPaidCount > 0.
-
-ЗАДАЧА:
-1. Определи ОДНО главное узкое место прямо сейчас (конверсия? followup? B2B-pipeline? производство?)
-2. Реши: какому агенту дать задачу и какую именно
-3. Если нужно решение владельца — сформулируй ОДИН конкретный вопрос
-4. Дай прогноз: при текущем темпе когда достигнем 15М?
-
-Ответь строго в формате JSON:
-{
-  "bottleneck": "одна фраза — главная проблема",
-  "focus_metric": "метрика на которой фокусируемся",
-  "agent_task": {"agent": "revenue|analyst|production|catalog|none", "instruction": "что сделать"},
-  "owner_question": "вопрос владельцу или null",
-  "forecast_months": число месяцев до 15М при текущем темпе,
-  "done_today": ["что сделано агентами сегодня"],
-  "summary": "2-3 предложения для отчёта"
-}`
-
-    let decision: {
-      bottleneck: string
-      focus_metric: string
-      agent_task: { agent: string; instruction: string }
-      owner_question: string | null
-      forecast_months: number
-      done_today: string[]
-      summary: string
-    } | null = null
+    let decision = null as CeoDecision | null
 
     try {
       const resp = await anthropic.messages.create({
-        model: 'claude-haiku-4-5-20251001', max_tokens: 600,
-        messages: [{ role: 'user', content: analysisPrompt }],
+        model: AI_MODELS.fast, max_tokens: 800,
+        system: CEO_SYSTEM,
+        tools: [CEO_DECIDE_TOOL],
+        // Ответ только через инструмент — схема вместо «верни JSON» и регулярки.
+        tool_choice: { type: 'tool', name: 'decide' },
+        messages: [{ role: 'user', content: analysisData }],
       })
-      const text = resp.content.find(b => b.type === 'text')?.text ?? ''
-      const match = text.match(/\{[\s\S]*\}/)
-      if (match) decision = JSON.parse(match[0])
+      const tu = resp.content.find(b => b.type === 'tool_use')
+      if (tu && tu.type === 'tool_use') decision = tu.input as CeoDecision
     } catch { /* анализ недоступен */ }
+
+    // Цифры в тексте модели — только из данных; иначе предупреждаем владельца.
+    const ceoNumberWarning = decision
+      ? numberWarning([decision.bottleneck, decision.summary, decision.owner_question ?? ''].join(' '), analysisData)
+      : null
 
     // ── Триггерим агента если нужно ─────────────────────────────────────────
     if (decision?.agent_task?.agent && decision.agent_task.agent !== 'none') {
@@ -316,6 +351,7 @@ ${recentLogs || 'нет активности'}
           : '',
         ``,
         `📋 <i>${decision?.summary ?? ''}</i>`,
+        ceoNumberWarning ?? '',
       ].filter(l => l !== '').join('\n')
 
       await tg.notifyAdmins(msg).catch(() => {})

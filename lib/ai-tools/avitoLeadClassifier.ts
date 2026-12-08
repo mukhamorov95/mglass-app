@@ -5,6 +5,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { type DialogMsg, type LeadKnown } from './avitoManagerRuntime'
 import { FLAGS, type LeadFlags } from '@/lib/avito/flags'
+import { AI_MODELS } from '@/lib/aiModels'
 
 export type LeadStatus = 'interested' | 'refused' | 'unclear'
 export type ClassifiedLead = {
@@ -65,7 +66,7 @@ export async function classifyAvitoDialog(history: DialogMsg[]): Promise<Classif
   const transcript = history.map(m => `${m.from === 'client' ? 'КЛИЕНТ' : 'МЫ'}: ${m.text}`).join('\n')
 
   const res = await anthropic.messages.create({
-    model: 'claude-haiku-4-5-20251001',
+    model: AI_MODELS.fast,
     max_tokens: 500,
     system: SYSTEM,
     tools: [TOOL],

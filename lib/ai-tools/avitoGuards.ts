@@ -65,8 +65,10 @@ export function shouldHandOver(history: DialogMsg[]): boolean {
 // когда ответ длиннее сообщения клиента на 150+ символов, сделки закрываются реже
 // (32% против 37% при сопоставимой длине). У нас клиент пишет в среднем 43 символа,
 // бот отвечал 282. Нижняя граница — чтобы на «Да» хватило места на ответ и вопрос.
+// 07.12.2026: потолок 220 → 160. У живых менеджеров в WhatsApp медиана 51 знак, среднее 82
+// (10 670 исходящих); Ивана выключили за «пустословие» — 1–2 предложения, как у людей.
 export const REPLY_MIN = 90
-export const REPLY_MAX = 220
+export const REPLY_MAX = 160
 
 export function replyBudget(clientText: string): number {
   const len = clientText.replace(/\s+/g, ' ').trim().length
@@ -98,4 +100,70 @@ export function trimReply(text: string, budget: number): string {
   const out = [...kept, ...(question ? [question] : [])].join(' ')
   if (out) return out.length <= budget ? out : out.slice(0, budget - 1).replace(/\s+\S*$/, '') + '…'
   return text.slice(0, budget - 1).replace(/\s+\S*$/, '') + '…'
+}
+
+// ── Чистка ответа перед отправкой (07.12.2026) ────────────────────────────────────
+// Ивана выключили за «пустословие». Разбор 1660 его ответов (авг–сен 2026): пересказ
+// слов клиента («Понял — одна створка глухая, вторая…»), подстраховки («назвать наугад
+// не хочу, чтобы не ввести в заблуждение»), один и тот же факт про замер в каждом
+// сообщении и дважды — куски служебной разметки вызова инструмента в тексте клиенту.
+// Всё это ловит код: просьба в промпте модель не держит.
+
+const SENTENCE_RE = /[^.!?…]+[.!?…]*/g
+const splitSentences = (text: string): string[] =>
+  text.replace(/\s+/g, ' ').trim().match(SENTENCE_RE)?.map(x => x.trim()).filter(Boolean) ?? []
+
+// Служебная разметка вызова инструмента или JSON в тексте клиенту — режем всё с неё.
+const MARKUP_RE = /<\/?(?:parameter|invoke|function_calls|tool_use)\b|\{\s*"[a-z_]+"\s*:|<\/?[a-z_]+>/i
+
+export function stripMarkup(text: string): { text: string; leaked: boolean } {
+  const m = MARKUP_RE.exec(text)
+  if (!m) return { text, leaked: false }
+  return { text: text.slice(0, m.index).trim(), leaked: true }
+}
+
+// Вводная-пересказ: «Понял — …», «Принято! …», «Понимаю, …». Как первое предложение
+// ответа она ничего не даёт клиенту, кроме его же слов.
+const FILLER_START_RE = /^(?:понял[а]?|понимаю|принято|записал[а]?|ясно|логично|отлично|хорошо|супер|спасибо, что)(?=[\s,.!—–-]|$)/i
+// Подстраховка вместо ответа.
+const HEDGE_RE = /наугад|на глаз|ввести в заблуждени|не хочу (?:называть|гадать)|честно говоря|если честно/i
+
+export function dropFiller(text: string): string {
+  const sentences = splitSentences(text)
+  if (sentences.length < 2) return text
+  const kept = sentences.filter((s, i) => {
+    if (s.endsWith('?')) return true
+    if (i === 0 && FILLER_START_RE.test(s)) return false
+    if (HEDGE_RE.test(s)) return false
+    return true
+  })
+  return kept.length ? kept.join(' ') : text
+}
+
+// Сумма в рублях, которую бот уже называл в этом чате (замер 2500 ₽ и т.п.), повторно
+// не нужна: предложение с ней убираем, если в ответе остаётся что-то ещё.
+const AMOUNT_RE = /(\d[\d\s  ]*\d|\d)\s*(?:₽|руб)/g
+const amountsIn = (text: string): number[] =>
+  [...text.matchAll(AMOUNT_RE)].map(m => Number(m[1].replace(/[^\d]/g, ''))).filter(n => n > 0)
+
+export function dropRepeatedFacts(text: string, previousBotTexts: string[]): string {
+  const said = new Set(previousBotTexts.flatMap(amountsIn))
+  if (!said.size) return text
+  const sentences = splitSentences(text)
+  if (sentences.length < 2) return text
+  const kept = sentences.filter(s => s.endsWith('?') || !amountsIn(s).some(a => said.has(a)))
+  return kept.length ? kept.join(' ') : text
+}
+
+export type PolishResult = { text: string; leaked: boolean; changed: boolean }
+
+// Порядок важен: сначала вырезаем разметку (иначе она попадёт в разбор предложений),
+// потом вводные и подстраховки, потом повторы уже сказанного.
+export function polishReply(text: string, previousBotTexts: string[] = []): PolishResult {
+  const original = text.trim()
+  const stripped = stripMarkup(original)
+  let out = stripped.text
+  if (out) out = dropFiller(out)
+  if (out) out = dropRepeatedFacts(out, previousBotTexts)
+  return { text: out, leaked: stripped.leaked, changed: out !== original }
 }

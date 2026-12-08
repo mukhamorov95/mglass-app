@@ -78,7 +78,7 @@ export default function BotTestPage() {
         <h1 className="text-[20px] font-bold text-[#111110] tracking-tight">🤖 Песочница AI-менеджера Авито</h1>
         <p className="text-[13px] text-[#9a9a95] mt-0.5">
           Пишите как клиент с Авито — отвечает тот же движок, что будет говорить с клиентами. Ничего не сохраняется.
-          {' '}<Link href="/crm" className="underline text-[#6b6b66]">← в CRM</Link>
+          {' '}<Link href="/crm/leads" className="underline text-[#6b6b66]">← в CRM</Link>
         </p>
       </div>
 

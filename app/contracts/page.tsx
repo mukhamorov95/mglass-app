@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PRODUCT_DEADLINES, deadlineFor, type ProductKind } from '@/lib/contractDeadlines'
 import ContractPaymentsPanel from '@/components/ContractPaymentsPanel'
 import { entityTitle, type B2BLegalEntity } from '@/lib/b2bLegalEntities'
@@ -11,6 +11,9 @@ type Spec = { name: string; desc?: string; dimensions?: string; qty?: string }
 type Form = {
   number: string; date: string; date_iso: string
   kp_id: number | null
+  // Сделка, из карточки которой открыт договор (?deal=). Сервер берёт её первой,
+  // иначе — deal_id выбранного КП.
+  deal_id?: number | null
   customer_type: 'individual' | 'company'
   customer: Customer
   spec: Spec[]
@@ -123,8 +126,40 @@ export default function ContractsPage() {
   const setCust = (k: string, v: string) => { setForm(f => ({ ...f, customer: { ...f.customer, [k]: v } })); setSavedId(null) }
 
   useEffect(() => { fetch('/api/kp').then(r => r.json()).then(d => setKps(Array.isArray(d.items) ? d.items : [])).catch(() => {}) }, [])
+
+  // Вход из карточки сделки (меню «Документы»):
+  //   ?deal=<id>&kp=<id>&fio=&phone= — новый договор из КП сделки: та же applyKp,
+  //     что и при выборе КП вручную (разбивка изготовление/монтаж/доставка/подъём не меняется);
+  //   ?edit=<id> — открыть сохранённый договор на правку.
+  const entryDone = useRef(false)
+  useEffect(() => {
+    if (entryDone.current) return
+    const q = new URLSearchParams(window.location.search)
+    const editId = Number(q.get('edit'))
+    if (editId) {
+      entryDone.current = true
+      fetch('/api/contracts').then(r => r.json()).then(d => {
+        const row = (Array.isArray(d.items) ? d.items as HistRow[] : []).find(r => r.id === editId)
+        if (row) editRow(row)
+      }).catch(() => {})
+      return
+    }
+    const dealId = Number(q.get('deal'))
+    const kpId = Number(q.get('kp'))
+    if (!dealId && !kpId) { entryDone.current = true; return }
+    if (kpId && kps.length === 0) return // ждём список КП
+    entryDone.current = true
+    const fio = q.get('fio')?.trim(), phone = q.get('phone')?.trim()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- разовый вход по ссылке из сделки
+    setForm(f => ({
+      ...f,
+      ...(dealId ? { deal_id: dealId } : {}),
+      customer: { ...f.customer, ...(fio && !f.customer.fio ? { fio } : {}), ...(phone && !f.customer.phone ? { phone } : {}) },
+    }))
+    const kp = kps.find(k => k.id === kpId)
+    if (kp) applyKp(kp.id, kp.total, kp.content || {})
+  }, [kps])
   useEffect(() => { fetch('/api/b2b-clients/entities').then(r => r.json()).then(d => setClientsEnt({ clients: d.clients ?? [], entities: d.entities ?? [] })).catch(() => {}) }, [])
-  // eslint-disable-next-line react-hooks/immutability
   useEffect(() => { if (tab === 'history') loadHistory() }, [tab])
 
   async function loadHistory() {
@@ -489,6 +524,9 @@ export default function ContractsPage() {
                 </a>
               )}
               {savedId && <span className="text-[12px] text-emerald-600">Сохранено ✓</span>}
+              {form.deal_id && (
+                <a href={`/deal/${form.deal_id}#docs`} className="text-[13px] text-[#1f5fbf] hover:underline">← Вернуться в сделку</a>
+              )}
               {saveError && <span className="text-[12px] text-red-600">Не сохранилось: {saveError}</span>}
             </div>
           </div>

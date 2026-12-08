@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { requireOwner } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
     if (!voiceInput?.trim()) return NextResponse.json({ error: 'empty' }, { status: 400 })
 
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 800,
       messages: [{
         role: 'user',

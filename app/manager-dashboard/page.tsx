@@ -361,7 +361,7 @@ export default function ManagerDashboardPage() {
         {/* Задачи CRM на сегодня */}
         {tasksErr && (
           <div role="alert" className="bg-white border border-[#eec5bf] rounded-xl px-4 py-3 mb-4 text-[13px] text-[#c23a2b]">
-            Задачи CRM на сегодня не загрузились — обновите страницу или откройте <Link href="/crm" className="underline">CRM</Link>.
+            Задачи CRM на сегодня не загрузились — обновите страницу или откройте <Link href="/crm/leads" className="underline">CRM</Link>.
           </div>
         )}
         {(() => {
@@ -371,7 +371,7 @@ export default function ManagerDashboardPage() {
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4 mb-4">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[11px] font-semibold uppercase tracking-widest text-[#8a8a85]">Задачи на сегодня · {due.length}</span>
-                <Link href="/crm" className="text-[11px] text-[#6b6b66] hover:text-[#111110]">все в CRM →</Link>
+                <Link href="/crm/leads" className="text-[11px] text-[#6b6b66] hover:text-[#111110]">все в CRM →</Link>
               </div>
               <div className="space-y-1.5">
                 {due.slice(0, 8).map(t => {

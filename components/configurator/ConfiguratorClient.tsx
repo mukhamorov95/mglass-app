@@ -2,14 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Partition3DView, type PickedNode, type CaptureFn } from '@/components/configurator/Partition3DView'
+import { MountingScheme } from '@/components/configurator/MountingScheme'
 import { FINISHES, type FinishId } from '@/lib/configurator/catalog'
 import { M_MODELS, getModel, doorAttachment, type MModel } from '@/lib/configurator/arrangement'
 import { buildFromModel, M1_TRAY_DEPTH_DEFAULT, type MDims, type GlassTint, type HardwareChoice, type MVariant } from '@/components/configurator/scene/assembly'
 import { computeQuantities, totalMeters, HARDWARE_LABEL } from '@/lib/configurator/pricing'
 import { ROLE_META, isRole } from '@/lib/configurator/kit'
 import type { KitPriceResult, KitChoices } from '@/lib/configurator/kit'
+import type { SmetaQuote } from '@/lib/configurator/smetaQuote'
+import type { QuoteAdvice } from '@/lib/configurator/quoteContract'
+import type { KpConfig } from '@/lib/kp/configurator'
 
-type Quote = { full: boolean; price?: KitPriceResult; total?: number; clientFrom?: number; complete?: boolean }
+type Quote = { full: boolean; price?: KitPriceResult; smeta?: SmetaQuote; advice?: QuoteAdvice[]; total?: number; clientFrom?: number; complete?: boolean }
 
 // Фотографии моделей общие с «Расчётом» менеджера (public/models). Второй набор
 // картинок для сайта разошёлся бы с первым на первой же замене.
@@ -104,21 +108,26 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Клиентский визуализатор на 9 моделях М1–М12 (раскладка — lib/configurator/arrangement).
 // Раскладка экрана: модель (сворачивается) слева · 3D по центру (sticky, всегда виден) ·
 // габариты/стекло/цвет + спецификация + цена справа. variant='embed' — публичный виджет.
-export function ConfiguratorClient({ variant = 'internal', initialModel }: {
+export function ConfiguratorClient({ variant = 'internal', initialModel, initial, onSaveVariant }: {
   variant?: 'internal' | 'embed'
   initialModel?: string      // пришли из карточки вида — модель уже выбрана
+  // КП по ссылке: конфигуратор открывается на размерах и комплектации из КП, а вместо
+  // заявки клиент сохраняет свой вариант (цену посчитает сервер).
+  initial?: KpConfig | null
+  onSaveVariant?: (config: KpConfig) => Promise<boolean>
 }) {
   const embed = variant === 'embed'
-  const [code, setCode] = useState<string>(initialModel ?? 'М7')
-  const [dims, setDims] = useState<MDims>(() => defaultsFor(getModel(initialModel ?? 'М7')))
+  const startModel = initial?.model ?? initialModel ?? 'М7'
+  const [code, setCode] = useState<string>(startModel)
+  const [dims, setDims] = useState<MDims>(() => initial?.dims ?? defaultsFor(getModel(startModel)))
   const [tier, setTier] = useState<Tier>('budget')
-  const [finishId, setFinishId] = useState<FinishId>('chrome')
-  const [glassId, setGlassId] = useState<string>('clear')
+  const [finishId, setFinishId] = useState<FinishId>((initial?.finishId as FinishId | undefined) ?? 'chrome')
+  const [glassId, setGlassId] = useState<string>(initial?.glassType ?? 'clear')
   const [modelOpen, setModelOpen] = useState(true)
   // Виджет на сайте ведёт клиента так же, как «Расчёт» ведёт менеджера: сначала
   // выбор модели крупными карточками, потом отдельный экран сборки. Одним экраном
   // человек с улицы видит сразу всё и не понимает, с чего начать.
-  const [screen, setScreen] = useState<'models' | 'build'>(variant === 'embed' && !initialModel ? 'models' : 'build')
+  const [screen, setScreen] = useState<'models' | 'build'>(variant === 'embed' && !initialModel && !initial ? 'models' : 'build')
   const [doorOpen, setDoorOpen] = useState(true)
   const [sent, setSent] = useState(false)
   // Заявка (Ш3): телефон обязателен — без него менеджеру некуда звонить, и раньше кнопка
@@ -126,9 +135,11 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
   const [leadForm, setLeadForm] = useState<{ open: boolean; name: string; phone: string; website: string; sending: boolean; error: string | null }>(
     { open: false, name: '', phone: '', website: '', sending: false, error: null })
   const [kitChoices, setKitChoices] = useState<KitChoices | null>(null)
-  const [choice, setChoice] = useState<Record<string, string>>({})       // роль → itemId позиции
-  const [qtyChoice, setQtyChoice] = useState<Record<string, number>>({}) // роль → количество (петли 2/3)
-  const [m1var, setM1var] = useState<MVariant>({ mount: 'perp90', profileFrame: 'partial' })
+  const [choice, setChoice] = useState<Record<string, string>>(initial?.choice ?? {})       // роль → itemId позиции
+  const [qtyChoice, setQtyChoice] = useState<Record<string, number>>(initial?.qtyChoice ?? {}) // роль → количество (петли 2/3)
+  const [hingesPerDoor, setHingesPerDoor] = useState<number | null>(initial?.hingesPerDoor ?? null) // клиент добавил петлю по подсказке
+  const [m1var, setM1var] = useState<MVariant>(initial?.variant ?? { mount: 'perp90', profileFrame: 'partial' })
+  const [variantSave, setVariantSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   // Разметка (только внутренний режим): клик по детали → что это за узел и чем он нарисован.
   const [picked, setPicked] = useState<PickedNode | null>(null)
   // R7 · Кадр на печать: тот же вид, но в высоком разрешении — для КП и каталога.
@@ -168,10 +179,13 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
 
   const model = getModel(code)
   const finish = FINISHES.find(f => f.id === finishId) ?? FINISHES[0]
+  // Как лист конструктора (заказ 0245) — по умолчанию; 3D — по клику.
+  const [view, setView] = useState<'scheme' | '3d'>('scheme')
   const glass = GLASS_TYPES.find(g => g.id === glassId) ?? GLASS_TYPES[0]
 
   function changeModel(c: string) {
     setCode(c)
+    setHingesPerDoor(null)
     if (embed) setScreen('build')
     setDims(defaultsFor(getModel(c)))
     setM1var({ mount: 'perp90', profileFrame: 'partial' })
@@ -229,13 +243,16 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
     const id = setTimeout(() => {
       fetch('/api/configurator/quote', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-        body: JSON.stringify({ model: code, dims, thickness: THICKNESS, tier, glassType: glassId, finishId, choice, qtyChoice, variant: mVariant }),
+        body: JSON.stringify({ model: code, dims, thickness: THICKNESS, tier, glassType: glassId, finishId, choice, qtyChoice, variant: mVariant, ...(hingesPerDoor ? { hingesPerDoor } : {}) }),
       }).then(r => (r.ok ? r.json() : null)).then(q => { if (q) setQuote(q) }).catch(() => {})
     }, 250)
     return () => { clearTimeout(id); ctrl.abort() }
-  }, [code, dims, tier, glassId, finishId, choice, qtyChoice, mVariant])
+  }, [code, dims, tier, glassId, finishId, choice, qtyChoice, mVariant, hingesPerDoor])
   const price = quote?.price ?? null
-  const clientFrom = quote?.clientFrom ?? (price ? Math.floor(price.total / 100) * 100 : null)
+  const smeta = quote?.smeta ?? null
+  const advice = quote?.advice ?? []
+  // Цена клиенту — сметчиком от ИП при цели маржи (решение владельца 08.12.2026).
+  const clientFrom = quote?.clientFrom ?? (smeta?.priceTarget != null ? Math.floor(smeta.priceTarget / 100) * 100 : null)
   const att = doorAttachment(model)
   const rub = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
   const c = model.constraints
@@ -288,7 +305,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
       glass: { id: glass.id, label: glass.label },
       finish: { id: finish.id, label: finish.label },
       glassAreaM2: quantities.glassM2, sections: quantities.sections,
-      choice, qtyChoice, variant: mVariant,
+      choice, qtyChoice, variant: mVariant, ...(hingesPerDoor ? { hingesPerDoor } : {}),
       priceFrom: clientFrom ?? 0,
     }
     setLeadForm(f => ({ ...f, sending: true, error: null }))
@@ -403,30 +420,41 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
 
         {/* ── 3D (всегда виден, на мобильном — первым) ── */}
         <div className="order-1 lg:order-none min-w-0 lg:sticky lg:top-4 space-y-2">
-          <div ref={sceneRef} className="bg-[#fafaf9] border border-[#e4e4e0] rounded-xl p-3">
-            <Partition3DView model={model} dims={dims} thickness={THICKNESS}
+          <div className="flex gap-1 bg-[#f0f0ec] rounded-lg p-1 w-fit mx-auto">
+            {([['scheme', 'Монтажная схема'], ['3d', '3D-модель']] as const).map(([v, l]) => (
+              <button key={v} onClick={() => setView(v)}
+                className={`text-[12px] font-medium rounded-md px-3 py-1 ${view === v ? 'bg-white text-[#111110] shadow-sm' : 'text-[#6b6b66] hover:text-[#111110]'}`}>
+                {l}
+              </button>
+            ))}
+          </div>
+          {view === 'scheme' && (
+            <MountingScheme model={model} dims={dims} thickness={THICKNESS} variant={mVariant} finishHex={finish.hex} />
+          )}
+          <div ref={sceneRef} className={`bg-[#fafaf9] border border-[#e4e4e0] rounded-xl p-3 ${view === '3d' ? '' : 'hidden'}`}>
+            {view === '3d' && <Partition3DView model={model} dims={dims} thickness={THICKNESS}
               finishHex={finish.hex} finishId={finish.id} glassTint={glass.tint} doorOpen={doorOpen} choice={hwChoice} variant={mVariant}
               onCapture={embed ? undefined : holdCapture}
               onPick={embed ? undefined : n => { setPicked(n); setPickedRole(n.role ?? null) }}
-              pickedKey={picked?.key ?? null} pickedRole={pickedRole} />
+              pickedKey={picked?.key ?? null} pickedRole={pickedRole} />}
           </div>
           <div className="flex items-center justify-center gap-3 flex-wrap">
             <p className="text-[12px] text-[#9a9a95]">
               {model.code} · {model.name}{att ? ` · дверь на ${att === 'стена' ? 'стене' : 'стекле'}` : ''}
             </p>
-            {att && (
+            {att && view === '3d' && (
               <button onClick={() => setDoorOpen(v => !v)}
                 className="text-[12px] font-medium border border-[#e4e4e0] rounded-lg px-3 py-1 hover:border-[#111110]">
                 {doorOpen ? 'Закрыть дверь' : 'Открыть дверь'}
               </button>
             )}
-            <button onClick={makePhoto} disabled={photo?.loading}
+            {view === '3d' && <button onClick={makePhoto} disabled={photo?.loading}
               className={`text-[12px] font-medium rounded-lg px-3 py-1 border ${
                 photo?.loading ? 'border-[#e4e4e0] text-[#9a9a95]' : 'border-[#111110] bg-[#111110] text-white hover:bg-[#2a2a28]'
               }`}>
               {photo?.loading ? 'Создаём вид…' : '✨ Фотореалистичный вид'}
-            </button>
-            {!embed && (
+            </button>}
+            {!embed && view === '3d' && (
               <button onClick={shootPrintFrame} disabled={shooting}
                 className={`text-[12px] font-medium rounded-lg px-3 py-1 border ${
                   shooting ? 'border-[#e4e4e0] text-[#9a9a95]' : 'border-[#e4e4e0] text-[#4b4b47] hover:border-[#111110] hover:text-[#111110]'
@@ -606,6 +634,24 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
             ))}
           </Section>
 
+          {/* Подсказки: что конструкции нужно при этих размерах и почему (клиент сам решает о доплате). */}
+          {advice.length > 0 && (
+            <div className="space-y-2">
+              {advice.map(a => (
+                <div key={a.kind} className={`rounded-xl border px-4 py-3 ${a.level === 'warn' ? 'bg-[#fdf1ec] border-[#f3cfc0]' : 'bg-[#eef6f3] border-[#cfe6dd]'}`}>
+                  <p className="text-[14px] font-semibold text-[#111110]">{a.title}</p>
+                  <p className="text-[13px] text-[#4b4b47] mt-0.5">{a.text}</p>
+                  {a.action && (
+                    <button onClick={() => setHingesPerDoor(a.action!.hingesPerDoor > 2 ? a.action!.hingesPerDoor : null)}
+                      className={`mt-2 min-h-[40px] px-3 rounded-lg text-[13px] font-medium ${a.level === 'warn' ? 'bg-[#e8553a] text-white hover:bg-[#d4472e]' : 'border border-[#cfe6dd] bg-white text-[#111110] hover:border-[#111110]'}`}>
+                      {a.action.label}{a.delta ? ` · ${a.delta > 0 ? '+' : '−'}${rub(Math.abs(a.delta))}` : ''}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {embed ? (
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4">
               <div className="flex items-baseline justify-between">
@@ -635,21 +681,54 @@ export function ConfiguratorClient({ variant = 'internal', initialModel }: {
                   <Row label={`${l.label} · ${l.qty} ${l.unit}${l.chosen ? ' · выбор' : ''}`} value={rub(l.total)} muted />
                 </div>
               ))}
-              <Row label={`Цена изделия (маржа ${price.marginPct}% / налог ${price.taxPct}%)`} value={rub(price.itemPrice)} />
-              <Row label={`Монтаж (${price.sections} секц.)`} value={rub(price.installCost)} muted />
-              <Row label="Доставка (Москва)" value={rub(price.deliveryCost)} muted />
-              {price.liftCost > 0 && <Row label="Подъём на этаж" value={rub(price.liftCost)} muted />}
-              <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-[#e4e4e0]">
-                <span className="text-[13px] font-semibold text-[#111110]">Сумма изделия</span>
-                <span className="text-[19px] font-semibold text-[#111110] font-mono">{rub(price.total)}</span>
-              </div>
-              <p className="text-[11px] text-[#9a9a95] pt-1">Ставки и позиции — из комплекта модели (админка «Себестоимость визуализатора»).</p>
+              {smeta ? (
+                <>
+                  {smeta.lines.filter(l => l.key !== 'glass' && l.key !== 'hardware').map(l => (
+                    <Row key={l.key} label={l.label} value={rub(l.amount)} muted />
+                  ))}
+                  <Row label="Себестоимость заказа" value={rub(smeta.cost)} />
+                  {smeta.missing.length > 0 && (
+                    <p className="text-[12px] text-[#9a5a2a] py-1">Нет ставки сметчика: {smeta.missing.join(', ')}</p>
+                  )}
+                  <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-[#e4e4e0]">
+                    <span className="text-[13px] font-semibold text-[#111110]">Цена от ИП, маржа {smeta.targetPct}%</span>
+                    <span className="text-[19px] font-semibold text-[#111110] font-mono">{smeta.priceTarget != null ? rub(smeta.priceTarget) : '—'}</span>
+                  </div>
+                  <Row label={`Минимум, маржа ${smeta.minPct}%`} value={smeta.priceMin != null ? rub(smeta.priceMin) : '—'} />
+                  <p className="text-[11px] text-[#9a9a95] pt-1">Материалы — из комплекта модели, работы и цена — сметчик (ставки на {smeta.ratesAsOf}).</p>
+                </>
+              ) : (
+                <p className="text-[12px] text-[#9a9a95] py-1">Сметчик не посчитал цену.</p>
+              )}
             </div>
           ) : (
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4 text-[13px] text-[#9a9a95]">Считаем цену…</div>
           )}
 
-          {embed && (
+          {onSaveVariant && (
+            <div className="space-y-1.5">
+              <button disabled={variantSave === 'saving'}
+                onClick={async () => {
+                  setVariantSave('saving')
+                  const ok = await onSaveVariant({
+                    model: code, dims, finishId, glassType: glassId, choice, qtyChoice,
+                    ...(Object.keys(mVariant).length ? { variant: mVariant } : {}),
+                    ...(hingesPerDoor ? { hingesPerDoor } : {}),
+                  })
+                  setVariantSave(ok ? 'saved' : 'error')
+                }}
+                className="w-full bg-[#111110] text-white text-[14px] font-medium py-3 rounded-lg hover:bg-[#2a2a28] disabled:opacity-50">
+                {variantSave === 'saving' ? 'Сохраняем…' : 'Сохранить мой вариант'}
+              </button>
+              <p className="text-[12px] text-center text-[#6b6b66]">
+                {variantSave === 'saved' ? 'Вариант сохранён, менеджер увидит его и пришлёт уточнённое КП.'
+                  : variantSave === 'error' ? 'Не получилось сохранить. Попробуйте ещё раз.'
+                  : 'Менеджер получит ваши размеры и цвет и пришлёт уточнённое КП.'}
+              </p>
+            </div>
+          )}
+
+          {embed && !onSaveVariant && (
             sent ? (
               <div className="bg-[#f0f7f0] border border-[#cfe6cf] rounded-xl p-4 text-center">
                 <p className="text-[14px] font-semibold text-[#256029]">Заявка отправлена</p>

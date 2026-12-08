@@ -6,7 +6,7 @@ import { DEFAULT_PERMISSIONS } from './permissions'
 export type { UserPermissions }
 export { DEFAULT_PERMISSIONS }
 
-export type Role = 'admin' | 'manager' | 'production' | 'seo' | 'ceo' | 'buyer' | 'commercial' | 'cfo' | 'partner' | 'measurer' | 'accountant' | 'office' | 'logist'
+export type Role = 'admin' | 'manager' | 'production' | 'seo' | 'ceo' | 'buyer' | 'commercial' | 'cfo' | 'partner' | 'measurer' | 'accountant' | 'office' | 'logist' | 'installer'
 
 export type UserProfile = {
   role:        Role
@@ -31,7 +31,7 @@ function isRole(r: unknown): r is Role {
   return r === 'admin' || r === 'manager' || r === 'production' ||
          r === 'seo'   || r === 'ceo'     || r === 'buyer' ||
          r === 'commercial' || r === 'cfo' || r === 'partner' || r === 'measurer' ||
-         r === 'accountant' || r === 'office' || r === 'logist'
+         r === 'accountant' || r === 'office' || r === 'logist' || r === 'installer'
 }
 
 // Case-insensitive normalisation. Accepts a few common UI aliases.
@@ -141,6 +141,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ceo:   ['/'],
 
   manager: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/manager',
     // Отгрузка: упакованный заказ ждёт на складе, за ним приезжают, и отметить
@@ -203,6 +204,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   production: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/b2b-production',
     '/b2b-cutting',
@@ -212,6 +214,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   seo: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/b2b-analytics',
     '/b2b-growth',
@@ -225,6 +228,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   buyer: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     // Материал под заказы — рабочий экран закупщика (docs/PURCHASING_ROUTE.md).
     '/purchasing',
@@ -254,6 +258,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   commercial: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/commercial',
     '/b2b-invoices',
@@ -274,6 +279,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   cfo: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/cfo',
     '/b2b-invoices',
@@ -290,6 +296,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
 
   // Бухгалтерия (Алёна, Екатерина): только свой раздел — ни маржи, ни CFO-дашбордов
   accountant: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/accounting',
   ],
@@ -303,6 +310,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
 
   // Замерщик: пул заявок, свой календарь, свои деньги.
   measurer: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/measurer-cabinet',
     '/measure-calendar',
@@ -312,6 +320,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   // Офис-менеджер: координация — счета, КП, клиенты, календарь, задачи (CRM).
   // Без маржи, себестоимости и CFO-дашбордов.
   office: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/clients',
     '/calendar',
@@ -326,12 +335,22 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
 
   // Логистика: планирование монтажей и доставок + просмотр заказов под них.
   logist: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/installations',
+    '/installer',
+    '/installers',
     '/calendar',
     '/measure-calendar',
     '/orders',
     '/b2b-orders',
+  ],
+
+  // Монтажник: свои выезды на неделю и своя статистика (docs/installations/INSTALLER_CABINET.md).
+  installer: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
+    '/',
+    '/installer',
   ],
 }
 
@@ -348,6 +367,7 @@ export const ROLE_HOME: Partial<Record<Role, string>> = {
   office:     '/crm',
   logist:     '/installations',
   measurer:   '/measurer-cabinet',
+  installer:  '/installer',
   accountant: '/accounting',
   cfo:        '/cfo',
   commercial: '/commercial',
@@ -381,10 +401,22 @@ export const PARTNER_API_PREFIXES = [
   '/api/b2b/drawing/',
   '/api/auth/',
   '/api/security/register-device',
+  '/api/me/telegram-link',
+  '/api/security/my-devices',
+] as const
+
+// Монтажник — внешний по сути человек с адресами клиентов в кармане: ему открыт только
+// API своего кабинета, а не все /api/*, которые проверяют лишь факт входа.
+export const INSTALLER_API_PREFIXES = [
+  '/api/installer/',
+  '/api/finplan/my-requests',
+  '/api/auth/',
+  '/api/security/register-device',
   '/api/security/my-devices',
 ] as const
 
 function apiAllowed(r: Role, pathname: string): boolean {
+  if (r === 'installer') return INSTALLER_API_PREFIXES.some(p => p.endsWith('/') ? pathname.startsWith(p) : (pathname === p || pathname.startsWith(p + '/')))
   if (r !== 'partner') return true
   return PARTNER_API_PREFIXES.some(p => p.endsWith('/') ? pathname.startsWith(p) : (pathname === p || pathname.startsWith(p + '/')))
 }
@@ -450,7 +482,7 @@ export function explainAccess(
   if (pathname.startsWith('/api/')) {
     return apiAllowed(r, pathname)
       ? { allowed: true, reason: r === 'partner' ? 'API кабинета партнёра' : 'API — проверка в самом маршруте' }
-      : { allowed: false, reason: 'партнёру открыты только API кабинета' }
+      : { allowed: false, reason: r === 'installer' ? 'монтажнику открыт только API своего кабинета' : 'партнёру открыты только API кабинета' }
   }
   if (pathname === '/' || pathname === '/login' || pathname === '/access-denied') {
     return { allowed: true, reason: 'общедоступный путь' }

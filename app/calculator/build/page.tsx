@@ -569,7 +569,10 @@ export default function BuildCalcPage() {
       // КП из этого расчёта: позиции корзины → префилл /kp.
       const items = list.map(i => ({ name: i.title, qty: 1, price: i.productPrice + i.install + i.delivery + i.lift, sum: i.total }))
       const kpSections = kpSectionsFromBom(list.flatMap(i => (i.bom ? [i.bom] : [])))
-      const content = { title: (clientName || 'Коммерческое предложение').toUpperCase(), items, subtotal: total, total, client_name: clientName, client_phone: clientPhone, client_address: objectAddress, ...(kpSections.length ? { sections: kpSections } : {}), ...(amoLeadId ? { amo_lead_id: amoLeadId } : {}) }
+      // Душевая из расчёта → конфигуратор в КП по ссылке открывается на её размерах и комплектации.
+      const showerReq = list.find(i => i.req)?.req
+      const configurator = showerReq ? { model: showerReq.model, dims: showerReq.dims, finishId: showerReq.finishId, choice: showerReq.choice, qtyChoice: showerReq.qtyChoice, ...(showerReq.variant ? { variant: showerReq.variant } : {}) } : undefined
+      const content = { title: (clientName || 'Коммерческое предложение').toUpperCase(), items, subtotal: total, total, client_name: clientName, client_phone: clientPhone, client_address: objectAddress, ...(kpSections.length ? { sections: kpSections } : {}), ...(configurator ? { configurator } : {}), ...(amoLeadId ? { amo_lead_id: amoLeadId } : {}) }
       try { sessionStorage.setItem('mglass_kp_prefill', JSON.stringify(content)) } catch {
         toast.error('КП откроется без позиций', { detail: 'Браузер не дал передать данные расчёта. Сам расчёт сохранён в «Расчётах» — откройте его оттуда и нажмите «Сделать КП».' })
       }

@@ -3,7 +3,7 @@ import { readFileSync } from 'fs'
 import { buildFeed, validateAd, type FeedAd } from '@/lib/avito/feedXml'
 import { parseListings } from '@/lib/avito/listingsSource'
 import { LISTING_CARDS } from '@/lib/avito/listings.generated'
-import { CATEGORY_PARAMS, FEED_ENTRIES, photoUrls } from '@/lib/avito/feedCategories'
+import { CATEGORY_PARAMS, FEED_ENTRIES, PROMO, photoUrls } from '@/lib/avito/feedCategories'
 
 const ad = (over: Partial<FeedAd> = {}): FeedAd => ({
   id: 'glasmen-1',
@@ -133,5 +133,59 @@ describe('обещания в текстах объявлений', () => {
     const claim = /(отверсти|вырез|сверл)[^.\n]*(—|-)\s*в цене|в цену[^.]*(отверсти|вырез)/i
     const offenders = LISTING_CARDS.filter(c => claim.test(c.description)).map(c => c.num)
     expect(offenders).toEqual([])
+  })
+})
+
+describe('цена целевого действия', () => {
+  it('ручной режим пишется двумя тегами', () => {
+    const xml = buildFeed([ad({ promo: { mode: 'Manual', options: '|8|100' } })])
+    expect(xml).toContain('<Promo>Manual</Promo>')
+    expect(xml).toContain('<PromoManualOptions>|8|100</PromoManualOptions>')
+  })
+
+  it('автоматический режим пишет свой тег', () => {
+    const xml = buildFeed([ad({ promo: { mode: 'Auto_7', options: '|1000' } })])
+    expect(xml).toContain('<PromoAutoOptions>|1000</PromoAutoOptions>')
+  })
+
+  it('без ставки теги не появляются — минимальная цена и низ выдачи', () => {
+    expect(buildFeed([ad()])).not.toContain('<Promo>')
+  })
+
+  it('лимит на день меньше цены — ошибка: такой лимит Авито не применит', () => {
+    expect(validateAd(ad({ promo: { mode: 'Manual', options: '|100|50' } })))
+      .toContain('лимит на день (50) должен быть больше цены (100)')
+  })
+
+  it('без лимита не пропускаем: иначе спишется весь аванс', () => {
+    expect(validateAd(ad({ promo: { mode: 'Manual', options: '|8' } })).join(' '))
+      .toMatch(/Регион\|Цена\|Лимит/)
+  })
+
+  it('дробная цена не проходит — Авито берёт только целые', () => {
+    expect(validateAd(ad({ promo: { mode: 'Manual', options: '|8.5|100' } })))
+      .toContain('цена целевого действия не целое число')
+  })
+
+  it('ставка фида задана с лимитом', () => {
+    expect(validateAd(ad({ promo: PROMO }))).toEqual([])
+  })
+})
+
+describe('снятые категории', () => {
+  it('у полок и столов стоит «Под заказ» — иначе Авито требует размеры', () => {
+    for (const key of ['Мебель и интерьер → Шкафы, комоды и стеллажи', 'Мебель и интерьер → Столы и стулья']) {
+      const p = CATEGORY_PARAMS[key]
+      expect(p, key).toBeTruthy()
+      expect(p.Availability, key).toBe('Под заказ')
+      // Общий обязательный набор этих шаблонов: без любого из них объявление отклонят.
+      for (const field of ['Category', 'GoodsType', 'GoodsSubType', 'AdType', 'Condition', 'CountryExpedition']) {
+        expect(p[field], `${key}: ${field}`).toBeTruthy()
+      }
+    }
+  })
+
+  it('рубрики сетки и снятые категории не разъезжаются', () => {
+    for (const entry of FEED_ENTRIES) expect(CATEGORY_PARAMS[entry.rubric], entry.rubric).toBeTruthy()
   })
 })

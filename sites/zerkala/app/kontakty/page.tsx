@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LeadSection } from "@/components/blocks";
+import { MESSENGERS, MessengerLinks } from "@/components/Messengers";
 import { Breadcrumbs, Container, JsonLd } from "@/components/ui";
 import { breadcrumbSchema, pageMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
@@ -26,6 +27,12 @@ export default function ContactsPage() {
             <a href={SITE.phone.href} className="mt-1 block text-2xl font-semibold">
               {SITE.phone.display}
             </a>
+            {MESSENGERS.length > 0 && (
+              <>
+                <div className="mt-4 text-sm text-muted">Написать</div>
+                <MessengerLinks place="contacts" className="mt-2" />
+              </>
+            )}
           </div>
           <div className="rounded-2xl border border-line bg-card p-6">
             <div className="text-sm text-muted">Адрес</div>

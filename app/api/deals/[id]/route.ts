@@ -3,6 +3,9 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
 import { parseLeadConfig, leadConfigLine } from '@/lib/configurator/leadPayload'
 import { dealStage, dealValue, emptyArtifacts } from '@/lib/b2c/dealProgress'
+import { appStages, salesStatuses } from '@/lib/crm/pipelineFetch'
+import { parseLossReason } from '@/lib/crm/lossReasons'
+import { PRODUCTS } from '@/lib/crm/appDeals'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +21,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   const svc = createServiceClient()
   const { data: deal, error } = await svc.from('deals')
-    .select('id, client_name, phone, phone_key, address, manager_id, amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at')
+    .select('id, client_name, phone, phone_key, address, manager_id, amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at, system_of_record, title, stage, stage_changed_at, price, product, tags, won_at')
     .eq('id', dealId).maybeSingle()
   if (error || !deal) return NextResponse.json({ error: 'Сделка не найдена' }, { status: 404 })
   if (!canSeeDeal(actor, deal as { created_by: string | null; manager_id: string | null })) {
@@ -69,8 +72,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const money = dealValue(art)
   const stage = dealStage(art)
 
+  // Сделка приложения (CRM Р4а) ведёт этап воронки руками — отдаём список этапов для выбора.
+  let funnelStages: string[] | null = null
+  if ((deal as { system_of_record?: string }).system_of_record === 'app') {
+    funnelStages = await salesStatuses().then(s => appStages(s._embedded.statuses), () => null)
+  }
+
   return NextResponse.json(
-    { deal, calculations: calcs ?? [], siblings, stage, money, siteLeads },
+    { deal, calculations: calcs ?? [], siblings, stage, money, siteLeads, funnelStages },
     { headers: { 'Cache-Control': 'no-store' } })
 }
 
@@ -92,6 +101,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     client_name?: string; phone?: string; address?: string; amo_lead_id?: string | null
     source?: string | null; archived?: boolean
     lost?: boolean; lost_reason?: string | null; next_contact_at?: string | null
+    product?: string | null; price?: number | string | null
   }
   const { phoneKey } = await import('@/lib/b2c/phoneKey')
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
@@ -110,10 +120,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // Отказ — исход сделки, а не удаление: причина остаётся, иначе через месяц
   // не ответить, почему не купили.
   if (b.lost !== undefined) {
+    const reason = b.lost ? parseLossReason(b.lost_reason) : null
+    if (b.lost && !reason) return NextResponse.json({ error: 'Выберите причину отказа из списка' }, { status: 400 })
     patch.lost_at = b.lost ? new Date().toISOString() : null
-    patch.lost_reason = b.lost ? (b.lost_reason?.trim() || 'без причины') : null
+    patch.lost_reason = reason
   }
   if (b.next_contact_at !== undefined) patch.next_contact_at = b.next_contact_at || null
+  // Изделие и бюджет нужны для этапов воронки (20.7) — правятся из карточки.
+  if (b.product !== undefined) {
+    const v = b.product?.trim() || null
+    if (v && !(PRODUCTS as readonly string[]).includes(v)) return NextResponse.json({ error: 'Неизвестное изделие' }, { status: 400 })
+    patch.product = v
+  }
+  if (b.price !== undefined) {
+    const n = b.price === null || b.price === '' ? null : Number(String(b.price).replace(/[^\d.]/g, ''))
+    if (n !== null && (!Number.isFinite(n) || n < 0 || n > 1e9)) return NextResponse.json({ error: 'Неверный бюджет' }, { status: 400 })
+    patch.price = n
+  }
 
   const { error } = await svc.from('deals').update(patch).eq('id', dealId)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

@@ -1,12 +1,14 @@
 import Link from 'next/link'
 import { createServiceClient } from '@/lib/supabase-service'
-import { conversion, deltaPct, fillDays, shiftDay, sumStats, todayMoscow } from '@/lib/avito/stats'
+import { conversion, deltaPct, fillDays, inquiryOutcomes, shiftDay, sumStats, todayMoscow } from '@/lib/avito/stats'
+import { getRole, isOwnerRole } from '@/lib/getRole'
 import { MarketingTabs, requireMarketing } from '../MarketingTabs'
 import { DailyChart } from './DailyChart'
 
 export const dynamic = 'force-dynamic'
 
 const SPANS = [7, 30, 90] as const
+const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 type Row = { item_id: number; date: string; uniq_views: number; uniq_contacts: number; uniq_favorites: number }
 type Item = { item_id: number; title: string | null; status: string | null; price: number | null; url: string | null }
 
@@ -29,6 +31,8 @@ function Card({ label, value, children }: { label: string; value: string; childr
 
 export default async function AvitoStatsPage({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
   await requireMarketing()
+  // Суммы заказов — только владельцу: SEO видит, сколько заказов дало объявление, но не деньги.
+  const showMoney = isOwnerRole(await getRole())
   const sp = await searchParams
   const span = SPANS.find(s => String(s) === sp.d) ?? 30
 
@@ -38,13 +42,22 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
   const prevTo = shiftDay(from, -1)
 
   const svc = createServiceClient()
-  const [{ data: cur }, { data: prev }, { data: items }] = await Promise.all([
+  const [{ data: cur }, { data: prev }, { data: items }, { data: inqs }] = await Promise.all([
     svc.from('avito_item_stats').select('item_id, date, uniq_views, uniq_contacts, uniq_favorites')
       .eq('account', 'glasmen').gte('date', from).lte('date', today),
     svc.from('avito_item_stats').select('item_id, date, uniq_views, uniq_contacts, uniq_favorites')
       .eq('account', 'glasmen').gte('date', prevFrom).lte('date', prevTo),
     svc.from('avito_items').select('item_id, title, status, price, url').eq('account', 'glasmen'),
+    svc.from('b2b_inquiries').select('avito_item_id, b2b_order_id')
+      .not('avito_item_id', 'is', null).gte('created_at', `${from}T00:00:00+03:00`),
   ])
+  const inqRows = (inqs ?? []) as { avito_item_id: number | string | null; b2b_order_id: number | null }[]
+  const orderIds = [...new Set(inqRows.map(i => i.b2b_order_id).filter((x): x is number => x != null))]
+  const { data: orders } = orderIds.length
+    ? await svc.from('b2b_orders').select('id, total_after_discount').in('id', orderIds)
+    : { data: [] }
+  const outcomes = inquiryOutcomes(inqRows, (orders ?? []) as { id: number; total_after_discount: number | null }[])
+  const outTotal = [...outcomes.values()].reduce((a, o) => ({ inquiries: a.inquiries + o.inquiries, orders: a.orders + o.orders, amount: a.amount + o.amount }), { inquiries: 0, orders: 0, amount: 0 })
 
   const rows = (cur ?? []) as Row[]
   const prevRows = (prev ?? []) as Row[]
@@ -65,6 +78,8 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
   // По объявлениям: считаем только те, по которым за период что-то было. Карточка без
   // единого показа в таблице — строка «0 0 0», которая ничего не говорит и прячет живые.
   const byItem = new Map<number, { views: number; contacts: number; favorites: number }>()
+  // Объявление с заявкой за период, но без показов (снято, сбор не дошёл) — тоже строка.
+  for (const id of outcomes.keys()) byItem.set(id, { views: 0, contacts: 0, favorites: 0 })
   for (const r of rows) {
     const a = byItem.get(r.item_id) ?? { views: 0, contacts: 0, favorites: 0 }
     byItem.set(r.item_id, {
@@ -74,7 +89,7 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
     })
   }
   const table = [...byItem.entries()]
-    .map(([id, t]) => ({ id, ...t, item: list.find(i => i.item_id === id) ?? null }))
+    .map(([id, t]) => ({ id, ...t, out: outcomes.get(id) ?? null, item: list.find(i => Number(i.item_id) === id) ?? null }))
     .sort((a, b) => b.views - a.views)
 
   const empty = !rows.length
@@ -119,7 +134,15 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
             </Card>
           </section>
 
-          <p className="mt-3 text-sm text-[#9a9a95]">
+          <p className="mt-3 text-sm text-[#111110]">
+            Заявок с Авито за период — {outTotal.inquiries}, из них заказ — {outTotal.orders}
+            {showMoney && outTotal.orders > 0 && <> на {rub(outTotal.amount)}</>}.
+            {outTotal.inquiries > 0 && outTotal.orders === 0 && (
+              <span className="text-[#9a9a95]"> Заказ считается, когда в «Заявках» его привязали кнопкой «Заказ».</span>
+            )}
+          </p>
+
+          <p className="mt-1 text-sm text-[#9a9a95]">
             Объявлений в кабинете {list.length}, из них активных{' '}
             <span className={active <= 1 ? 'font-medium text-red-700' : 'text-[#111110]'}>{active}</span>.
             {active <= 1 && ' Показы упираются в одну карточку — публикация новых даёт трафик без оплаты продвижения.'}
@@ -138,6 +161,9 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
                   <th className="px-4 py-2 text-right font-normal">Обращения</th>
                   <th className="px-4 py-2 text-right font-normal">Конверсия</th>
                   <th className="px-4 py-2 text-right font-normal">В избранном</th>
+                  <th className="px-4 py-2 text-right font-normal">Заявки</th>
+                  <th className="px-4 py-2 text-right font-normal">Заказы</th>
+                  {showMoney && <th className="px-4 py-2 text-right font-normal">Сумма заказов</th>}
                 </tr>
               </thead>
               <tbody>
@@ -157,6 +183,9 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
                       <td className="px-4 py-2 text-right tabular-nums">{r.contacts}</td>
                       <td className="px-4 py-2 text-right tabular-nums">{c === null ? '—' : `${c} %`}</td>
                       <td className="px-4 py-2 text-right tabular-nums">{r.favorites}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{r.out?.inquiries ?? 0}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{r.out?.orders ?? 0}</td>
+                      {showMoney && <td className="px-4 py-2 text-right tabular-nums">{r.out?.orders ? rub(r.out.amount) : '—'}</td>}
                     </tr>
                   )
                 })}

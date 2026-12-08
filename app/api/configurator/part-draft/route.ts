@@ -4,11 +4,12 @@ import { requireAdmin } from '@/lib/apiAuth'
 import { PART_SYSTEM, PART_SCHEMA, PART_USER_TEXT } from '@/lib/configurator/parts/extractPrompt'
 import { validatePart } from '@/lib/configurator/parts/validate'
 import type { PartSpec, Prim } from '@/lib/configurator/parts/types'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Чертёж + фото + страница поставщика — разбор идёт дольше обычного ответа.
 export const maxDuration = 120
 
-const MODEL = 'claude-opus-5'
+const MODEL = AI_MODELS.flagship5
 const MAX_IMAGES = 4
 const MAX_BYTES = 4_000_000   // на изображение, после base64
 

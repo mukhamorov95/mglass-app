@@ -3,12 +3,14 @@
 // Пока менеджеры работают в amo, правда о сделке там; экран — витрина для владельца.
 
 import { stageZone, type Zone } from '@/lib/salesZones'
+import { isStuck } from '@/lib/crm/stuckDeals'
 
 export type AmoBoardLead = {
   id: number
   name: string
   price: number | null
   responsible_user_id: number
+  created_by?: number
   pipeline_id: number
   status_id: number
   created_at: number
@@ -26,6 +28,8 @@ export type TaskState = 'none' | 'late' | 'today' | 'future'
 
 export type BoardCard = {
   id: number
+  // 'amo' — сделка amo (только чтение, ссылка в amo); 'app' — заведена в приложении.
+  origin: 'amo' | 'app'
   stageId: number
   name: string
   contact: string | null
@@ -36,12 +40,18 @@ export type BoardCard = {
   product: string | null
   orderNo: string | null
   responsibleId: number
+  responsibleUuid?: string | null
   responsible: string | null
+  // Кто завёл сделку (amo: created_by; приложение: deals.created_by), имя.
+  createdBy?: string | null
+  createdByUuid?: string | null
   createdAt: string
   updatedAt: string
   closedAt: string | null
   taskState: TaskState
   taskAt: string | null
+  // Текст следующего шага (сделки приложения; у amo — только время задачи).
+  nextTitle?: string | null
   lossReason: string | null
   url: string
 }
@@ -92,6 +102,7 @@ export function toCard(
   const c = main ? contacts.get(main.id) : undefined
   return {
     id: l.id,
+    origin: 'amo',
     stageId: l.status_id,
     name: l.name || `Сделка #${l.id}`,
     contact: c?.name ?? null,
@@ -103,6 +114,7 @@ export function toCard(
     orderNo: field(l, 'Номер заказа'),
     responsibleId: l.responsible_user_id,
     responsible: names.get(l.responsible_user_id) ?? null,
+    createdBy: l.created_by ? names.get(l.created_by) ?? null : null,
     createdAt: new Date(l.created_at * 1000).toISOString(),
     updatedAt: new Date(l.updated_at * 1000).toISOString(),
     closedAt: l.closed_at ? new Date(l.closed_at * 1000).toISOString() : null,
@@ -138,29 +150,87 @@ export function buildColumns(
 export type BoardFilter = {
   q?: string
   stageIds?: number[]
-  responsibleIds?: number[]
+  // По имени: одно имя у человека и в amo (через users.amo_user_id), и в приложении.
+  responsibles?: string[]
   tags?: string[]
   sources?: string[]
   products?: string[]
   priceFrom?: number | null
   priceTo?: number | null
   createdDays?: number | null
+  created?: { from: string; to: string } | null
+  createdBy?: string[]
+  // Как «Успешно завершённые» / «Нереализованные» в amo.
+  status?: 'won' | 'lost' | null
+  // «Только мои»: у сделок amo — id пользователя amo, у сделок приложения — uuid.
+  mine?: { uuid: string | null; amoId: number | null } | null
   task?: 'any' | 'none' | 'late' | 'today'
   noBudget?: boolean
+  // Открытые без изменений N дней — то же правило, что в панели РОПа (lib/crm/stuckDeals.ts).
+  stuckDays?: number | null
+}
+
+export const PERIODS = [
+  { key: 'today', label: 'За сегодня' },
+  { key: 'yesterday', label: 'За вчера' },
+  { key: '30d', label: 'За 30 дней' },
+  { key: 'week', label: 'За эту неделю' },
+  { key: 'prevweek', label: 'За прошлую неделю' },
+  { key: 'month', label: 'За этот месяц' },
+  { key: 'prevmonth', label: 'За прошлый месяц' },
+  { key: 'quarter', label: 'За квартал' },
+  { key: 'year', label: 'За этот год' },
+] as const
+export type PeriodKey = (typeof PERIODS)[number]['key']
+
+const MSK = 3 * 3600_000
+const DAY = 86_400_000
+
+/** Период создания по московскому календарю, как готовые периоды в фильтре amo. */
+export function periodRange(key: PeriodKey, now: number): { from: string; to: string } {
+  const m = new Date(now + MSK)                         // «московские» поля через UTC-геттеры
+  const y = m.getUTCFullYear(), mo = m.getUTCMonth(), d = m.getUTCDate()
+  const at = (yy: number, mm: number, dd: number) => new Date(Date.UTC(yy, mm, dd) - MSK)
+  const dow = (m.getUTCDay() + 6) % 7                   // понедельник = 0
+  const today = at(y, mo, d)
+  const iso = (a: Date, b: Date) => ({ from: a.toISOString(), to: b.toISOString() })
+  switch (key) {
+    case 'today': return iso(today, new Date(today.getTime() + DAY))
+    case 'yesterday': return iso(new Date(today.getTime() - DAY), today)
+    case '30d': return iso(new Date(now - 30 * DAY), new Date(now + 1))
+    case 'week': return iso(new Date(today.getTime() - dow * DAY), new Date(today.getTime() + DAY))
+    case 'prevweek': { const start = new Date(today.getTime() - (dow + 7) * DAY); return iso(start, new Date(start.getTime() + 7 * DAY)) }
+    case 'month': return iso(at(y, mo, 1), new Date(today.getTime() + DAY))
+    case 'prevmonth': return iso(at(y, mo - 1, 1), at(y, mo, 1))
+    case 'quarter': return iso(at(y, Math.floor(mo / 3) * 3, 1), new Date(today.getTime() + DAY))
+    case 'year': return iso(at(y, 0, 1), new Date(today.getTime() + DAY))
+  }
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
 
 export function matchCard(c: BoardCard, f: BoardFilter, now: number): boolean {
   if (f.stageIds?.length && !f.stageIds.includes(c.stageId)) return false
-  if (f.responsibleIds?.length && !f.responsibleIds.includes(c.responsibleId)) return false
+  if (f.responsibles?.length && !(c.responsible && f.responsibles.includes(c.responsible))) return false
   if (f.tags?.length && !c.tags.some(t => f.tags!.some(x => norm(x) === norm(t)))) return false
   if (f.sources?.length && !(c.source && f.sources.includes(c.source))) return false
   if (f.products?.length && !(c.product && f.products.some(p => c.product!.split(', ').includes(p)))) return false
   if (f.priceFrom != null && (c.price ?? 0) < f.priceFrom) return false
   if (f.priceTo != null && (c.price ?? 0) > f.priceTo) return false
   if (f.noBudget && c.price) return false
+  if (f.stuckDays != null && (c.closedAt != null || !isStuck(c.updatedAt, now, f.stuckDays))) return false
   if (f.createdDays != null && Date.parse(c.createdAt) < now - f.createdDays * 86_400_000) return false
+  if (f.created) {
+    const t = Date.parse(c.createdAt)
+    if (t < Date.parse(f.created.from) || t >= Date.parse(f.created.to)) return false
+  }
+  if (f.createdBy?.length && !(c.createdBy && f.createdBy.includes(c.createdBy))) return false
+  if (f.status === 'won' && c.stageId !== WON) return false
+  if (f.status === 'lost' && c.stageId !== LOST) return false
+  if (f.mine) {
+    const own = c.origin === 'app' ? !!f.mine.uuid && c.responsibleUuid === f.mine.uuid : f.mine.amoId != null && c.responsibleId === f.mine.amoId
+    if (!own) return false
+  }
   if (f.task && f.task !== 'any' && c.taskState !== f.task) return false
   const q = f.q?.trim()
   if (q) {

@@ -5,6 +5,7 @@ import { PRODUCTION_DAYS, matchProductionDays } from '@/lib/kp/importCheck'
 import type { KpSourceFile } from '@/lib/kp/sourceFile'
 import type { KpSection } from './[id]/print/KpDocument'
 import { specLacksKind } from '@/lib/materialLabel'
+import { parseKpConfig, kpConfigLabel, type KpConfig } from '@/lib/kp/configurator'
 
 interface ISpeechRecognition extends EventTarget {
   lang: string; continuous: boolean; interimResults: boolean
@@ -36,12 +37,18 @@ type Form = {
   // Исходник, из которого собрано это КП (старый файл клиента). Лежит в content,
   // поэтому доезжает до истории и обратно в форму при правке.
   source_file?: KpSourceFile | null
+  // Душевая для конфигуратора в КП по ссылке (из «Расчёта»): модель, размеры, комплектация.
+  configurator?: KpConfig
 }
 
 type HistoryRow = {
   id: number; number: string; client_name: string | null
   total: number | null; status: string; manager_name: string | null; created_at: string
   content: Record<string, unknown>
+  // КП по ссылке: открыто клиентом, его вариант из конфигуратора, согласование или вопрос.
+  public_opened_at?: string | null
+  client_variant?: { config?: unknown; price?: number | null } | null
+  client_response?: { action?: string; comment?: string | null } | null
 }
 
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь']
@@ -138,7 +145,7 @@ export default function KpPage() {
       // Раньше ключ стирался при чтении: перезагрузка страницы или возврат на неё
       // оставляли пустую форму, и КП, который менеджер уже считал сделанным,
       // исчезал. Стираем только после сохранения или явной очистки.
-      const p = JSON.parse(raw) as { title?: string; items?: { name: string; qty?: number; price?: number; sum?: number }[]; subtotal?: number; total?: number; deal_id?: number; amo_lead_id?: number; client_name?: string; client_phone?: string; client_address?: string; sections?: KpSection[] }
+      const p = JSON.parse(raw) as { title?: string; items?: { name: string; qty?: number; price?: number; sum?: number }[]; subtotal?: number; total?: number; deal_id?: number; amo_lead_id?: number; client_name?: string; client_phone?: string; client_address?: string; sections?: KpSection[]; configurator?: unknown }
       // Из карточки сделки: клиент и связь уже подставлены — менеджер их не вводит заново.
       if (typeof p.deal_id === 'number') dealIdRef.current = p.deal_id
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -159,6 +166,7 @@ export default function KpPage() {
         subtotal: p.subtotal != null ? String(p.subtotal) : f.subtotal,
         total: p.total != null ? String(p.total) : f.total,
         ...(Array.isArray(p.sections) && p.sections.length ? { sections: p.sections } : {}),
+        ...(parseKpConfig(p.configurator) ? { configurator: parseKpConfig(p.configurator)! } : {}),
       }))
     } catch { /* ignore */ }
   }, [])
@@ -330,6 +338,20 @@ export default function KpPage() {
     } catch (e) {
       flash(e instanceof Error ? e.message : 'Ошибка загрузки')
     }
+  }
+
+  // ── ссылка для клиента ─────────────────────────────────
+  // КП по ссылке: смета + конфигуратор душевой на размерах из КП. Ссылка та же, что в QR на PDF.
+  const [shareMsg, setShareMsg] = useState<string | null>(null)
+  async function shareLink(id: number) {
+    setShareMsg('Создаю ссылку…')
+    try {
+      const res = await fetch(`/api/kp/${id}/share`, { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.url) { setShareMsg(data.error || 'Не удалось'); return }
+      try { await navigator.clipboard.writeText(data.url); setShareMsg('Ссылка скопирована') }
+      catch { window.prompt('Ссылка для клиента', data.url); setShareMsg('Ссылка для клиента') }
+    } finally { setTimeout(() => setShareMsg(null), 4000) }
   }
 
   // ── save ───────────────────────────────────────────────
@@ -600,6 +622,12 @@ export default function KpPage() {
                   Открыть
                 </a>
               )}
+              {savedId && (
+                <button onClick={() => void shareLink(savedId)}
+                  className="px-4 py-2.5 bg-white border border-[#e4e4e0] text-[#111110] text-[13px] font-medium rounded-lg hover:bg-[#fafaf9]">
+                  {shareMsg ?? 'Ссылка для клиента'}
+                </button>
+              )}
               {savedId && <span className="text-[12px] text-emerald-600">Сохранено ✓</span>}
               {saveError && <span className="text-[12px] text-red-600">Не сохранилось: {saveError}</span>}
             </div>
@@ -626,6 +654,16 @@ export default function KpPage() {
                           <div className="min-w-0">
                             <p className="text-[13px] font-semibold text-[#111110] truncate">№ {r.number} · {(r.content?.title as string) ?? r.client_name ?? 'без названия'}</p>
                             <p className="text-[11px] text-[#9a9a95]">{r.client_name ?? ''} · {r.manager_name ?? ''} · {new Date(r.created_at).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}</p>
+                            {(() => {
+                              const cfg = parseKpConfig(r.client_variant?.config)
+                              const resp = r.client_response
+                              const parts = [
+                                resp?.action === 'approve' ? 'клиент согласовал' : resp?.action === 'question' ? `вопрос клиента: «${resp.comment ?? ''}»` : null,
+                                cfg ? `вариант клиента: ${kpConfigLabel(cfg)}${r.client_variant?.price ? `, от ${r.client_variant.price.toLocaleString('ru-RU')} ₽` : ''}` : null,
+                                !resp && !cfg && r.public_opened_at ? 'клиент открыл ссылку' : null,
+                              ].filter(Boolean)
+                              return parts.length ? <p className="text-[11px] text-[#11766b] mt-0.5">{parts.join(' · ')}</p> : null
+                            })()}
                           </div>
                           <div className="flex items-center gap-3 flex-shrink-0">
                             <span className="text-[13px] font-semibold text-[#111110]">{RUB(r.total ?? 0)} ₽</span>

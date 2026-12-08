@@ -4,6 +4,7 @@ import { getRole } from '@/lib/getRole'
 
 const TABS = [
   { href: '/marketing', label: 'Статистика' },
+  { href: '/marketing/funnel', label: 'Сквозная' },
   { href: '/marketing/traffic', label: 'Посещаемость' },
   { href: '/marketing/avito', label: 'Авито' },
   { href: '/marketing/objects', label: 'Объекты' },

@@ -54,6 +54,12 @@ const CSS = `
 .kp-table td.qty{text-align:center;font-size:15px;width:64px}
 .kp-table td.price{text-align:right;font-size:15px;width:120px;color:#3a3a3a}
 .kp-table td.sum{text-align:right;font-weight:800;font-size:16px;width:130px}
+.kp-online{margin-top:10px;padding:9px 14px;border:1.5px dashed var(--ink);font-size:11.5px;line-height:1.45}
+.kp-qr{display:flex;gap:18px;align-items:center;border:2px solid var(--ink);padding:14px;margin-bottom:10px}
+.kp-qr img{width:120px;height:120px;flex:none}
+.kp-qr h3{margin:0 0 4px;font-size:14px;font-weight:800}
+.kp-qr p{margin:0;font-size:11px;line-height:1.45}
+.kp-qr .u{margin-top:6px;font-size:10px;color:#6b6b66;word-break:break-all}
 .kp-subtotal{display:flex;justify-content:flex-end;gap:40px;padding:11px 14px;font-weight:800}
 .kp-subtotal .lbl{color:#4a4a4a}
 .kp-discount{color:var(--red);padding-top:0}
@@ -185,7 +191,21 @@ export default function KpPrintPage() {
         if (error || !data) { setNotFound(true); return }
         const content = (data.content ?? {}) as KpContent
         const photos = (data.photos ?? []) as string[]
+        // Душевая из «Расчёта» → QR на КП по ссылке с конфигуратором. Ссылка ставится один раз,
+        // повторная печать даёт тот же QR. Сбой ссылки не мешает печати КП.
+        let client_link: KpContent['client_link'] = null
+        if ((content as Record<string, unknown>).configurator) {
+          try {
+            const res = await fetch(`/api/kp/${id}/share`, { method: 'POST' })
+            const j = await res.json().catch(() => ({}))
+            if (res.ok && typeof j.url === 'string') {
+              const QR = await import('qrcode')
+              client_link = { url: j.url, qr: await QR.toDataURL(j.url, { margin: 1, width: 360 }) }
+            }
+          } catch { /* без QR */ }
+        }
         setKp({
+          client_link,
           ...content,
           number: content.number ?? String(data.number ?? ''),
           manager: content.manager ?? (data.manager_name as string | undefined),

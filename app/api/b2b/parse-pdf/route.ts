@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import type { DocumentBlockParam, ImageBlockParam, TextBlockParam } from '@anthropic-ai/sdk/resources/messages/messages'
 import { createClient } from '@/lib/supabase-server'
 import { countHoleSignals, logDrawingParse } from '@/lib/ai/parseLog'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -115,7 +116,7 @@ export async function POST(req: Request) {
         } as ImageBlockParam
 
     const response = await client.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 4096,
       messages: [{
         role: 'user',

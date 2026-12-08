@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
+import { AI_MODELS } from '@/lib/aiModels'
 
 const AMO_BASE = `https://${process.env.AMO_SUBDOMAIN}.amocrm.ru/api/v4`
 const AMO_TOKEN = process.env.AMO_ACCESS_TOKEN!
@@ -123,7 +124,7 @@ ${critical.map(d => `- «${d.name}»: ${(d.value / 1000).toFixed(0)} тыс., э
 (оцени работу команды, кто отстаёт и почему, конкретные действия на эту неделю по каждому пункту)`
 
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-5',
+      model: AI_MODELS.smart,
       max_tokens: 2500,
       system: `Ты — директор по продажам и CFO MGlass (производство зеркал с подсветкой, лофт-перегородок, душевых).
 Говори прямо, конкретно, как человек у которого есть реальная ответственность за результат.

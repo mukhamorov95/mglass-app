@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { withCronRun } from '@/lib/cronRuns'
 import { SOURCES, acquireLock, projectSource, releaseLock, type SourceReport } from '@/lib/crm/project'
+import { missedCallTasksRun } from '@/lib/crm/missedCallTasks'
+import { syncNextContact } from '@/lib/crm/dealTasksSync'
 
 // Э1 розничной CRM: каждую минуту раскладывает новые сообщения, звонки и заявки
 // по клиентам и в их ленту (contacts / contact_channels / activities). Сами вебхуки
@@ -20,6 +22,7 @@ async function run(req: Request) {
 
   const reports: SourceReport[] = []
   const errors: string[] = []
+  let callbacks = 0
   try {
     for (const src of SOURCES) {
       try {
@@ -29,14 +32,23 @@ async function run(req: Request) {
         errors.push(`${src.name}: ${e instanceof Error ? e.message : String(e)}`)
       }
     }
+    // 20.4: пропущенный → «Перезвонить» в сделке приложения. Сразу после разбора звонков,
+    // под тем же замком: два прохода иначе поставили бы задачу дважды.
+    try {
+      const cb = await missedCallTasksRun(sb)
+      for (const id of cb.dealIds) await syncNextContact(sb, id)
+      callbacks = cb.created
+    } catch (e) {
+      errors.push(`callbacks: ${e instanceof Error ? e.message : String(e)}`)
+    }
   } finally {
     await releaseLock(sb)
   }
   if (errors.length) {
     console.error('[cron/crm-project]', errors.join('; '))
-    return NextResponse.json({ ok: false, reports, errors }, { status: 500 })
+    return NextResponse.json({ ok: false, reports, callbacks, errors }, { status: 500 })
   }
-  return NextResponse.json({ ok: true, reports })
+  return NextResponse.json({ ok: true, reports, callbacks })
 }
 
 export const GET = (req: Request) => withCronRun('crm-project', req, () => run(req))

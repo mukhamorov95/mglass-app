@@ -1,14 +1,23 @@
 'use client'
 
+import DealTasks from './DealTasks'
+import DealFeed from './DealFeed'
+import DealDocuments, { newContractHref } from './DealDocuments'
+import DealSmeta from './DealSmeta'
+import CallButton from '@/app/crm/CallButton'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, usePathname } from 'next/navigation'
 import { formatPhone, telHref, waHref } from '@/lib/b2c/phoneKey'
 import type { DealStage } from '@/lib/b2c/dealProgress'
 import { kpItemsFromCalcs } from '@/lib/kp/fromQuick'
 import { toast, sendOrToast, responseError, NETWORK_ERROR } from '@/lib/toast'
 import { confirmDialog } from '@/lib/dialog'
 import { PAYMENT_LABEL } from '@/lib/measure/money'
+import { LOSS_REASONS } from '@/lib/crm/lossReasons'
+import { PRODUCTS } from '@/lib/crm/appDeals'
+import { BTN, BTN_GHOST, BTN_PRI } from '@/lib/crm/ui'
+import { Bar } from '@/app/crm/CrmUi'
 
 // Карточка Сделки (B2C). Паттерн — как /b2b-deal, но модель своя (deals — тонкая
 // группировка по объекту). Этаж и деньги приходят с сервера тем же кодом, что
@@ -20,10 +29,10 @@ type Deal = {
   source: string | null; archived_at: string | null
   lost_at: string | null; lost_reason: string | null; next_contact_at: string | null
   created_at: string; updated_at: string
+  system_of_record?: string | null; title?: string | null; stage?: string | null; stage_changed_at?: string | null
+  price?: number | string | null; product?: string | null; tags?: string[] | null; won_at?: string | null
 }
 type Note = { id: number; text: string; author_name: string | null; created_at: string }
-// Причины отказа — короткий закрытый список: свободный текст не сложится в отчёт.
-const LOST_REASONS = ['Дорого', 'Выбрал другого', 'Отложил покупку', 'Не отвечает', 'Не наш профиль', 'Другое']
 type SiteLead = { id: number; created_at: string; line: string | null }
 type Sibling = { id: number; client_name: string | null; address: string | null; created_at: string; archived_at: string | null }
 type KpCandidate = {
@@ -77,12 +86,12 @@ const PAY_KIND: { key: string; label: string }[] = [
 const payLabel = (k: string) => PAY_KIND.find(x => x.key === k)?.label ?? k
 
 const DOC_STATUS: Record<string, string> = { draft: 'Черновик', final: 'Готово', sent: 'Отправлен', signed: 'Подписан', issued: 'Выставлен', paid: 'Оплачен', cancelled: 'Отменён' }
-const MEASURE_STATUS: Record<string, { label: string; tone: string; emoji: string }> = {
-  new:       { label: 'Заявка отправлена', tone: 'bg-amber-50 text-amber-700',   emoji: '🆕' },
-  scheduled: { label: 'Замер назначен',    tone: 'bg-blue-50 text-blue-700',     emoji: '🗓' },
-  done:      { label: 'Замер выполнен',    tone: 'bg-emerald-50 text-emerald-700', emoji: '✅' },
-  issue:     { label: 'Проблема на замере', tone: 'bg-red-50 text-red-700',       emoji: '⚠️' },
-  cancelled: { label: 'Замер отменён',     tone: 'bg-[#f0f0ec] text-[#6b6b66]',   emoji: '✕' },
+const MEASURE_STATUS: Record<string, { label: string; tone: string }> = {
+  new:       { label: 'Заявка отправлена', tone: 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]' },
+  scheduled: { label: 'Замер назначен',    tone: 'bg-[var(--mg-blueBg)] text-[var(--mg-blue)]' },
+  done:      { label: 'Замер выполнен',    tone: 'bg-[var(--mg-greenBg)] text-[var(--mg-green)]' },
+  issue:     { label: 'Проблема на замере', tone: 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' },
+  cancelled: { label: 'Замер отменён',     tone: 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]' },
 }
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
@@ -99,29 +108,34 @@ async function loadFailure(r: Response | null): Promise<string> {
 
 function LoadError({ what, reason, className = 'px-5 py-4' }: { what: string; reason: string; className?: string }) {
   return (
-    <p role="alert" className={`${className} text-[13px] text-[#c23a2b]`}>
+    <p role="alert" className={`${className} text-[13px] text-[var(--mg-red)]`}>
       Не удалось загрузить {what}: {reason}. Обновите страницу.
     </p>
   )
 }
 
 const TONE: Record<string, string> = {
-  plain: 'bg-[#f0f0ec] text-[#6b6b66]', sent: 'bg-blue-50 text-blue-700',
-  warn: 'bg-amber-50 text-amber-800', good: 'bg-emerald-50 text-emerald-700',
+  plain: 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]', sent: 'bg-[var(--mg-blueBg)] text-[var(--mg-blue)]',
+  warn: 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]', good: 'bg-[var(--mg-greenBg)] text-[var(--mg-green)]',
 }
 
 export default function DealPage() {
   const params = useParams()
+  // Внутри CRM (/crm/deal/…) карточка открывается в оболочке CRM — и ссылки назад ведут туда же.
+  const inCrm = usePathname()?.startsWith('/crm/') ?? false
+  const dealBase = inCrm ? '/crm/deal' : '/deal'
+  const backHref = inCrm ? '/crm/pipeline' : '/deals'
   const id = Number(params.id)
   const [deal, setDeal] = useState<Deal | null>(null)
   const [calcs, setCalcs] = useState<Calc[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [edit, setEdit] = useState(false)
-  const [form, setForm] = useState({ client_name: '', phone: '', address: '', amo_lead_id: '', source: '' })
+  const [form, setForm] = useState({ client_name: '', phone: '', address: '', amo_lead_id: '', source: '', product: '', price: '' })
   const [siblings, setSiblings] = useState<Sibling[]>([])
   const [siteLeads, setSiteLeads] = useState<SiteLead[]>([])
   const [stage, setStage] = useState<DealStage | null>(null)
+  const [funnelStages, setFunnelStages] = useState<string[] | null>(null)
   const [money, setMoney] = useState<{ value: number; paid: number; remaining: number } | null>(null)
   const [kpPick, setKpPick] = useState<KpCandidate[] | null>(null)
   const [kpBusy, setKpBusy] = useState(false)
@@ -151,16 +165,16 @@ export default function DealPage() {
     setLoading(true)
     try {
       const r = await fetch(`/api/deals/${id}`)
-      const j = await r.json().catch(() => ({}))
       if (!r.ok) {
         setError(r.status === 403 ? 'Нет доступа к этой сделке'
           : r.status === 404 ? 'Сделка не найдена'
-          : `Не удалось загрузить сделку: ${await responseError(r)}. Обновите страницу.`)
+          : `Не удалось загрузить сделку: ${await responseError(r)}`)
         return
       }
+      const j = await r.json()
       setDeal(j.deal); setCalcs(j.calculations ?? []); setSiblings(j.siblings ?? []); setSiteLeads(j.siteLeads ?? [])
-      setStage(j.stage ?? null); setMoney(j.money ?? null)
-      setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '' })
+      setStage(j.stage ?? null); setMoney(j.money ?? null); setFunnelStages(j.funnelStages ?? null)
+      setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '', product: j.deal.product ?? '', price: j.deal.price != null ? String(j.deal.price) : '' })
       setError(null)
       loadDocs()      // документы и замер грузим сразу — блок замера виден без открытия вкладки
       loadPayments()  // оплаты — для вкладки «Деньги»
@@ -184,7 +198,7 @@ export default function DealPage() {
     setSaving(true)
     try {
       const r = await sendOrToast('Изменения сделки не сохранены', `/api/deals/${id}`,
-        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) },
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(deal?.system_of_record === 'app' ? form : { ...form, product: undefined, price: undefined }) },
         'Данные остались в форме — нажмите «Сохранить» ещё раз')
       if (r) { setEdit(false); await load() }
     } finally { setSaving(false) }
@@ -223,7 +237,7 @@ export default function DealPage() {
       const r = await sendOrToast(toArchive ? 'Сделка не убрана в архив' : 'Сделка не возвращена из архива', `/api/deals/${id}`,
         { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: toArchive }) })
       if (r) {
-        if (toArchive) window.location.assign('/deals/board')
+        if (toArchive) window.location.assign(inCrm ? '/crm/pipeline' : '/deals/board')
         else { toast.success('Сделка возвращена из архива', { detail: 'Она снова на доске сделок.' }); await load() }
       }
     } finally { setArchiving(false) }
@@ -307,21 +321,13 @@ export default function DealPage() {
     } finally { setNoteBusy(false) }
   }
 
-  // Дата следующего контакта — обещание менеджера. По ней доска считает
-  // просрочку: это точнее, чем «давно не трогали».
-  async function setNextContact(value: string) {
-    const r = await sendOrToast('Дата связи не сохранена', `/api/deals/${id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ next_contact_at: value || null }),
-    }, 'Выберите дату ещё раз')
-    if (r) await load()
-  }
-
   // Отказ — исход, а не удаление: причина остаётся в сделке.
   async function markLost(reason: string) {
-    const r = await sendOrToast('Отказ не записан', `/api/deals/${id}`, {
+    // Сделка приложения — через смену этапа: так отказ попадает в историю этапов.
+    const app = deal?.system_of_record === 'app'
+    const r = await sendOrToast('Отказ не записан', app ? `/api/crm/deals/${id}/stage` : `/api/deals/${id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lost: true, lost_reason: reason }),
+      body: JSON.stringify(app ? { lost: true, reason } : { lost: true, lost_reason: reason }),
     }, 'Выберите причину ещё раз')
     if (r) { setLostOpen(false); await load() }
   }
@@ -456,78 +462,108 @@ export default function DealPage() {
     window.location.assign('/kp')
   }
 
-  if (loading) return <div className="p-6 text-[13px] text-[#9a9a95]">Загрузка…</div>
+  if (loading) return (
+    <div role="status" aria-label="Загружаю сделку" className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
+      <Bar w={70} h={10} />
+      <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4 flex justify-between gap-4">
+        <div className="space-y-2.5 flex-1"><Bar w="40%" h={18} /><Bar w="60%" h={11} /><Bar w="30%" h={9} /></div>
+        <div className="space-y-2 flex flex-col items-end"><Bar w={110} h={18} /><Bar w={140} h={9} /></div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">{[104, 96, 76, 140, 110, 70].map((w, i) => <Bar key={i} w={w} h={28} className="rounded-md" />)}</div>
+      {[3, 2].map((n, i) => (
+        <div key={i} className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4 space-y-2.5">
+          <Bar w={120} h={9} />{Array.from({ length: n }, (_, j) => <Bar key={j} w={`${60 + j * 12}%`} h={11} />)}
+        </div>
+      ))}
+    </div>
+  )
   if (error || !deal) return (
     <div className="p-6">
-      <p className="text-[14px] font-semibold text-[#111110]">{error ?? 'Сделка не найдена'}</p>
-      <Link href="/deals" className="text-[13px] text-blue-600 hover:underline mt-2 inline-block">← К сделкам</Link>
+      <p className="text-[14px] font-semibold text-[var(--mg-label)]">{error ?? 'Сделка не найдена'}</p>
+      <div className="mt-2 flex items-center gap-3">
+        {error && !/Нет доступа|не найдена/.test(error) && <button onClick={load} className={BTN}>Повторить</button>}
+        <Link href={backHref} className="text-[13px] text-[var(--mg-blue)] hover:underline">{inCrm ? '← К воронке' : '← К сделкам'}</Link>
+      </div>
     </div>
   )
 
   const total = money?.value ?? 0
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-4">
-      <div className="text-[13px]"><Link href="/deals" className="text-[#9a9a95] hover:text-[#6b6b66]">← Сделки</Link></div>
+    <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
+      <div className="text-[13px]"><Link href={backHref} className="text-[var(--mg-label3)] hover:text-[var(--mg-label2)]">{inCrm ? '← Воронка' : '← Сделки'}</Link></div>
 
-      <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4">
+      <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-[20px] font-bold text-[#111110]">{deal.client_name || 'Без имени'}</h1>
-              {stage && <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${TONE[stage.tone]}`}>{stage.label}</span>}
-              {deal.source && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#f0f0ec] text-[#6b6b66]">{sourceLabel(deal.source)}</span>}
-              {deal.archived_at && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">В архиве</span>}
-              {deal.lost_at && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700">Отказ · {deal.lost_reason}</span>}
+              <h1 className="text-[20px] font-semibold text-[var(--mg-label)]">{deal.client_name || 'Без имени'}</h1>
+              {stage && <span className={`text-[11px] font-semibold px-1.5 py-px rounded ${TONE[stage.tone]}`}>{stage.label}</span>}
+              {deal.source && <span className="text-[11px] font-semibold px-1.5 py-px rounded bg-[var(--mg-fill2)] text-[var(--mg-label2)]">{sourceLabel(deal.source)}</span>}
+              {deal.archived_at && <span className="text-[11px] font-semibold px-1.5 py-px rounded bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]">В архиве</span>}
+              {deal.lost_at && <span className="text-[11px] font-semibold px-1.5 py-px rounded bg-[var(--mg-redBg)] text-[var(--mg-red)]">Отказ · {deal.lost_reason}</span>}
             </div>
-            <p className="text-[13px] text-[#6b6b66] mt-0.5 flex items-center gap-2 flex-wrap">
+            <p className="text-[13px] text-[var(--mg-label2)] mt-0.5 flex items-center gap-2 flex-wrap">
               {deal.phone && telHref(deal.phone) ? (
                 <>
-                  <a href={telHref(deal.phone)!} className="text-[#111110] font-medium hover:underline">{formatPhone(deal.phone)}</a>
+                  <a href={telHref(deal.phone)!} className="text-[var(--mg-label)] font-medium hover:underline">{formatPhone(deal.phone)}</a>
+                  <CallButton dealId={deal.id} phone={deal.phone} />
                   <a href={waHref(deal.phone)!} target="_blank" rel="noopener noreferrer"
-                    className="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[#e4e4e0] text-[#4b4b47] hover:border-[#2f8f5b] hover:text-[#2f8f5b] transition-colors">WhatsApp</a>
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[var(--mg-separator)] text-[var(--mg-label2)] hover:border-[var(--mg-green)] hover:text-[var(--mg-green)] transition-colors">WhatsApp</a>
                 </>
               ) : <span>телефон не указан</span>}
               {deal.address && <span>· {deal.address}</span>}
             </p>
-            <p className="text-[11px] text-[#9a9a95] mt-0.5">
+            <p className="text-[11px] text-[var(--mg-label3)] mt-0.5">
               создана {date(deal.created_at)}{deal.created_by_name ? ` · ${deal.created_by_name}` : ''}
               {deal.amo_lead_id ? ` · Amo: ${deal.amo_lead_id}` : ''}
             </p>
+            {deal.system_of_record === 'app' && funnelStages && (
+              <FunnelStage deal={deal} stages={funnelStages} onChanged={load} />
+            )}
           </div>
-          <div className="text-right">
-            <p className="text-[18px] font-bold font-mono text-[#111110]">{fmt(total)}</p>
+          <div className="flex w-full items-baseline gap-x-3 gap-y-0.5 flex-wrap border-t border-[var(--mg-separator)] pt-2 sm:block sm:w-auto sm:border-0 sm:pt-0 sm:text-right">
+            <p className="text-[20px] font-semibold tabular-nums text-[var(--mg-label)]">{fmt(total)}</p>
             {/* План и факт рядом: раньше «поступило» было во вкладке, а сколько
                 должен по договору — нигде. */}
             {!!money && money.value > 0 && (
-              <p className="text-[11px] text-[#9a9a95] mt-0.5">
+              <p className="text-[11px] text-[var(--mg-label3)] mt-0.5">
                 оплачено {fmt(money.paid)}{money.remaining > 0 ? ` · остаток ${fmt(money.remaining)}` : ' · закрыто'}
               </p>
             )}
-            <button onClick={() => setEdit(v => !v)} className="text-[12px] text-blue-600 hover:underline mt-1">
+            <button onClick={() => setEdit(v => !v)} className="ml-auto text-[12px] text-[var(--mg-blue)] hover:underline sm:ml-0 sm:mt-1">
               {edit ? 'Отмена' : 'Изменить'}
             </button>
           </div>
         </div>
 
         {edit && (
-          <div className="mt-3 pt-3 border-t border-[#f0f0ec] grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="mt-3 pt-3 border-t border-[var(--mg-separator)] grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input value={form.client_name} onChange={e => setForm(f => ({ ...f, client_name: e.target.value }))} placeholder="Клиент"
-              className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="Телефон"
-              className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             <input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} placeholder="Адрес объекта"
-              className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             <input value={form.amo_lead_id} onChange={e => setForm(f => ({ ...f, amo_lead_id: e.target.value }))} placeholder="ID сделки в AmoCRM (привязать вручную)"
-              className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             <select value={form.source} onChange={e => setForm(f => ({ ...f, source: e.target.value }))}
-              className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110] bg-white">
+              className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)] bg-[var(--mg-surface)]">
               <option value="">Источник не указан</option>
               {SOURCES.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
+            {deal.system_of_record === 'app' && <>
+              <select value={form.product} onChange={e => setForm(f => ({ ...f, product: e.target.value }))}
+                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)] bg-[var(--mg-surface)]">
+                <option value="">Изделие не указано</option>
+                {PRODUCTS.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <input value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} placeholder="Бюджет, ₽" inputMode="numeric"
+                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
+            </>}
             <div className="sm:col-span-2">
               <button onClick={save} disabled={saving}
-                className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
+                className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
                 {saving ? 'Сохраняю…' : 'Сохранить'}
               </button>
             </div>
@@ -536,61 +572,65 @@ export default function DealPage() {
       </div>
 
       {/* Действия по сделке — документы и замер делаются отсюда, клиент уже подставлен. */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5">
         {/* Расчёт В ЭТУ сделку: калькулятор получает её id, сохранённый расчёт
             привязывается сюда, а не разбирается авто-правилом по телефону. */}
         <Link href={`/calculator/build?deal=${id}`}
-          className="text-[13px] font-semibold px-4 py-2 rounded-lg border-2 border-[#111110] text-[#111110] hover:bg-[#f0f0ec]">
-          ⚡ Новый расчёт
+          className={`${BTN} max-md:h-8 font-semibold`}>
+          Новый расчёт
         </Link>
         <button onClick={makeKp} disabled={calcs.length === 0}
-          className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
-          📄 Сделать КП
+          className={`${BTN_PRI} max-md:h-8 font-semibold`}>
+          Сделать КП
         </button>
-        <Link href="/contracts" className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec]">
-          📝 Договор
+        {/* Договор — из КП этой сделки (клиент и сумма подставятся); есть договор — открыть его. */}
+        <Link href={docs?.contracts[0] ? `/contracts?edit=${docs.contracts[0].id}`
+            : docs?.kps[0] ? newContractHref(id, docs.kps[0].id, { name: deal.client_name, phone: deal.phone })
+            : '/contracts'}
+          className={`${BTN} max-md:h-8`}>
+          Договор
         </Link>
         <button onClick={() => setMeasureForm(f => f ? null : { kind: priorMeasure ? 'repeat' : 'new', address: deal.address ?? '', scope: '', visit_price: '', payer: '', measurer_fee: '', notes: '' })}
           disabled={measuring}
-          className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec] disabled:opacity-40">
-          📐 Отправить на замер
+          className={`${BTN} max-md:h-8`}>
+          Отправить на замер
         </button>
         <button onClick={loadKpCandidates} disabled={kpBusy}
-          className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec] disabled:opacity-40">
-          🔗 Подтянуть КП
+          className={`${BTN} max-md:h-8`}>
+          Подтянуть КП
         </button>
         {deal.lost_at ? (
           <button onClick={unLost}
-            className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec]">
-            ↩︎ Вернуть в работу
+            className={`${BTN} max-md:h-8`}>
+            Вернуть в работу
           </button>
         ) : (
           <button onClick={() => setLostOpen(v => !v)}
-            className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f0f0ec]">
-            ✕ Отказ
+            className={`${BTN} max-md:h-8 text-[var(--mg-red)]`}>
+            Отказ
           </button>
         )}
         <button onClick={toggleArchive} disabled={archiving}
-          className="text-[13px] font-medium px-4 py-2 rounded-lg border border-[#e4e4e0] text-[#9a9a95] hover:text-[#111110] hover:bg-[#f0f0ec] disabled:opacity-40 ml-auto">
-          {deal.archived_at ? '↩︎ Вернуть из архива' : '🗄 В архив'}
+          className={`${BTN_GHOST} max-md:h-8 ml-auto`}>
+          {deal.archived_at ? 'Вернуть из архива' : 'В архив'}
         </button>
       </div>
 
       {/* Заявка на замер: адрес, что мерить, цена выезда и гонорар замерщика — сразу здесь. */}
       {measureForm && (
-        <div className="bg-white border border-[#111110] rounded-2xl px-5 py-4 space-y-3">
+        <div className="bg-[var(--mg-surface)] border border-[var(--mg-tint)] rounded-lg px-5 py-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] font-semibold text-[#111110]">📐 Заявка на замер</p>
-            <button onClick={() => setMeasureForm(null)} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">Закрыть</button>
+            <p className="text-[13px] font-semibold text-[var(--mg-label)]">Заявка на замер</p>
+            <button onClick={() => setMeasureForm(null)} className="text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-label)]">Закрыть</button>
           </div>
           <div className="space-y-1">
             <div className="flex flex-wrap gap-2">
-              {([['new', '📐 Новый — объект, где ещё не были'], ['repeat', '🔁 Повторный — доснять или перемерить']] as const).map(([k, label]) => (
+              {([['new', 'Новый — объект, где ещё не были'], ['repeat', 'Повторный — доснять или перемерить']] as const).map(([k, label]) => (
                 <button key={k} type="button" onClick={() => setMeasureForm(f => f ? { ...f, kind: k } : f)}
-                  className={`text-[12px] rounded-lg px-3 py-1.5 border ${measureForm.kind === k ? 'bg-[#111110] text-white border-[#111110]' : 'bg-white border-[#e4e4e0] text-[#4b4b47] hover:bg-[#f5f5f3]'}`}>{label}</button>
+                  className={`text-[12px] rounded-lg px-3 py-1.5 border ${measureForm.kind === k ? 'bg-[var(--mg-tint)] text-[var(--mg-onTint)] border-[var(--mg-tint)]' : 'bg-[var(--mg-surface)] border-[var(--mg-separator)] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]'}`}>{label}</button>
               ))}
             </div>
-            <p className="text-[11px] text-[#9a9a95]">
+            <p className="text-[11px] text-[var(--mg-label3)]">
               {priorMeasure
                 ? `В этой сделке уже был замер${priorMeasure.scheduled_at ? ` ${date(priorMeasure.scheduled_at)}` : ''} — повторный привяжется к нему.`
                 : 'В этой сделке замеров ещё не было.'} Новые и повторные считаются раздельно.
@@ -605,24 +645,24 @@ export default function DealPage() {
               ['notes', 'Примечание', 'через кого связь, домофон, время', ''],
             ] as const).map(([k, label, ph, span]) => (
               <label key={k} className={`block ${span}`}>
-                <span className="text-[11px] font-semibold text-[#6b6b66] block mb-1">{label}</span>
+                <span className="text-[11px] font-semibold text-[var(--mg-label2)] block mb-1">{label}</span>
                 <input value={measureForm[k]} onChange={e => setMeasureForm(f => f ? { ...f, [k]: e.target.value } : f)} placeholder={ph}
                   inputMode={k === 'visit_price' || k === 'measurer_fee' ? 'numeric' : undefined}
-                  className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] outline-none focus:border-[#111110]" />
+                  className="w-full rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
               </label>
             ))}
             <label className="block sm:col-span-2">
-              <span className="text-[11px] font-semibold text-[#6b6b66] block mb-1">Что мерить — каждое изделие с новой строки</span>
+              <span className="text-[11px] font-semibold text-[var(--mg-label2)] block mb-1">Что мерить — каждое изделие с новой строки</span>
               <textarea value={measureForm.scope} onChange={e => setMeasureForm(f => f ? { ...f, scope: e.target.value } : f)} rows={3}
                 placeholder={'Душевая перегородка\nЗеркало с подсветкой'}
-                className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] outline-none focus:border-[#111110] resize-y" />
+                className="w-full rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)] resize-y" />
             </label>
           </div>
           {!(deal.address || '').trim() && measureForm.address.trim() && (
-            <p className="text-[11px] text-[#9a9a95]">Адрес запишется и в сделку.</p>
+            <p className="text-[11px] text-[var(--mg-label3)]">Адрес запишется и в сделку.</p>
           )}
           <button onClick={sendMeasure} disabled={measuring || !measureForm.address.trim()}
-            className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
+            className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
             {measuring ? 'Отправляю…' : 'Отправить на замер'}
           </button>
         </div>
@@ -630,25 +670,25 @@ export default function DealPage() {
 
       {/* Выбор свободного КП. Сначала совпавшие по телефону/имени, иначе последние. */}
       {kpPick && (
-        <div className="bg-white border border-[#111110] rounded-2xl px-5 py-4">
+        <div className="bg-[var(--mg-surface)] border border-[var(--mg-tint)] rounded-lg px-5 py-4">
           <div className="flex items-center justify-between gap-3 mb-2">
-            <p className="text-[13px] font-semibold text-[#111110]">Какое КП привязать к сделке</p>
-            <button onClick={() => setKpPick(null)} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">Закрыть</button>
+            <p className="text-[13px] font-semibold text-[var(--mg-label)]">Какое КП привязать к сделке</p>
+            <button onClick={() => setKpPick(null)} className="text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-label)]">Закрыть</button>
           </div>
           {kpPick.length === 0 ? (
-            <p className="text-[12px] text-[#9a9a95]">Свободных КП нет — все уже привязаны к сделкам.</p>
+            <p className="text-[12px] text-[var(--mg-label3)]">Свободных КП нет — все уже привязаны к сделкам.</p>
           ) : (
-            <div className="divide-y divide-[#f0f0ec]">
+            <div className="divide-y divide-[var(--mg-separator)]">
               {kpPick.map(k => (
                 <div key={k.id} className="py-2 flex items-center justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
-                    <p className="text-[13px] text-[#111110] truncate">
+                    <p className="text-[13px] text-[var(--mg-label)] truncate">
                       {k.number} · {k.client_name || 'без имени'}{k.client_phone ? ` · ${formatPhone(k.client_phone)}` : ''}
                     </p>
-                    <p className="text-[11px] text-[#9a9a95]">{date(k.created_at)} · {fmt(Number(k.total) || 0)}{k.manager_name ? ` · ${k.manager_name}` : ''}</p>
+                    <p className="text-[11px] text-[var(--mg-label3)]">{date(k.created_at)} · {fmt(Number(k.total) || 0)}{k.manager_name ? ` · ${k.manager_name}` : ''}</p>
                   </div>
                   <button onClick={() => attachKp(k.id)} disabled={kpBusy}
-                    className="text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
+                    className="text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
                     Привязать
                   </button>
                 </div>
@@ -659,68 +699,63 @@ export default function DealPage() {
       )}
 
       {lostOpen && !deal.lost_at && (
-        <div className="bg-white border border-[#111110] rounded-2xl px-5 py-4">
-          <p className="text-[13px] font-semibold text-[#111110] mb-2">Почему отказ?</p>
+        <div className="bg-[var(--mg-surface)] border border-[var(--mg-tint)] rounded-lg px-5 py-4">
+          <p className="text-[13px] font-semibold text-[var(--mg-label)] mb-2">Почему отказ?</p>
           <div className="flex flex-wrap gap-1.5">
-            {LOST_REASONS.map(r => (
+            {LOSS_REASONS.map(r => (
               <button key={r} onClick={() => markLost(r)}
-                className="text-[12.5px] px-3 py-1.5 rounded-lg border border-[#e4e4e0] text-[#111110] hover:border-[#111110] transition-colors">
+                className="text-[12.5px] px-3 py-1.5 rounded-lg border border-[var(--mg-separator)] text-[var(--mg-label)] hover:border-[var(--mg-tint)] transition-colors">
                 {r}
               </button>
             ))}
           </div>
-          <p className="text-[11.5px] text-[#9a9a95] mt-2">Сделка уйдёт с доски в «Отказы» вместе с причиной. Вернуть можно в любой момент.</p>
+          <p className="text-[11.5px] text-[var(--mg-label3)] mt-2">Сделка уйдёт с доски в «Отказы» вместе с причиной. Вернуть можно в любой момент.</p>
         </div>
       )}
 
       {/* Что дальше: обещание перезвонить + о чём договорились. Доска умеет
           сказать «тишина 12 дней», но не «обещал перезвонить в понедельник». */}
-      <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4 space-y-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">Что дальше</p>
-          <div className="flex items-center gap-2">
-            <label className="text-[12px] text-[#6b6b66]">Связаться</label>
-            <input type="date" value={deal.next_contact_at ?? ''} onChange={e => setNextContact(e.target.value)}
-              className="border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] outline-none focus:border-[#111110]" />
-            {deal.next_contact_at && (
-              <button onClick={() => setNextContact('')} className="text-[12px] text-[#9a9a95] hover:text-[#111110]">убрать</button>
-            )}
-          </div>
-        </div>
-
+      <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4 space-y-3">
+        <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} />
+        <p className="pt-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">Заметки</p>
         <div className="flex items-start gap-2">
           <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={2}
             placeholder="О чём договорились, что обещали, что мешает купить"
-            className="flex-1 border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] outline-none focus:border-[#111110] resize-y" />
+            className="flex-1 border border-[var(--mg-separator)] rounded-lg px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)] resize-y" />
           <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
-            className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
+            className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
             {noteBusy ? '…' : 'Записать'}
           </button>
         </div>
 
         {loadErr.notes && <LoadError what="записи по сделке" reason={loadErr.notes} className="" />}
         {notes.length > 0 && (
-          <div className="divide-y divide-[#f0f0ec]">
+          <div className="divide-y divide-[var(--mg-separator)]">
             {notes.map(n => (
               <div key={n.id} className="py-2">
-                <p className="text-[13px] text-[#111110] whitespace-pre-wrap">{n.text}</p>
-                <p className="text-[11px] text-[#9a9a95] mt-0.5">{date(n.created_at)}{n.author_name ? ` · ${n.author_name}` : ''}</p>
+                <p className="text-[13px] text-[var(--mg-label)] whitespace-pre-wrap">{n.text}</p>
+                <p className="text-[11px] text-[var(--mg-label3)] mt-0.5">{date(n.created_at)}{n.author_name ? ` · ${n.author_name}` : ''}</p>
               </div>
             ))}
           </div>
         )}
       </div>
 
+      {/* 10.4: звонки, переписка и этапы — одной лентой, без похода во «Входящие» и amo. */}
+      <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4">
+        <DealFeed dealId={deal.id} reloadKey={deal.updated_at} />
+      </div>
+
       {/* Ш3: что клиент собрал в 3D-конструкторе на сайте — открывается тем же расчётом. */}
       {siteLeads.length > 0 && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-3 space-y-1.5">
-          <p className="text-[11px] uppercase tracking-wide text-[#9a9a95] font-semibold">Заявки с сайта — {siteLeads.length}</p>
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-3 space-y-1.5">
+          <p className="text-[11px] uppercase tracking-wide text-[var(--mg-label3)] font-semibold">Заявки с сайта — {siteLeads.length}</p>
           {siteLeads.map(l => (
             <div key={l.id} className="flex items-center justify-between gap-3 text-[13px]">
-              <span className="text-[#111110] min-w-0">{l.line ?? 'состав не передан'}<span className="text-[#9a9a95]"> · {date(l.created_at)}</span></span>
+              <span className="text-[var(--mg-label)] min-w-0">{l.line ?? 'состав не передан'}<span className="text-[var(--mg-label3)]"> · {date(l.created_at)}</span></span>
               {l.line && (
                 <Link href={`/calculator/build?lead=${l.id}`}
-                  className="shrink-0 text-[12px] font-medium px-2.5 py-1 rounded-lg border border-[#111110] text-[#111110] hover:bg-[#f0f0ec]">
+                  className="shrink-0 text-[12px] font-medium px-2.5 py-1 rounded-lg border border-[var(--mg-tint)] text-[var(--mg-label)] hover:bg-[var(--mg-fill2)]">
                   Открыть в «Расчёте»
                 </Link>
               )}
@@ -731,14 +766,14 @@ export default function DealPage() {
 
       {/* Другие сделки этого клиента: у одного человека может быть несколько объектов. */}
       {siblings.length > 0 && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-3">
-          <p className="text-[11px] uppercase tracking-wide text-[#9a9a95] font-semibold mb-1.5">Другие сделки клиента — {siblings.length}</p>
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-3">
+          <p className="text-[11px] uppercase tracking-wide text-[var(--mg-label3)] font-semibold mb-1.5">Другие сделки клиента — {siblings.length}</p>
           <div className="flex flex-wrap gap-1.5">
             {siblings.map(sb => (
-              <Link key={sb.id} href={`/deal/${sb.id}`}
-                className="text-[12px] px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#111110] hover:border-[#111110] transition-colors">
+              <Link key={sb.id} href={`${dealBase}/${sb.id}`}
+                className="text-[12px] px-2.5 py-1 rounded-lg border border-[var(--mg-separator)] text-[var(--mg-label)] hover:border-[var(--mg-tint)] transition-colors">
                 {sb.address || sb.client_name || `сделка #${sb.id}`}
-                <span className="text-[#9a9a95]"> · {date(sb.created_at)}{sb.archived_at ? ' · архив' : ''}</span>
+                <span className="text-[var(--mg-label3)]"> · {date(sb.created_at)}{sb.archived_at ? ' · архив' : ''}</span>
               </Link>
             ))}
           </div>
@@ -747,38 +782,38 @@ export default function DealPage() {
 
       {/* Замер — состояние возвращается сюда через deal_id; файл прикладывается тут же. */}
       {loadErr.docs && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl">
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]">
           <LoadError what="документы и замер" reason={loadErr.docs} />
         </div>
       )}
       {docs && docs.measures.length > 0 && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl px-5 py-4 space-y-2">
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4 space-y-2">
           {docs.measures.map(m => {
-            const st = MEASURE_STATUS[m.status] ?? { label: m.status, tone: 'bg-[#f0f0ec] text-[#6b6b66]', emoji: '📐' }
+            const st = MEASURE_STATUS[m.status] ?? { label: m.status, tone: 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]' }
             return (
               <div key={m.id} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-full ${st.tone}`}>{st.emoji} {st.label}{m.is_repeat ? ' · 🔁 повторный' : ''}</span>
-                  <span className="text-[11px] text-[#9a9a95]">
+                  <span className={`text-[12px] font-semibold px-1.5 py-px rounded ${st.tone}`}>{st.label}{m.is_repeat ? ' · повторный' : ''}</span>
+                  <span className="text-[11px] text-[var(--mg-label3)]">
                     {m.scheduled_at ? `на ${date(m.scheduled_at)}` : date(m.created_at)}{m.measurer_name ? ` · ${m.measurer_name}` : ''}
                   </span>
                 </div>
-                {m.scope && <p className="text-[12px] text-[#6b6b66] whitespace-pre-line">{m.scope}</p>}
-                <p className="text-[12px] text-[#6b6b66]">
+                {m.scope && <p className="text-[12px] text-[var(--mg-label2)] whitespace-pre-line">{m.scope}</p>}
+                <p className="text-[12px] text-[var(--mg-label2)]">
                   Выезд {Number(m.visit_price) > 0 ? `${Number(m.visit_price).toLocaleString('ru-RU')} ₽` : 'цена не указана'}
-                  {m.actual_price != null && <> → <b className="text-[#111110]">{Number(m.actual_price).toLocaleString('ru-RU')} ₽</b>{m.price_note ? ` (замерщик: ${m.price_note})` : ''}</>}
+                  {m.actual_price != null && <> → <b className="text-[var(--mg-label)]">{Number(m.actual_price).toLocaleString('ru-RU')} ₽</b>{m.price_note ? ` (замерщик: ${m.price_note})` : ''}</>}
                   {m.visit_payment && <> · {PAYMENT_LABEL[m.visit_payment]}</>}
                 </p>
-                {m.result_note && <p className="text-[12px] text-[#111110] whitespace-pre-line">📝 Итог замера: {m.result_note}</p>}
-                {m.status === 'cancelled' && m.cancel_reason && <p className="text-[12px] text-[#6b6b66]">✕ Почему отменён: {m.cancel_reason}{m.cancelled_by_name ? ` — ${m.cancelled_by_name}` : ''}</p>}
+                {m.result_note && <p className="text-[12px] text-[var(--mg-label)] whitespace-pre-line">Итог замера: {m.result_note}</p>}
+                {m.status === 'cancelled' && m.cancel_reason && <p className="text-[12px] text-[var(--mg-label2)]">Почему отменён: {m.cancel_reason}{m.cancelled_by_name ? ` — ${m.cancelled_by_name}` : ''}</p>}
                 {Array.isArray(m.photos) && m.photos.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {m.photos.map((u, i) => (
-                      <a key={i} href={u} target="_blank" rel="noopener noreferrer" className="text-[12px] text-blue-600 hover:underline">📎 файл {i + 1}</a>
+                      <a key={i} href={u} target="_blank" rel="noopener noreferrer" className="text-[12px] text-[var(--mg-blue)] hover:underline">файл {i + 1}</a>
                     ))}
                   </div>
                 )}
-                <label className="inline-block text-[12px] text-blue-600 hover:underline cursor-pointer">
+                <label className="inline-block text-[12px] text-[var(--mg-blue)] hover:underline cursor-pointer">
                   + приложить файл замера
                   <input type="file" accept="image/*,application/pdf" className="hidden"
                     onChange={e => { const f = e.target.files?.[0]; if (f) attachMeasure(m.id, f); e.target.value = '' }} />
@@ -790,38 +825,38 @@ export default function DealPage() {
       )}
 
       {/* Вкладки */}
-      <div className="flex gap-1 border-b border-[#e4e4e0]">
+      <div className="flex gap-1 border-b border-[var(--mg-separator)]">
         {([['calcs', `Расчёты (${calcs.length})`], ['docs', `Документы${docs ? ` (${docs.kps.length + docs.contracts.length})` : ''}`], ['money', 'Деньги']] as const).map(([k, label]) => (
           <button key={k} onClick={() => openTab(k)}
-            className={`text-[13px] px-4 py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[#111110] text-[#111110] font-semibold' : 'border-transparent text-[#9a9a95] hover:text-[#6b6b66]'}`}>
+            className={`text-[13px] px-4 py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[var(--mg-tint)] text-[var(--mg-label)] font-semibold' : 'border-transparent text-[var(--mg-label3)] hover:text-[var(--mg-label2)]'}`}>
             {label}
           </button>
         ))}
       </div>
 
       {tab === 'calcs' && (
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden">
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] overflow-hidden">
           {calcs.length === 0 ? (
-            <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Пока нет расчётов по этой сделке.</p>
+            <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Пока нет расчётов по этой сделке.</p>
           ) : (
-            <div className="divide-y divide-[#f0f0ec]">
+            <div className="divide-y divide-[var(--mg-separator)]">
               {calcs.map((c, i) => (
                 <div key={c.id} className="px-5 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[13px] text-[#111110]">{PRODUCT[c.product_type] ?? c.product_type}</span>
-                      <span className="text-[10px] text-[#9a9a95] bg-[#f5f5f3] px-1.5 py-0.5 rounded">{CALC_STATUS[c.status] ?? c.status}</span>
-                      {i === 0 && calcs.length > 1 && <span className="text-[10px] text-[#9a9a95]">первичный</span>}
-                      {c.parent_calc_id && <span className="text-[10px] text-blue-600">пересчёт</span>}
+                      <span className="text-[13px] text-[var(--mg-label)]">{PRODUCT[c.product_type] ?? c.product_type}</span>
+                      <span className="text-[10px] text-[var(--mg-label3)] bg-[var(--mg-fill2)] px-1.5 py-0.5 rounded">{CALC_STATUS[c.status] ?? c.status}</span>
+                      {i === 0 && calcs.length > 1 && <span className="text-[10px] text-[var(--mg-label3)]">первичный</span>}
+                      {c.parent_calc_id && <span className="text-[10px] text-[var(--mg-blue)]">пересчёт</span>}
                     </div>
-                    <p className="text-[11px] text-[#9a9a95] mt-0.5">{date(c.created_at)}</p>
+                    <p className="text-[11px] text-[var(--mg-label3)] mt-0.5">{date(c.created_at)}</p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-[13px] font-semibold font-mono text-[#111110] whitespace-nowrap">{fmt(Number(c.final_price) || 0)}</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-[var(--mg-label)] whitespace-nowrap">{fmt(Number(c.final_price) || 0)}</span>
                     {c.product_type === 'quick' && (
-                      <button onClick={() => reopenQuick(c)} className="text-[12px] text-blue-600 hover:underline whitespace-nowrap">Открыть</button>
+                      <button onClick={() => reopenQuick(c)} className="text-[12px] text-[var(--mg-blue)] hover:underline whitespace-nowrap">Открыть</button>
                     )}
-                    <button onClick={() => detach(c.id)} title="Убрать из сделки" className="text-[#c4c4be] hover:text-red-500">✕</button>
+                    <button onClick={() => detach(c.id)} title="Убрать из сделки" className="text-[var(--mg-label3)] hover:text-[var(--mg-red)]">✕</button>
                   </div>
                 </div>
               ))}
@@ -832,21 +867,37 @@ export default function DealPage() {
 
       {tab === 'docs' && (
         <div className="space-y-4">
-          <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden divide-y divide-[#f0f0ec]">
-            {docs === null ? (loadErr.docs ? <LoadError what="документы" reason={loadErr.docs} /> : <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Загрузка…</p>)
+          {docs && (
+            <DealDocuments
+              dealId={id}
+              client={{ name: deal.client_name, phone: deal.phone }}
+              kps={docs.kps} contracts={docs.contracts} invoices={invoices} money={money}
+              won={!!deal.won_at}
+              canMakeKp={calcs.length > 0}
+              onMakeKp={makeKp}
+              onIssueInvoice={() => { setTab('money'); setInvOpen(true) }}
+            />
+          )}
+          {/* Передача сметчику: пакет из CRM → смета от ИП (40% / 30%) → черновик КП в этой сделке. */}
+          <DealSmeta dealId={id} onKp={() => { loadDocs(); loadFiles() }} />
+          {docs && (docs.kps.length + docs.contracts.length) > 0 && (
+            <p className="text-[12px] font-semibold text-[var(--mg-label3)] uppercase tracking-wider px-1">Все версии</p>
+          )}
+          <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] overflow-hidden divide-y divide-[var(--mg-separator)]">
+            {docs === null ? (loadErr.docs ? <LoadError what="документы" reason={loadErr.docs} /> : <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Загрузка…</p>)
             : (docs.kps.length === 0 && docs.contracts.length === 0) ? (
-              <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Пока нет документов. Нажмите «Сделать КП» — клиент и позиции подставятся из сделки.</p>
+              <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Пока нет документов. Нажмите «Сделать КП» — клиент и позиции подставятся из сделки.</p>
             ) : (
               <>
                 {docs.kps.map(d => (
                   <div key={`kp${d.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
-                    <div><span className="text-[13px] text-[#111110]">📄 КП №{d.number}</span>
-                      <p className="text-[11px] text-[#9a9a95]">{date(d.created_at)} · {DOC_STATUS[d.status] ?? d.status}{d.manager_name ? ` · ${d.manager_name}` : ''}</p></div>
+                    <div><span className="text-[13px] text-[var(--mg-label)]">КП №{d.number}</span>
+                      <p className="text-[11px] text-[var(--mg-label3)]">{date(d.created_at)} · {DOC_STATUS[d.status] ?? d.status}{d.manager_name ? ` · ${d.manager_name}` : ''}</p></div>
                     <div className="flex items-center gap-3">
-                      <span className="text-[13px] font-semibold font-mono">{fmt(Number(d.total) || 0)}</span>
-                      <Link href={`/kp/${d.id}/print`} className="text-[12px] text-[#6b6b66] hover:underline whitespace-nowrap">Открыть</Link>
+                      <span className="text-[13px] font-semibold tabular-nums">{fmt(Number(d.total) || 0)}</span>
+                      <Link href={`/kp/${d.id}/print`} className="text-[12px] text-[var(--mg-label2)] hover:underline whitespace-nowrap">Открыть</Link>
                       {/* Итоговое КП — правкой этого (не заново): откроется на редактирование. */}
-                      <Link href={`/kp?edit=${d.id}`} className="text-[12px] text-blue-600 hover:underline whitespace-nowrap">Изменить</Link>
+                      <Link href={`/kp?edit=${d.id}`} className="text-[12px] text-[var(--mg-blue)] hover:underline whitespace-nowrap">Изменить</Link>
                     </div>
                   </div>
                 ))}
@@ -854,13 +905,13 @@ export default function DealPage() {
                     Без явной ссылки менеджер ищет его в документах и не находит. */}
                 {docs.contracts.map(d => (
                   <div key={`c${d.id}`} className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
-                    <div><span className="text-[13px] text-[#111110]">📝 Договор №{d.number}</span>
-                      <p className="text-[11px] text-[#9a9a95]">{date(d.created_at)} · {DOC_STATUS[d.status] ?? d.status}{d.kp_id ? ` · из КП` : ''}</p></div>
+                    <div><span className="text-[13px] text-[var(--mg-label)]">Договор №{d.number}</span>
+                      <p className="text-[11px] text-[var(--mg-label3)]">{date(d.created_at)} · {DOC_STATUS[d.status] ?? d.status}{d.kp_id ? ` · из КП` : ''}</p></div>
                     <span className="flex items-center gap-3">
-                      <Link href={`/contracts/${d.id}/print`} className="text-[12px] text-blue-600 hover:underline">Договор</Link>
-                      <Link href={`/contracts/${d.id}/print?doc=invoice`} className="text-[12px] text-blue-600 hover:underline">Счёт</Link>
-                      <Link href={`/contracts/${d.id}/print?doc=act`} className="text-[12px] text-blue-600 hover:underline">Акт</Link>
-                      <span className="text-[13px] font-semibold font-mono">{fmt(Number(d.total) || 0)}</span>
+                      <Link href={`/contracts/${d.id}/print`} className="text-[12px] text-[var(--mg-blue)] hover:underline">Договор</Link>
+                      <Link href={`/contracts/${d.id}/print?doc=invoice`} className="text-[12px] text-[var(--mg-blue)] hover:underline">Счёт</Link>
+                      <Link href={`/contracts/${d.id}/print?doc=act`} className="text-[12px] text-[var(--mg-blue)] hover:underline">Акт</Link>
+                      <span className="text-[13px] font-semibold tabular-nums">{fmt(Number(d.total) || 0)}</span>
                     </span>
                   </div>
                 ))}
@@ -869,28 +920,28 @@ export default function DealPage() {
           </div>
 
           {/* Чертёж и файлы сделки — видны менеджеру (и цеху по роли). */}
-          <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden">
-            <div className="px-5 py-3 border-b border-[#f0f0ec] flex items-center justify-between">
-              <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">Чертёж и файлы</p>
-              <label className="text-[12px] text-blue-600 hover:underline cursor-pointer">
+          <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] overflow-hidden">
+            <div className="px-5 py-3 border-b border-[var(--mg-separator)] flex items-center justify-between">
+              <p className="text-[12px] font-semibold text-[var(--mg-label3)] uppercase tracking-wider">Чертёж и файлы</p>
+              <label className="text-[12px] text-[var(--mg-blue)] hover:underline cursor-pointer">
                 + приложить
                 <input type="file" accept="image/*,application/pdf" className="hidden"
                   onChange={e => { const f = e.target.files?.[0]; if (f) uploadFile(f); e.target.value = '' }} />
               </label>
             </div>
             {loadErr.files ? <LoadError what="файлы" reason={loadErr.files} />
-            : files === null ? <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Загрузка…</p>
-            : files.length === 0 ? <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Файлов нет. Приложите чертёж — он будет виден в сделке.</p>
+            : files === null ? <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Загрузка…</p>
+            : files.length === 0 ? <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Файлов нет. Приложите чертёж — он будет виден в сделке.</p>
             : (
-              <div className="divide-y divide-[#f0f0ec]">
+              <div className="divide-y divide-[var(--mg-separator)]">
                 {files.map(f => (
                   <div key={f.id} className="px-5 py-3 flex items-center justify-between gap-3">
-                    <a href={f.url} target="_blank" rel="noopener noreferrer" className="text-[13px] text-blue-600 hover:underline truncate">
-                      📐 {f.name || 'файл'}
+                    <a href={f.url} target="_blank" rel="noopener noreferrer" className="text-[13px] text-[var(--mg-blue)] hover:underline truncate">
+                      {f.name || 'файл'}
                     </a>
                     <div className="flex items-center gap-3">
-                      <span className="text-[11px] text-[#9a9a95] whitespace-nowrap">{date(f.created_at)}{f.uploaded_by_name ? ` · ${f.uploaded_by_name}` : ''}</span>
-                      <button onClick={() => deleteFile(f.id)} title="Удалить" className="text-[#c4c4be] hover:text-red-500">✕</button>
+                      <span className="text-[11px] text-[var(--mg-label3)] whitespace-nowrap">{date(f.created_at)}{f.uploaded_by_name ? ` · ${f.uploaded_by_name}` : ''}</span>
+                      <button onClick={() => deleteFile(f.id)} title="Удалить" className="text-[var(--mg-label3)] hover:text-[var(--mg-red)]">✕</button>
                     </div>
                   </div>
                 ))}
@@ -904,37 +955,37 @@ export default function DealPage() {
         <>
         {/* Счета: отдельная запись со своим номером и суммой. Статус «оплачен»
             выводится из привязанных оплат, а не ставится галочкой. */}
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden mb-4">
-          <div className="px-5 py-3 border-b border-[#f0f0ec] flex items-center justify-between gap-3">
-            <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">Счета</p>
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] overflow-hidden mb-4">
+          <div className="px-5 py-3 border-b border-[var(--mg-separator)] flex items-center justify-between gap-3">
+            <p className="text-[12px] font-semibold text-[var(--mg-label3)] uppercase tracking-wider">Счета</p>
             <button onClick={() => setInvOpen(v => !v)}
-              className="text-[12.5px] font-semibold px-3 py-1.5 rounded-lg border border-[#111110] text-[#111110] hover:bg-[#111110] hover:text-white transition-colors">
+              className="text-[12.5px] font-semibold px-3 py-1.5 rounded-lg border border-[var(--mg-tint)] text-[var(--mg-label)] hover:bg-[var(--mg-tint)] hover:text-[var(--mg-onTint)] transition-colors">
               {invOpen ? 'Отмена' : '+ Выставить счёт'}
             </button>
           </div>
 
           {invOpen && (
-            <div className="px-5 py-3 bg-[#fafaf9] border-b border-[#f0f0ec] grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-end">
+            <div className="px-5 py-3 bg-[var(--mg-fill2)] border-b border-[var(--mg-separator)] grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-end">
               <div>
-                <label className="block text-[10px] text-[#9a9a95] mb-1">За что</label>
+                <label className="block text-[10px] text-[var(--mg-label3)] mb-1">За что</label>
                 <select value={invForm.purpose} onChange={e => setInvForm(f => ({ ...f, purpose: e.target.value }))}
-                  className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] bg-white outline-none focus:border-[#111110]">
+                  className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] bg-[var(--mg-surface)] outline-none focus:border-[var(--mg-tint)]">
                   {Object.entries(INVOICE_PURPOSE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] text-[#9a9a95] mb-1">Сумма, ₽</label>
+                <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Сумма, ₽</label>
                 <input value={invForm.amount} onChange={e => setInvForm(f => ({ ...f, amount: e.target.value }))} inputMode="numeric"
                   placeholder={money?.remaining ? String(money.remaining) : '0'}
-                  className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                  className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] tabular-nums outline-none focus:border-[var(--mg-tint)]" />
               </div>
               <div>
-                <label className="block text-[10px] text-[#9a9a95] mb-1">Оплатить до</label>
+                <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Оплатить до</label>
                 <input type="date" value={invForm.due_at} onChange={e => setInvForm(f => ({ ...f, due_at: e.target.value }))}
-                  className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+                  className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
               </div>
               <button onClick={createInvoice} disabled={invBusy || !(Number(String(invForm.amount).replace(/[^\d.]/g, '')) > 0)}
-                className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
+                className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
                 {invBusy ? '…' : 'Выставить'}
               </button>
             </div>
@@ -942,29 +993,29 @@ export default function DealPage() {
 
           {loadErr.invoices ? <LoadError what="счета" reason={loadErr.invoices} />
           : invoices.length === 0 ? (
-            <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Счетов нет. Выставьте счёт на предоплату, остаток или монтаж — оплата будет закрывать его.</p>
+            <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Счетов нет. Выставьте счёт на предоплату, остаток или монтаж — оплата будет закрывать его.</p>
           ) : (
-            <div className="divide-y divide-[#f0f0ec]">
+            <div className="divide-y divide-[var(--mg-separator)]">
               {invoices.map(inv => (
                 <div key={inv.id} className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
-                    <p className="text-[13px] text-[#111110]">
-                      🧾 Счёт {inv.number} · {INVOICE_PURPOSE[inv.purpose] ?? inv.purpose}
-                      {inv.state === 'paid' && <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">оплачен</span>}
-                      {inv.state === 'cancelled' && <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#f0f0ec] text-[#6b6b66]">отменён</span>}
+                    <p className="text-[13px] text-[var(--mg-label)]">
+                      Счёт {inv.number} · {INVOICE_PURPOSE[inv.purpose] ?? inv.purpose}
+                      {inv.state === 'paid' && <span className="ml-2 text-[11px] font-semibold px-1.5 py-px rounded bg-[var(--mg-greenBg)] text-[var(--mg-green)]">оплачен</span>}
+                      {inv.state === 'cancelled' && <span className="ml-2 text-[11px] font-semibold px-1.5 py-px rounded bg-[var(--mg-fill2)] text-[var(--mg-label2)]">отменён</span>}
                       {inv.state === 'issued' && inv.due_at && inv.due_at < new Date().toISOString().slice(0, 10) && (
-                        <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700">просрочен</span>
+                        <span className="ml-2 text-[11px] font-semibold px-1.5 py-px rounded bg-[var(--mg-redBg)] text-[var(--mg-red)]">просрочен</span>
                       )}
                     </p>
-                    <p className="text-[11px] text-[#9a9a95]">
+                    <p className="text-[11px] text-[var(--mg-label3)]">
                       от {date(inv.issued_at)}{inv.due_at ? ` · оплатить до ${date(inv.due_at)}` : ''}
                       {inv.paid > 0 && inv.state !== 'paid' ? ` · оплачено ${fmt(inv.paid)} из ${fmt(inv.amount)}` : ''}
                     </p>
                   </div>
                   <span className="flex items-center gap-3">
-                    <span className="text-[13px] font-semibold font-mono text-[#111110]">{fmt(inv.amount)}</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-[var(--mg-label)]">{fmt(inv.amount)}</span>
                     {inv.state === 'issued' && (
-                      <button onClick={() => cancelInvoice(inv.id)} className="text-[12px] text-[#9a9a95] hover:text-red-600">отменить</button>
+                      <button onClick={() => cancelInvoice(inv.id)} className="text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-red)]">отменить</button>
                     )}
                   </span>
                 </div>
@@ -973,37 +1024,37 @@ export default function DealPage() {
           )}
         </div>
 
-        <div className="bg-white border border-[#e4e4e0] rounded-2xl overflow-hidden">
+        <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] overflow-hidden">
           {/* Оплаты прямо на сделке. Сумма свободная (не из %), отметок одного вида может
               быть несколько, дата — поступления денег (не записи). */}
-          <div className="px-5 py-3 border-b border-[#f0f0ec] flex items-center justify-between">
-            <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">Оплаты</p>
+          <div className="px-5 py-3 border-b border-[var(--mg-separator)] flex items-center justify-between">
+            <p className="text-[12px] font-semibold text-[var(--mg-label3)] uppercase tracking-wider">Оплаты</p>
             {/* План и факт рядом: «поступило» без «сколько должен» не отвечает на
                 главный вопрос — сколько ещё ждать с клиента. */}
             {money && money.value > 0 ? (
-              <p className="text-[12.5px] font-mono text-[#4b4b47]">
-                по договору <b className="text-[#111110]">{fmt(money.value)}</b> · оплачено {fmt(money.paid)}
+              <p className="text-[12.5px] tabular-nums text-[var(--mg-label2)]">
+                по договору <b className="text-[var(--mg-label)]">{fmt(money.value)}</b> · оплачено {fmt(money.paid)}
                 {money.remaining > 0
-                  ? <> · остаток <b className="text-[#c2410c]">{fmt(money.remaining)}</b></>
-                  : <span className="text-emerald-700"> · закрыто</span>}
+                  ? <> · остаток <b className="text-[var(--mg-orange)]">{fmt(money.remaining)}</b></>
+                  : <span className="text-[var(--mg-green)]"> · закрыто</span>}
               </p>
             ) : payments && payments.length > 0 ? (
-              <p className="text-[13px] font-semibold font-mono text-[#111110]">
+              <p className="text-[13px] font-semibold tabular-nums text-[var(--mg-label)]">
                 поступило {fmt(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0))}
               </p>
             ) : null}
           </div>
 
           {loadErr.payments ? <LoadError what="оплаты" reason={loadErr.payments} />
-          : payments === null ? <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Загрузка…</p>
-          : payments.length === 0 ? <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Оплат пока нет. Отметьте предоплату, остаток или остаток за монтаж ниже.</p>
+          : payments === null ? <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Загрузка…</p>
+          : payments.length === 0 ? <p className="px-5 py-4 text-[13px] text-[var(--mg-label3)]">Оплат пока нет. Отметьте предоплату, остаток или остаток за монтаж ниже.</p>
           : (
-            <div className="divide-y divide-[#f0f0ec]">
+            <div className="divide-y divide-[var(--mg-separator)]">
               {payments.map(p => (
                 <div key={p.id} className="px-5 py-3 flex items-center justify-between gap-3">
                   <div>
-                    <span className="text-[13px] text-[#111110]">{payLabel(p.kind)}</span>
-                    <p className="text-[11px] text-[#9a9a95]">
+                    <span className="text-[13px] text-[var(--mg-label)]">{payLabel(p.kind)}</span>
+                    <p className="text-[11px] text-[var(--mg-label3)]">
                       {date(p.paid_at)}{p.entered_by_name ? ` · ${p.entered_by_name}` : ''}
                       {/* Видно, какой счёт закрыла оплата — иначе счета и деньги живут порознь. */}
                       {p.invoice_id && invoices.find(i => i.id === p.invoice_id)
@@ -1011,8 +1062,8 @@ export default function DealPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-[13px] font-semibold font-mono text-[#111110]">{fmt(Number(p.amount) || 0)}</span>
-                    <button onClick={() => deletePayment(p.id)} title="Удалить" className="text-[#c4c4be] hover:text-red-500">✕</button>
+                    <span className="text-[13px] font-semibold tabular-nums text-[var(--mg-label)]">{fmt(Number(p.amount) || 0)}</span>
+                    <button onClick={() => deletePayment(p.id)} title="Удалить" className="text-[var(--mg-label3)] hover:text-[var(--mg-red)]">✕</button>
                   </div>
                 </div>
               ))}
@@ -1020,25 +1071,25 @@ export default function DealPage() {
           )}
 
           {/* Добавить оплату */}
-          <div className="px-5 py-3 border-t border-[#f0f0ec] bg-[#fafaf9] grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 items-end">
+          <div className="px-5 py-3 border-t border-[var(--mg-separator)] bg-[var(--mg-fill2)] grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 items-end">
             <div>
-              <label className="block text-[10px] text-[#9a9a95] mb-1">Вид</label>
+              <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Вид</label>
               <select value={payForm.kind} onChange={e => setPayForm(f => ({ ...f, kind: e.target.value }))}
-                className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] bg-white outline-none focus:border-[#111110]">
+                className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] bg-[var(--mg-surface)] outline-none focus:border-[var(--mg-tint)]">
                 {PAY_KIND.map(k => <option key={k.key} value={k.key}>{k.label}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-[10px] text-[#9a9a95] mb-1">Сумма, ₽</label>
+              <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Сумма, ₽</label>
               <input value={payForm.amount} onChange={e => setPayForm(f => ({ ...f, amount: e.target.value }))} inputMode="numeric" placeholder="0"
-                className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] tabular-nums outline-none focus:border-[var(--mg-tint)]" />
             </div>
             {/* Какой счёт закрывает эта оплата. Без счёта — просто деньги по сделке. */}
             {invoices.some(i => i.state === 'issued') && (
               <div className="sm:col-span-2">
-                <label className="block text-[10px] text-[#9a9a95] mb-1">По счёту</label>
+                <label className="block text-[10px] text-[var(--mg-label3)] mb-1">По счёту</label>
                 <select value={payForm.invoice_id} onChange={e => setPayForm(f => ({ ...f, invoice_id: e.target.value }))}
-                  className="w-full border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] bg-white outline-none focus:border-[#111110]">
+                  className="w-full border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] bg-[var(--mg-surface)] outline-none focus:border-[var(--mg-tint)]">
                   <option value="">Без счёта</option>
                   {invoices.filter(i => i.state === 'issued').map(i => (
                     <option key={i.id} value={i.id}>{i.number} · {INVOICE_PURPOSE[i.purpose] ?? i.purpose} · остаток {Math.round(i.remaining).toLocaleString('ru-RU')} ₽</option>
@@ -1047,18 +1098,47 @@ export default function DealPage() {
               </div>
             )}
             <div>
-              <label className="block text-[10px] text-[#9a9a95] mb-1">Дата поступления</label>
+              <label className="block text-[10px] text-[var(--mg-label3)] mb-1">Дата поступления</label>
               <input type="date" value={payForm.paid_at} onChange={e => setPayForm(f => ({ ...f, paid_at: e.target.value }))}
-                className="border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+                className="border border-[var(--mg-separator)] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[var(--mg-tint)]" />
             </div>
             <button onClick={addPayment} disabled={payingSave || !(Number(String(payForm.amount).replace(/[^\d.]/g, '')) > 0)}
-              className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
+              className="text-[13px] font-semibold px-4 py-2 rounded-lg bg-[var(--mg-tint)] text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">
               {payingSave ? '…' : 'Отметить'}
             </button>
           </div>
         </div>
         </>
       )}
+    </div>
+  )
+}
+
+// CRM Р4а: этап воронки у сделки, заведённой в приложении. На телефоне карточку
+// не перетащить — этап меняется здесь. Отказ — прежней кнопкой «Отказ».
+function FunnelStage({ deal, stages, onChanged }: { deal: Deal; stages: string[]; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const current = deal.won_at ? stages[stages.length - 1] : deal.stage ?? ''
+  const change = async (to: string) => {
+    setBusy(true); setErr(null)
+    const r = await fetch(`/api/crm/deals/${deal.id}/stage`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: to }) })
+    const j = await r.json().catch(() => ({}))
+    setBusy(false)
+    if (!r.ok) { setErr(j.error ?? `Этап не сменился (${r.status})`); return }
+    onChanged()
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px]">
+      <span className="text-[var(--mg-label3)]">Этап воронки</span>
+      <select value={current} disabled={busy || !!deal.lost_at} onChange={e => change(e.target.value)}
+        className="h-7 rounded-md border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[12.5px] disabled:opacity-50">
+        {!stages.includes(current) && <option value={current}>{current || 'не задан'}</option>}
+        {stages.map(s => <option key={s} value={s}>{s}</option>)}
+      </select>
+      {(deal.tags ?? []).map(t => <span key={t} className="rounded bg-[var(--mg-fill2)] px-1.5 text-[11px] leading-5 text-[var(--mg-label2)]">{t}</span>)}
+      {deal.product && <span className="text-[var(--mg-label2)]">· {deal.product}</span>}
+      {err && <span className="text-[var(--mg-red)]">{err}</span>}
     </div>
   )
 }

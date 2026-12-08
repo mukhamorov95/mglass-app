@@ -36,7 +36,7 @@ describe('структура по ТЗ (Н1)', () => {
       .toEqual(['Главная', 'Расчёты и документы', 'Исполнение', 'Личное'])
   })
   it('понятные названия', () => {
-    expect(labelOf('/crm')).toBe('Воронка продаж')
+    expect(labelOf('/crm')).toBe('CRM')
     expect(labelOf('/sales')).toBe('Продажи M-Glass')
     expect(labelOf('/sales/margin')).toBe('Маржа')
     expect(labelOf('/calculations')).toBe('Расчёты')
@@ -80,6 +80,8 @@ describe('структура по ТЗ (Н1)', () => {
       '/sales/dynamics', '/b2b-crm/dynamics',
       // Объекты M-Glass от продажи до сдачи, менеджер видит свои (владелец 22.11)
       '/sales/objects',
+      // /crm теперь вход в новую CRM; прежняя воронка лидов Авито — отдельным пунктом (08.12)
+      '/crm/leads',
     ]
     expect(all.map(i => i.href).sort()).toEqual(before.sort())
   })

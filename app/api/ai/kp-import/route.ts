@@ -8,6 +8,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { safeFileName, sourcePath } from '@/lib/kp/sourceFile'
 import { randomUUID } from 'crypto'
 import { requirePageAccess } from '@/lib/apiAuth'
+import { AI_MODELS } from '@/lib/aiModels'
 
 // Старое КП (PDF или фото) → наша структура. Владелец: «делал КП пять месяцев
 // назад, хочу подгрузить, отредактировать под нас, сохранить и отправить».
@@ -15,8 +16,8 @@ import { requirePageAccess } from '@/lib/apiAuth'
 export const maxDuration = 120
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-const MODEL = 'claude-opus-5'
-const FALLBACK_MODEL = 'claude-opus-4-8'
+const MODEL = AI_MODELS.flagship5
+const FALLBACK_MODEL = AI_MODELS.flagship
 
 const SYS = [
   'Ты помощник менеджера стекольной компании M-Glass. Тебе дают СТАРОЕ коммерческое',
