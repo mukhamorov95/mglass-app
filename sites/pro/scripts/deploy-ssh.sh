@@ -53,9 +53,11 @@ echo "Передано файлов: $(echo "$sent" | grep -c '^<f' || true)"
 
 site=$(sed -n 's/.*NEXT_PUBLIC_SITE_URL=\([^ ]*\).*/\1/p' package.json)
 site=${site:-https://mglass.pro}
-# Проверяем сервер, куда залили, а не куда ведёт DNS: VPN и кэш резолверов отдают старый хостинг
+# curl запускается на самом сервере: VPN на Маке (Happ) резолвит домен на своём узле и 08.12 после
+# переезда отдавал старый Tilda даже при --resolve на наш IP
 host=${site#https://}
-C=(curl -s --resolve "$host:443:$DEPLOY_HOST")
+C=(chk)
+chk() { "${SSH[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "curl -s --resolve $host:443:127.0.0.1 $(printf '%q ' "$@")"; }
 bad=0
 for u in $("${C[@]}" "$site/sitemap.xml?cb=$(date +%s)" | grep -o '<loc>[^<]*' | sed 's/<loc>//'); do
   code=$("${C[@]}" -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "$u")
