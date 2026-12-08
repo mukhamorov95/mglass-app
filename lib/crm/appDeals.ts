@@ -34,6 +34,8 @@ export type AppDealRow = {
   lost_at: string | null
   lost_reason: string | null
   won_at: string | null
+  // № заказа: вписан руками, иначе — номер первого договора сделки (подставляет pipelineFetch).
+  order_no?: string | null
 }
 
 export type NewDealInput = {
@@ -106,7 +108,7 @@ export function appDealCard(
     tags,
     source: tags.find(t => (SOURCE_TAGS as readonly string[]).includes(t)) ?? row.source ?? null,
     product: row.product,
-    orderNo: null,
+    orderNo: row.order_no || null,
     responsibleId: 0,
     responsibleUuid: row.manager_id,
     responsible: row.manager_id ? managers.get(row.manager_id) ?? null : null,
