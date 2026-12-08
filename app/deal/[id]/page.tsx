@@ -422,7 +422,11 @@ export default function DealPage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kind: payForm.kind, amount, paid_at: payForm.paid_at, invoice_id: payForm.invoice_id || null, method: payForm.method || null, contract_id: payForm.contract_id || null }),
       }, 'Данные остались в форме — нажмите «Отметить» ещё раз')
-      if (r) { setPayForm(f => ({ ...f, amount: '', invoice_id: '' })); await loadPayments(); await loadInvoices() }
+      if (r) {
+        const j = await r.json().catch(() => ({})) as { ledgerWarning?: string | null }
+        if (j.ledgerWarning) toast.error(j.ledgerWarning)
+        setPayForm(f => ({ ...f, amount: '', invoice_id: '' })); await Promise.all([loadPayments(), loadInvoices(), reloadMoney()])
+      }
     } finally { setPayingSave(false) }
   }
   async function deletePayment(pid: number) {
@@ -434,7 +438,14 @@ export default function DealPage() {
     }))) return
     const r = await sendOrToast('Оплата не удалена', `/api/deals/${id}/payments`,
       { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payment_id: pid }) })
-    if (r) { await loadPayments(); await loadInvoices() }
+    if (r) await Promise.all([loadPayments(), loadInvoices(), reloadMoney()])
+  }
+  // Итог «оплачено · остаток» считает сервер тем же кодом, что доска, — после оплаты перечитываем.
+  async function reloadMoney() {
+    const r = await fetch(`/api/deals/${id}`, { cache: 'no-store' }).catch(() => null)
+    if (!r?.ok) return
+    const j = await r.json().catch(() => null)
+    if (j) { setMoney(j.money ?? null); setStage(j.stage ?? null) }
   }
 
   async function loadFiles() {

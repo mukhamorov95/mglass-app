@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
+import { upsertSaleFromContract } from '@/lib/salesLedger'
+import { recordPayment, voidPayment } from '@/lib/payments/recordPayment'
+import type { PaymentKind, PaymentMethod } from '@/lib/payments/paymentKeys'
 
 export const dynamic = 'force-dynamic'
 
@@ -84,8 +87,43 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     contract_id: contractId,
   }).select('id').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ ok: true, id: data.id })
+
+  // «Продажи M-Glass»: первая оплата по договору заводит продажу (номер заказа, ФИО из
+  // договора), каждая оплата — строка денег. Оплата сделки уже записана — сбой здесь её
+  // не отменяет, а возвращается предупреждением.
+  let ledger: string | null = null
+  try {
+    let cid = contractId
+    if (cid == null) {
+      const { data: first } = await g.svc.from('contracts').select('id').eq('deal_id', g.dealId)
+        .order('created_at', { ascending: true }).limit(1).maybeSingle()
+      cid = (first as { id: number } | null)?.id ?? null
+    }
+    if (cid == null) ledger = 'В «Продажи M-Glass» не попало: у сделки нет договора'
+    else {
+      const { data: c } = await g.svc.from('contracts')
+        .select('id, number, total, customer, manager_name, product_kind').eq('id', cid).maybeSingle()
+      if (!c) ledger = 'В «Продажи M-Glass» не попало: договор не найден'
+      else {
+        const paidAt = b.paid_at || new Date().toISOString().slice(0, 10)
+        const saleId = await upsertSaleFromContract(g.svc, c as Parameters<typeof upsertSaleFromContract>[1], { paidAt, actorName: g.actor.name })
+        await recordPayment(g.svc, {
+          externalKey: dealPaymentKey(data.id), amount, paidAt,
+          kind: KIND_TO_LEDGER[b.kind], method: b.method ? METHOD_TO_LEDGER[b.method] : 'Другое',
+          source: 'deal_payment', crmSaleId: saleId,
+          enteredBy: g.actor.userId, enteredByName: g.actor.name, note: b.note?.trim() || null,
+        })
+      }
+    }
+  } catch (e) {
+    ledger = `В «Продажи M-Glass» не записалось: ${e instanceof Error ? e.message : String(e)}`
+  }
+  return NextResponse.json({ ok: true, id: data.id, ledgerWarning: ledger })
 }
+
+const dealPaymentKey = (paymentId: number) => `deal:${paymentId}`
+const KIND_TO_LEDGER: Record<string, PaymentKind> = { prepay: 'prepayment', balance: 'remainder', install: 'remainder' }
+const METHOD_TO_LEDGER: Record<string, PaymentMethod> = { cash: 'Наличные', account: 'Счёт', link: 'Перевод', card: 'Карта' }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -95,5 +133,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!b.payment_id) return NextResponse.json({ error: 'payment_id обязателен' }, { status: 400 })
   const { error } = await g.svc.from('deal_payments').delete().eq('id', b.payment_id).eq('deal_id', g.dealId)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  // В реестре денег строка не удаляется, а снимается — история цела.
+  await voidPayment(g.svc, dealPaymentKey(b.payment_id), g.actor.userId).catch(() => {})
   return NextResponse.json({ ok: true })
 }

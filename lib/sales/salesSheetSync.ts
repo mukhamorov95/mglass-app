@@ -103,6 +103,25 @@ export function planMonth(sales: SheetSale[], existing: ExistingSale[]): MonthPl
   return { matched, inserts, orphans: existing.filter(r => !used.has(r.id)) }
 }
 
+async function adoptAppSales(sb: SupabaseClient, inserts: SheetSale[], now: string): Promise<Set<SheetSale>> {
+  const done = new Set<SheetSale>()
+  const nos = [...new Set(inserts.map(s => s.order_no).filter((x): x is string => !!x))]
+  if (!nos.length) return done
+  const { data, error } = await sb.from('crm_sales').select('id, order_no')
+    .in('order_no', nos).eq('source', 'auto_contract_payment').eq('voided', false).is('import_batch', null)
+  if (error) throw new Error(`продажи приложения: ${error.message}`)
+  const rows = (data ?? []) as { id: number; order_no: string }[]
+  for (const s of inserts) {
+    const hit = rows.filter(r => r.order_no === s.order_no)
+    if (hit.length !== 1 || inserts.filter(x => x.order_no === s.order_no).length !== 1) continue
+    const { error: uErr } = await sb.from('crm_sales')
+      .update({ ...toRow(s), source: 'import_gsheet', import_batch: BATCH, voided: false, updated_at: now }).eq('id', hit[0].id)
+    if (uErr) throw new Error(`${s.order_no}: ${uErr.message}`)
+    done.add(s)
+  }
+  return done
+}
+
 // Сколько строк реестра месяц может «потерять» за один прогон. Больше — значит,
 // скорее сломалось чтение книги, чем владелец удалил полмесяца: гасить не будем,
 // скажем в отчёте.
@@ -266,8 +285,12 @@ export async function syncSalesBook(
           .update({ ...toRow(m.sale), voided: false, updated_at: now }).eq('id', m.row.id)
         if (error) throw new Error(`${name}, ${m.sale.order_no}: ${error.message}`)
       }
-      if (plan.inserts.length) {
-        const rows = plan.inserts.map(s => ({ ...toRow(s), source: 'import_gsheet', import_batch: BATCH, created_by: 'Импорт книги' }))
+      // Продажа, которую приложение завело по первой оплате договора, — та же, что
+      // потом вносят в книгу: строка книги забирает её себе, а не встаёт рядом дублем.
+      const adopted = await adoptAppSales(sb, plan.inserts, now)
+      const fresh = plan.inserts.filter(s => !adopted.has(s))
+      if (fresh.length) {
+        const rows = fresh.map(s => ({ ...toRow(s), source: 'import_gsheet', import_batch: BATCH, created_by: 'Импорт книги' }))
         const { error } = await sb.from('crm_sales').upsert(rows, { onConflict: 'external_key' })
         if (error) throw new Error(`${name}: ${error.message}`)
       }
