@@ -10,8 +10,9 @@ import type { MissingItem, ClientItem } from '@/lib/deals/smetaHandoff'
 // ролям (seeCost: руководство, сметчик, менеджер, закупщик). Клиенту — только КП.
 
 type Est = {
-  id: number; status: 'requested' | 'estimated' | 'kp_draft' | 'cancelled'
+  id: number; status: 'requested' | 'questions' | 'estimated' | 'kp_draft' | 'cancelled'
   request_note: string | null; requested_by_name: string | null; missing: MissingItem[]
+  questions: { q: string; answer: string | null; answered_by: string | null }[] | null
   items: ClientItem[] | null; cost?: number | null; price_target: number | null; price_min: number | null
   margin_target: number | null; margin_min: number | null; estimate_note: string | null
   estimated_by: string | null; estimated_at: string | null; kp_id: number | null; created_at: string
@@ -21,6 +22,8 @@ const fmt = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 const when = (s: string) => new Date(s).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () => void }) {
+  const [answers, setAnswers] = useState<Record<number, string>>({})
+  const [uploading, setUploading] = useState(false)
   const [list, setList] = useState<Est[] | null>(null)
   const [seeCost, setSeeCost] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -55,9 +58,29 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
     } finally { setBusy(false) }
   }
 
+  // Фото или эскиз с габаритами — в файлы сделки, оттуда его читает сметчик.
+  async function uploadPhoto(file: File) {
+    setUploading(true)
+    try {
+      const fd = new FormData(); fd.append('file', file); fd.append('kind', 'drawing')
+      const r = await sendOrToast(`Файл «${file.name}» не загружен`, `/api/deals/${dealId}/files`, { method: 'POST', body: fd }, 'Выберите файл ещё раз')
+      if (r) { toast.success('Фото приложено к сделке', { detail: 'Сметчик снимет с него размеры. Теперь «Передать сметчику».' }); onKp() }
+    } finally { setUploading(false) }
+  }
+
+  async function sendAnswers() {
+    setBusy(true)
+    try {
+      const r = await sendOrToast('Ответы не сохранены', `/api/deals/${dealId}/smeta`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }),
+      }, 'Ответы остались в полях — нажмите «Ответить» ещё раз')
+      if (r) { setAnswers({}); toast.success('Ответы у сметчика'); await load() }
+    } finally { setBusy(false) }
+  }
+
   const last = list?.[0] ?? null
   const STATUS: Record<Est['status'], string> = {
-    requested: 'ждёт сметы', estimated: 'смета готова', kp_draft: 'черновик КП готов', cancelled: 'отменено',
+    requested: 'ждёт сметы', questions: 'сметчик спрашивает', estimated: 'смета готова', kp_draft: 'черновик КП готов', cancelled: 'отменено',
   }
 
   return (
@@ -66,10 +89,17 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
         <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider">
           Сметчик{last ? <span className="normal-case tracking-normal font-normal ml-2 text-[#6b6b66]">· {STATUS[last.status]}</span> : null}
         </p>
+        <span className="flex items-center gap-2">
+        <label className={`text-[12px] font-semibold px-3 py-1.5 rounded-lg border border-[#e4e4e0] text-[#111110] hover:border-[#111110] ${uploading ? 'opacity-50 cursor-default' : 'cursor-pointer'}`}>
+          {uploading ? 'Загружаю…' : 'Фото с размерами'}
+          <input type="file" accept="image/*,application/pdf" className="hidden" disabled={uploading}
+            onChange={e => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); e.target.value = '' }} />
+        </label>
         <button onClick={() => setOpen(v => !v)}
           className="text-[12px] font-semibold px-3 py-1.5 rounded-lg border border-[#111110] text-[#111110] hover:bg-[#111110] hover:text-white transition-colors">
-          {open ? 'Отмена' : last?.status === 'requested' ? 'Обновить заявку' : 'Передать сметчику'}
+          {open ? 'Отмена' : last?.status === 'requested' || last?.status === 'questions' ? 'Обновить заявку' : 'Передать сметчику'}
         </button>
+        </span>
       </div>
 
       {open && (
@@ -86,7 +116,7 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
 
       {err ? <p className="px-5 py-4 text-[13px] text-[#c23a2b]">Не удалось загрузить сметы: {err}</p>
       : list === null ? <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Загрузка…</p>
-      : !last ? <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Смету ещё не заказывали. «Передать сметчику» — и он посчитает себестоимость и цену, а КП соберётся черновиком.</p>
+      : !last ? <p className="px-5 py-4 text-[13px] text-[#9a9a95]">Смету ещё не заказывали. Приложите фото или эскиз с габаритами и нажмите «Передать сметчику»: он снимет размеры, спросит, если что-то неясно, посчитает цену и соберёт черновик КП.</p>
       : (
         <div className="px-5 py-3 space-y-2">
           <p className="text-[11px] text-[#9a9a95]">
@@ -95,12 +125,35 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
           </p>
           {last.request_note && <p className="text-[12.5px] text-[#4b4b47]">«{last.request_note}»</p>}
 
-          {last.status === 'requested' && last.missing.length > 0 && (
+          {(last.status === 'requested' || last.status === 'questions') && last.missing.length > 0 && (
             <ul className="text-[12.5px] space-y-0.5">
               {last.missing.map(m => (
                 <li key={m.key} className={m.blocking ? 'text-[#b42318]' : 'text-[#a15c07]'}>{m.blocking ? '✕' : '!'} {m.label}</li>
               ))}
             </ul>
+          )}
+
+          {last.questions && last.questions.length > 0 && (
+            <div className="rounded-lg border border-[#e8b86a] bg-[#fdf3e1] px-3 py-2 space-y-2">
+              <p className="text-[12px] font-semibold text-[#a15c07]">Сметчик спрашивает</p>
+              {last.questions.map((x, i) => (
+                <div key={i} className="space-y-1">
+                  <p className="text-[13px] text-[#111110]">{x.q}</p>
+                  {x.answer
+                    ? <p className="text-[12.5px] text-[#1f7a3f]">— {x.answer}{x.answered_by ? ` · ${x.answered_by}` : ''}</p>
+                    : last.status === 'questions' && (
+                      <input value={answers[i] ?? ''} onChange={e => setAnswers(a => ({ ...a, [i]: e.target.value }))} placeholder="Ответ"
+                        className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[13px] outline-none focus:border-[#111110]" />
+                    )}
+                </div>
+              ))}
+              {last.status === 'questions' && (
+                <button onClick={sendAnswers} disabled={busy || !Object.values(answers).some(v => v.trim())}
+                  className="text-[12.5px] font-semibold px-3 py-1.5 rounded-lg bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40">
+                  {busy ? '…' : 'Ответить'}
+                </button>
+              )}
+            </div>
           )}
 
           {last.price_target != null && (

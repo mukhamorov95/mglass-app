@@ -875,7 +875,7 @@ export default function DealPage() {
             />
           )}
           {/* Передача сметчику: пакет из CRM → смета от ИП (40% / 30%) → черновик КП в этой сделке. */}
-          <DealSmeta dealId={id} onKp={loadDocs} />
+          <DealSmeta dealId={id} onKp={() => { loadDocs(); loadFiles() }} />
           {docs && (docs.kps.length + docs.contracts.length) > 0 && (
             <p className="text-[12px] font-semibold text-[#9a9a95] uppercase tracking-wider px-1">Все версии</p>
           )}

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
-import { ESTIMATE_COLS, requestSmeta } from '@/lib/deals/smetaServer'
+import { ESTIMATE_COLS, answerSmetaQuestions, requestSmeta } from '@/lib/deals/smetaServer'
 import { SmetaInputError } from '@/lib/deals/smetaHandoff'
 
 export const dynamic = 'force-dynamic'
@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic'
 //   GET  — заявки и сметы по сделке. Себестоимость и строки видят руководство, сметчик,
 //          менеджер и закупщик (решение владельца 08.12.2026); клиенту они не уходят нигде:
 //          в КП — только позиции и цены (kpContentFromSmeta), сделку клиент не открывает.
-//   POST — «Передать сметчику»: пакет сделки из CRM + проверка, чего не хватает.
+//   POST  — «Передать сметчику»: пакет сделки из CRM + проверка, чего не хватает.
+//   PATCH — ответы менеджера на вопросы сметчика { answers: { <номер вопроса>: текст } }.
 // Смету по строкам отдаёт сметчик через коннектор Claude (lib/mcp/tools.ts → smeta_estimate).
 
 const COST_ROLES = new Set(['admin', 'ceo', 'commercial', 'cfo', 'manager', 'buyer'])
@@ -51,6 +52,26 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const r = await requestSmeta(g.svc, g.dealId, { id: g.actor.userId, name: g.actor.name }, note)
     return NextResponse.json({ estimate: { ...(r.estimate as Record<string, unknown>), cost: undefined, lines: undefined }, missing: r.missing })
+  } catch (e) {
+    const msg = (e as Error).message
+    return NextResponse.json({ error: msg }, { status: e instanceof SmetaInputError ? 400 : 500 })
+  }
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const g = await guard((await params).id)
+  if (g instanceof NextResponse) return g
+  const body = await req.json().catch(() => ({})) as { answers?: unknown }
+  const answers: Record<number, string> = {}
+  if (body.answers && typeof body.answers === 'object') {
+    for (const [k, v] of Object.entries(body.answers as Record<string, unknown>)) {
+      if (/^\d+$/.test(k) && typeof v === 'string' && v.trim()) answers[Number(k)] = v
+    }
+  }
+  if (Object.keys(answers).length === 0) return NextResponse.json({ error: 'Нет ответов' }, { status: 400 })
+  try {
+    const e = await answerSmetaQuestions(g.svc, g.dealId, answers, g.actor.name)
+    return NextResponse.json({ estimate: { ...(e as Record<string, unknown>), cost: undefined, lines: undefined } })
   } catch (e) {
     const msg = (e as Error).message
     return NextResponse.json({ error: msg }, { status: e instanceof SmetaInputError ? 400 : 500 })
