@@ -53,7 +53,7 @@ type MReq = {
   photos: string[] | null
   created_at: string
 }
-type Tab = 'measures' | 'history'
+type Tab = 'measures' | 'stats' | 'history'
 type Me = { id: string; name: string; role: string; scope: string }
 
 const fmt = (n: number) => Math.round(n).toLocaleString('ru-RU') + ' ₽'
@@ -101,7 +101,7 @@ export default function MeasurerCabinetPage() {
     if (h === 'earnings') router.replace('/measurer-earnings')
     else if (h === 'calendar') router.replace('/measure-calendar')
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    else if (h === 'history') setTab(h)
+    else if (h === 'history' || h === 'stats') setTab(h)
   }, [router])
   function switchTab(t: Tab) {
     setTab(t)
@@ -342,7 +342,7 @@ export default function MeasurerCabinetPage() {
           {overdue.length > 0 && <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-700">Не отмечены: {overdue.length}</span>}
         </div>
         <div className="flex gap-1 mt-3 -mb-4 overflow-x-auto">
-          {([['measures', '📏 Замеры'], ['history', '🗂 История']] as const).map(([k, l]) => (
+          {([['measures', '📏 Замеры'], ...(isMeasurer || isOwner || me?.scope === 'all' ? [['stats', isMeasurer ? '📊 Моя статистика' : '🏆 Рейтинг']] as const : []), ['history', '🗂 История']] as const).map(([k, l]) => (
             <button key={k} onClick={() => switchTab(k)}
               className={`text-[13px] font-semibold px-4 py-2 border-b-2 ${tab === k ? 'border-[#111110] text-[#111110]' : 'border-transparent text-[#9a9a95] hover:text-[#111110]'}`}>
               {l}
@@ -369,6 +369,7 @@ export default function MeasurerCabinetPage() {
             <button onClick={() => { setNotice(''); setDoneId(null) }} className="text-emerald-500 hover:text-emerald-800">✕</button>
           </div>
         )}
+        {tab === 'stats' && me && <MeasurerStatsPanel mine={isMeasurer} refreshKey={boardKey} />}
         {tab === 'history' && me && <MeasureHistory meId={me.id} isMeasurer={isMeasurer} />}
         {tab === 'measures' && <>
         {isOwner && <OwnerSummary refreshKey={boardKey} />}
@@ -379,7 +380,6 @@ export default function MeasurerCabinetPage() {
           </div>
           <WeekStrip days={week} today={today} onSelect={goToDay} />
         </section>
-        {(isOwner || me?.scope === 'all') && <MeasurerStatsPanel mine={false} refreshKey={boardKey} />}
         {isOwner && measurers.length === 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-800">
             В приложении нет пользователей с ролью «Замерщик» — брать заявки и вести график некому. Заведи замерщиков в «Пользователях» с ролью «Замерщик».
@@ -459,8 +459,6 @@ export default function MeasurerCabinetPage() {
             </div>
           ))}
         </section>
-
-        {isMeasurer && <MeasurerStatsPanel mine refreshKey={boardKey} />}
 
         {recentDone.length > 0 && (
           <section className="space-y-2">
