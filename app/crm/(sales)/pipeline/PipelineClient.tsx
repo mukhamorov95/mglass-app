@@ -25,10 +25,10 @@ const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 const dt = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' })
 const tm = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
 
-const AVA = ['#5b7db1', '#8a6bb0', '#3f8f7a', '#b0704a', '#7a8a3f', '#b04a6b', '#4a8ab0', '#6b6b66']
+const AVA = ['#5b7db1', '#8a6bb0', '#3f8f7a', '#b0704a', '#7a8a3f', '#b04a6b', '#4a8ab0', 'var(--mg-label2)']
 const TAG_TONES = [
   'bg-[#eef3fb] text-[#2d5a9a]', 'bg-[#f3eefb] text-[#6a3f9a]', 'bg-[#eaf6f0] text-[#2f7a55]',
-  'bg-[#fbf1e8] text-[#9a5a2d]', 'bg-[#fbeef2] text-[#9a2d55]', 'bg-[#f1f1ee] text-[#55554f]',
+  'bg-[#fbf1e8] text-[#9a5a2d]', 'bg-[#fbeef2] text-[#9a2d55]', 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]',
 ]
 function hash(s: string) { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h) }
 
@@ -51,7 +51,7 @@ const TECH_TAG = /^(wz\b|wz\s*\(|chat$)/i
 // В amo контакт звонка часто называется «Пропущенный 7929… (7495… - …)» — это не имя.
 const CALL_NAME = /^(пропущенн|входящ|исходящ|звонок|\+?\d[\d\s()-]{6,}$)/i
 const fmtPhone = (d?: string) => (d && d.length === 10 ? `+7 ${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}` : null)
-const tagCls = (t: string) => TAG_OUTLINE.find(([re]) => re.test(t))?.[1] ?? 'text-[#5f5f5a] border-[#e4e4e0] bg-[#fafaf8]'
+const tagCls = (t: string) => TAG_OUTLINE.find(([re]) => re.test(t))?.[1] ?? 'text-[var(--mg-label2)] border-[var(--mg-separator)] bg-[var(--mg-surface2)]'
 
 type Preset = { key: string; label: string; short?: string; f: BoardFilter; dot?: string }
 type Prefill = { contactId: number; client_name: string; phone: string; tags: string[] }
@@ -249,105 +249,105 @@ export default function PipelineClient() {
     setExtra(e => { const cur: string[] = e[k] ?? []; return { ...e, [k]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] } })
 
   return (
-    <div className="flex h-full flex-col bg-[#f5f5f3] text-[#111110]">
-      <div className="flex flex-wrap items-center gap-2.5 border-b border-[#e4e4e0] bg-white px-3 py-2.5 md:px-4">
+    <div className="flex h-full flex-col bg-[var(--mg-fill2)] text-[var(--mg-label)]">
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2.5 md:px-4">
         <div ref={boxRef} className="relative min-w-0 max-w-[520px] flex-1">
-          <div className="flex h-8 cursor-text items-center gap-2 overflow-hidden rounded-md border border-[#e4e4e0] bg-white px-2.5" onClick={() => setOpen(true)}>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#9a9a95" strokeWidth="1.6" className="flex-none"><circle cx="7" cy="7" r="5" /><path d="M11 11l3.5 3.5" /></svg>
-            {chips.map(([full, short]) => <span key={full} title={full} className="min-w-0 shrink truncate whitespace-nowrap rounded bg-[#ecece8] px-1.5 text-[12px]"><span className="md:hidden">{short}</span><span className="max-md:hidden">{full}</span></span>)}
+          <div className="flex h-8 cursor-text items-center gap-2 overflow-hidden rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5" onClick={() => setOpen(true)}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--mg-label3)" strokeWidth="1.6" className="flex-none"><circle cx="7" cy="7" r="5" /><path d="M11 11l3.5 3.5" /></svg>
+            {chips.map(([full, short]) => <span key={full} title={full} className="min-w-0 shrink truncate whitespace-nowrap rounded bg-[var(--mg-fill2)] px-1.5 text-[12px]"><span className="md:hidden">{short}</span><span className="max-md:hidden">{full}</span></span>)}
             <input value={q} onChange={e => setQ(e.target.value)} onFocus={() => setOpen(true)}
               placeholder={chips.length ? '' : 'Поиск и фильтр'}
-              className="w-0 min-w-[16px] flex-1 md:min-w-[40px] bg-transparent text-[13px] outline-none placeholder:text-[#9a9a95]" />
-            {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="flex-none text-[12px] text-[#9a9a95] hover:text-[#111110]">сбросить</button>}
+              className="w-0 min-w-[16px] flex-1 md:min-w-[40px] bg-transparent text-[13px] outline-none placeholder:text-[var(--mg-label3)]" />
+            {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="flex-none text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-label)]">сбросить</button>}
           </div>
           {open && board && (
-            <div className="crm-in absolute left-0 top-10 z-40 flex max-h-[calc(100vh-130px)] w-[1040px] max-w-[96vw] flex-col rounded-lg border border-[#e4e4e0] bg-white shadow-[0_12px_32px_rgba(0,0,0,.12)]">
+            <div className="crm-in absolute left-0 top-10 z-40 flex max-h-[calc(100vh-130px)] w-[1040px] max-w-[96vw] flex-col rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] shadow-[0_12px_32px_rgba(0,0,0,.12)]">
               <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[210px_1fr_280px] md:overflow-hidden">
-                <div className="border-b border-[#e4e4e0] p-2 md:overflow-y-auto md:border-b-0 md:border-r">
+                <div className="border-b border-[var(--mg-separator)] p-2 md:overflow-y-auto md:border-b-0 md:border-r">
                   {PRESETS.map(p => (
                     <button key={p.key} onClick={() => setPreset(p.key)}
-                      className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] ${preset === p.key ? 'bg-[#ecece8] font-semibold' : 'hover:bg-[#f5f5f3]'}`}>
+                      className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] ${preset === p.key ? 'bg-[var(--mg-fill2)] font-semibold' : 'hover:bg-[var(--mg-fill2)]'}`}>
                       {p.dot && <i className="h-2 w-2 flex-none rounded-full" style={{ background: p.dot }} />}
                       <span className="flex-1">{p.label}</span>
-                      <span className="tabular-nums text-[11.5px] font-normal text-[#9a9a95]">{presetCounts.get(p.key) ?? ''}</span>
+                      <span className="tabular-nums text-[11.5px] font-normal text-[var(--mg-label3)]">{presetCounts.get(p.key) ?? ''}</span>
                     </button>
                   ))}
                 </div>
                 <div className="grid content-start grid-cols-[110px_1fr] items-start gap-x-2.5 gap-y-2.5 p-3 text-[12.5px] md:overflow-y-auto">
-                  <span className="pt-1 text-[#9a9a95]">Ответственный</span>
+                  <span className="pt-1 text-[var(--mg-label3)]">Ответственный</span>
                   <Chips values={board.people} counts={respCounts} on={extra.responsibles ?? []}
                     onToggle={v => setExtra(x => { const cur = x.responsibles ?? []; return { ...x, responsibles: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
-                  <span className="pt-1 text-[#9a9a95]">Задачи</span>
-                  <select value={extra.task ?? 'any'} onChange={e => setExtra(x => ({ ...x, task: e.target.value as BoardFilter['task'] }))} className="h-7 rounded border border-[#e4e4e0] px-1.5">
+                  <span className="pt-1 text-[var(--mg-label3)]">Задачи</span>
+                  <select value={extra.task ?? 'any'} onChange={e => setExtra(x => ({ ...x, task: e.target.value as BoardFilter['task'] }))} className="h-7 rounded border border-[var(--mg-separator)] px-1.5">
                     {(['any', 'none', 'late', 'today'] as const).map(k => <option key={k} value={k}>{TASK_LABEL[k]}</option>)}
                   </select>
-                  <span className="pt-1 text-[#9a9a95]">Создана</span>
-                  <select value={period} onChange={e => setPeriod(e.target.value as PeriodKey | '')} className="h-7 rounded border border-[#e4e4e0] px-1.5">
+                  <span className="pt-1 text-[var(--mg-label3)]">Создана</span>
+                  <select value={period} onChange={e => setPeriod(e.target.value as PeriodKey | '')} className="h-7 rounded border border-[var(--mg-separator)] px-1.5">
                     <option value="">За всё время</option>
                     {PERIODS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
                   </select>
-                  <span className="pt-1 text-[#9a9a95]">Этап</span>
+                  <span className="pt-1 text-[var(--mg-label3)]">Этап</span>
                   <div className="flex flex-wrap gap-1">
                     {board.columns.map(c => {
                       const on = (extra.stageIds ?? []).includes(c.id)
                       return (
                         <button key={c.id} onClick={() => setExtra(x => { const cur = x.stageIds ?? []; return { ...x, stageIds: on ? cur.filter(y => y !== c.id) : [...cur, c.id] } })}
-                          className={`rounded border px-1.5 text-[11.5px] leading-5 ${on ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] text-[#3a3a37] hover:border-[#c9c9c4]'}`}>{c.name}</button>
+                          className={`rounded border px-1.5 text-[11.5px] leading-5 ${on ? 'border-[var(--mg-label)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'border-[var(--mg-separator)] text-[var(--mg-label2)] hover:border-[var(--mg-label3)]'}`}>{c.name}</button>
                       )
                     })}
                   </div>
-                  <span className="pt-1 text-[#9a9a95]">Кем создана</span>
+                  <span className="pt-1 text-[var(--mg-label3)]">Кем создана</span>
                   <Chips values={options.creators} on={extra.createdBy ?? []}
                     onToggle={v => setExtra(x => { const cur = x.createdBy ?? []; return { ...x, createdBy: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
-                  <span className="pt-1 text-[#9a9a95]">Источник</span>
+                  <span className="pt-1 text-[var(--mg-label3)]">Источник</span>
                   <Chips values={options.sources} on={extra.sources ?? []} onToggle={v => toggle('sources', v)} />
-                  <span className="pt-1 text-[#9a9a95]">Изделие</span>
+                  <span className="pt-1 text-[var(--mg-label3)]">Изделие</span>
                   <Chips values={options.products} on={extra.products ?? []} onToggle={v => toggle('products', v)} />
-                  <span className="pt-1 text-[#9a9a95]">Бюджет, ₽</span>
+                  <span className="pt-1 text-[var(--mg-label3)]">Бюджет, ₽</span>
                   <div className="flex gap-2">
-                    <input inputMode="numeric" placeholder="от" value={extra.priceFrom ?? ''} onChange={e => setExtra(x => ({ ...x, priceFrom: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[#e4e4e0] px-2" />
-                    <input inputMode="numeric" placeholder="до" value={extra.priceTo ?? ''} onChange={e => setExtra(x => ({ ...x, priceTo: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[#e4e4e0] px-2" />
+                    <input inputMode="numeric" placeholder="от" value={extra.priceFrom ?? ''} onChange={e => setExtra(x => ({ ...x, priceFrom: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[var(--mg-separator)] px-2" />
+                    <input inputMode="numeric" placeholder="до" value={extra.priceTo ?? ''} onChange={e => setExtra(x => ({ ...x, priceTo: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null }))} className="h-7 w-full rounded border border-[var(--mg-separator)] px-2" />
                   </div>
                 </div>
-                <div className="flex min-h-0 flex-col border-t border-[#e4e4e0] p-3 md:border-l md:border-t-0">
-                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[#9a9a95]">Теги</div>
-                  <input value={tagQ} onChange={e => setTagQ(e.target.value)} placeholder="Найти тег" className="mb-2 h-7 rounded border border-[#e4e4e0] px-2 text-[12.5px]" />
+                <div className="flex min-h-0 flex-col border-t border-[var(--mg-separator)] p-3 md:border-l md:border-t-0">
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-[.4px] text-[var(--mg-label3)]">Теги</div>
+                  <input value={tagQ} onChange={e => setTagQ(e.target.value)} placeholder="Найти тег" className="mb-2 h-7 rounded border border-[var(--mg-separator)] px-2 text-[12.5px]" />
                   <div className="min-h-0 flex-1 overflow-y-auto pr-1">
                     {options.tagCounts.filter(([t]) => !TECH_TAG.test(t) && (!tagQ || t.toLowerCase().includes(tagQ.toLowerCase()))).map(([t, n]) => {
                       const on = (extra.tags ?? []).includes(t)
                       return (
-                        <button key={t} onClick={() => toggle('tags', t)} className={`flex w-full items-center gap-2 rounded px-1 py-[3px] text-left hover:bg-[#f5f5f3] ${on ? 'bg-[#f0f0ec]' : ''}`}>
+                        <button key={t} onClick={() => toggle('tags', t)} className={`flex w-full items-center gap-2 rounded px-1 py-[3px] text-left hover:bg-[var(--mg-fill2)] ${on ? 'bg-[var(--mg-separator)]' : ''}`}>
                           <span className={`truncate rounded px-1.5 text-[12px] leading-5 ${TAG_TONES[hash(t) % TAG_TONES.length]} ${on ? 'ring-[1.5px] ring-current' : ''}`}>{t}</span>
-                          <span className="ml-auto tabular-nums text-[11.5px] text-[#9a9a95]">{n}</span>
+                          <span className="ml-auto tabular-nums text-[11.5px] text-[var(--mg-label3)]">{n}</span>
                         </button>
                       )
                     })}
                   </div>
                 </div>
               </div>
-              <div className="flex flex-none items-center justify-end gap-2 border-t border-[#e4e4e0] px-3 py-2">
-                <span className="mr-auto text-[12px] text-[#9a9a95]">Найдено: {columns.reduce((a, c) => a + c.cards.length, 0)}</span>
-                <button onClick={reset} className="rounded px-3 py-1 text-[12.5px] text-[#55554f] hover:bg-[#f5f5f3]">Сбросить</button>
-                <button onClick={() => setOpen(false)} className="rounded bg-[#111110] px-3 py-1 text-[12.5px] text-white">Готово</button>
+              <div className="flex flex-none items-center justify-end gap-2 border-t border-[var(--mg-separator)] px-3 py-2">
+                <span className="mr-auto text-[12px] text-[var(--mg-label3)]">Найдено: {columns.reduce((a, c) => a + c.cards.length, 0)}</span>
+                <button onClick={reset} className="rounded px-3 py-1 text-[12.5px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]">Сбросить</button>
+                <button onClick={() => setOpen(false)} className="rounded bg-[var(--mg-label)] px-3 py-1 text-[12.5px] text-white">Готово</button>
               </div>
             </div>
           )}
         </div>
         {board && (
-          <span className="ml-auto hidden items-center gap-1.5 whitespace-nowrap tabular-nums text-[#5f5f5a] lg:flex">
+          <span className="ml-auto hidden items-center gap-1.5 whitespace-nowrap tabular-nums text-[var(--mg-label2)] lg:flex">
             {shownOpen} {plural(shownOpen)}: {rub(openCols.reduce((a, c) => a + columnTotal(c.cards), 0))}
             <button onClick={refresh} disabled={loading} title={`amo только чтение · данные на ${tm(board.fetchedAt)} — обновить`}
-              className="grid h-7 w-7 place-items-center rounded-md text-[#9a9a95] hover:bg-[#f5f5f3] hover:text-[#111110] disabled:animate-spin">
+              className="grid h-7 w-7 place-items-center rounded-[8px] text-[var(--mg-label3)] hover:bg-[var(--mg-fill2)] hover:text-[var(--mg-label)] disabled:animate-spin">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M13.5 8a5.5 5.5 0 11-1.6-3.9" /><path d="M13.5 2.5v3h-3" /></svg>
             </button>
           </span>
         )}
         <button onClick={() => setCreating(true)} disabled={!board}
-          className="ml-auto h-7 whitespace-nowrap rounded-md border border-[#1f5fbf] bg-[#1f5fbf] px-2.5 text-[13px] font-semibold text-white hover:bg-[#184f9f] disabled:opacity-40 lg:ml-0">+ Новая сделка</button>
+          className="ml-auto h-7 whitespace-nowrap rounded-[8px] border border-[var(--mg-blue)] bg-[var(--mg-blue)] px-2.5 text-[13px] font-semibold text-white hover:bg-[#184f9f] disabled:opacity-40 lg:ml-0">+ Новая сделка</button>
       </div>
 
       {moveErr && (
-        <div role="alert" className="mx-3 mt-2.5 flex items-center gap-2 rounded-md bg-[#fdecea] px-3 py-2 text-[13px] text-[#b42318] md:mx-4">
+        <div role="alert" className="mx-3 mt-2.5 flex items-center gap-2 rounded-[8px] bg-[var(--mg-redBg)] px-3 py-2 text-[13px] text-[var(--mg-red)] md:mx-4">
           <span className="min-w-0 flex-1">{moveErr}</span>
           <button onClick={() => setMoveErr(null)} aria-label="Скрыть" className="grid h-6 w-6 place-items-center rounded text-[16px] leading-none hover:bg-[#f9d6d1]">×</button>
         </div>
@@ -361,29 +361,29 @@ export default function PipelineClient() {
           {columns.map(col => {
             const thin = col.cards.length === 0 && col.kind === 'open'
             const zoneLabel = col.zone ? `${col.zone} · ${ZONE_NAME[col.zone]}` : col.kind === 'open' ? 'вне зон' : `итог · ${board.closedDays} дн.`
-            const zc = col.kind === 'won' ? '#1f7a3f' : col.kind === 'lost' ? '#9a9a95' : ZONE_COLOR[col.zone ?? 0] ?? '#e4e4e0'
+            const zc = col.kind === 'won' ? 'var(--mg-green)' : col.kind === 'lost' ? 'var(--mg-label3)' : ZONE_COLOR[col.zone ?? 0] ?? 'var(--mg-separator)'
             return (
               <section key={col.id}
                 onDragOver={e => { if (drag && drag.stageId !== col.id) { e.preventDefault(); setOver(col.id) } }}
                 onDragLeave={() => setOver(o => (o === col.id ? null : o))}
                 onDrop={e => { e.preventDefault(); setOver(null); if (drag) move(drag, col); setDrag(null) }}
-                data-empty={thin ? '1' : undefined} className={`flex min-h-0 flex-none snap-start flex-col rounded-md ${thin ? 'w-[132px]' : 'w-[300px] md:w-[232px]'} ${over === col.id ? 'bg-[#dfe7f3] ring-2 ring-[#1f5fbf]/40' : ''}`}>
-                <header className={`mb-2 px-1 pb-2 pt-1 text-center ${col.kind === 'won' ? 'rounded-t-md bg-[#e8f4ec]' : ''}`} style={{ borderBottom: `3px solid ${zc}` }}>
+                data-empty={thin ? '1' : undefined} className={`flex min-h-0 flex-none snap-start flex-col rounded-[8px] ${thin ? 'w-[132px]' : 'w-[300px] md:w-[232px]'} ${over === col.id ? 'bg-[#dfe7f3] ring-2 ring-[var(--mg-blue)]/40' : ''}`}>
+                <header className={`mb-2 px-1 pb-2 pt-1 text-center ${col.kind === 'won' ? 'rounded-t-md bg-[var(--mg-greenBg)]' : ''}`} style={{ borderBottom: `3px solid ${zc}` }}>
                   {thin ? (
                     // Узкая пустая колонка: название этапа в две строки вместо «ПОЛУЧЕНА НОВАЯ …»; высота — как у соседних шапок.
                     <div className="flex h-[32px] items-end justify-center" title={`${zoneLabel} · ${col.name}`}>
-                      <span className="line-clamp-2 text-[10.5px] font-semibold uppercase leading-[13px] tracking-[.2px] text-[#5f5f5a]">{col.name}</span>
+                      <span className="line-clamp-2 text-[10.5px] font-semibold uppercase leading-[13px] tracking-[.2px] text-[var(--mg-label2)]">{col.name}</span>
                     </div>
                   ) : <>
-                    <div className="text-[10px] uppercase tracking-[.3px] text-[#9a9a95]">{zoneLabel}</div>
+                    <div className="text-[10px] uppercase tracking-[.3px] text-[var(--mg-label3)]">{zoneLabel}</div>
                     <div className="truncate text-[11.5px] font-semibold uppercase tracking-[.3px]" title={col.name}>{col.name}</div>
                   </>}
-                  <div className="mt-0.5 text-[12px] tabular-nums text-[#5f5f5a]">{col.cards.length} {plural(col.cards.length)}: {rub(columnTotal(col.cards))}</div>
+                  <div className="mt-0.5 text-[12px] tabular-nums text-[var(--mg-label2)]">{col.cards.length} {plural(col.cards.length)}: {rub(columnTotal(col.cards))}</div>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto pb-1">
                   {col.cards.map(c => <DealCard key={`${c.origin}-${c.id}`} c={c} kind={col.kind} now={now} sig={c.phones.map(p => signals[p]).find(Boolean) ?? null}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null) }} />)}
-                  {col.cards.length === 0 && <div className="rounded-md border border-dashed border-[#e4e4e0] px-1 py-2.5 text-center text-[11px] text-[#9a9a95]">Пусто</div>}
+                  {col.cards.length === 0 && <div className="rounded-[8px] border border-dashed border-[var(--mg-separator)] px-1 py-2.5 text-center text-[11px] text-[var(--mg-label3)]">Пусто</div>}
                 </div>
               </section>
             )
@@ -413,7 +413,7 @@ export default function PipelineClient() {
 function BoardSkeleton() {
   return (
     <div role="status" aria-label="Загружаю сделки" className="flex min-h-0 flex-1 flex-col overflow-hidden p-2 md:px-3 md:pb-3 md:pt-2.5">
-      <p className="mb-1.5 px-1 text-[12px] text-[#9a9a95]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу</p>
+      <p className="mb-1.5 px-1 text-[12px] text-[var(--mg-label3)]">Загружаю сделки из amo — первый раз до 20 секунд, дальше сразу</p>
       <div className="flex min-h-0 flex-1 gap-2">
         {[4, 3, 5, 2, 4, 3].map((n, i) => (
           <section key={i} className="flex w-[300px] flex-none flex-col md:w-[232px]">
@@ -421,7 +421,7 @@ function BoardSkeleton() {
               <Bar w={84} h={8} /><Bar w={120} h={10} /><Bar w={96} h={9} />
             </header>
             {Array.from({ length: n }, (_, j) => (
-              <div key={j} className="mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-md border border-[#e4e4e0] bg-white px-2.5 py-[9px]">
+              <div key={j} className="mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5 py-[9px]">
                 <Bar w={30} h={30} className="rounded-full" />
                 <span className="space-y-1.5 pt-0.5"><Bar w="60%" h={9} /><Bar w="85%" h={11} /><Bar w="45%" h={9} /></span>
               </div>
@@ -434,7 +434,7 @@ function BoardSkeleton() {
 }
 
 function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[]; onToggle: (v: string) => void; counts?: Map<string, number> }) {
-  if (values.length === 0) return <span className="pt-1 text-[#9a9a95]">нет</span>
+  if (values.length === 0) return <span className="pt-1 text-[var(--mg-label3)]">нет</span>
   return (
     <div className="flex max-h-[84px] flex-wrap gap-1 overflow-y-auto">
       {values.map(v => (
@@ -451,33 +451,33 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
   const task =
     kind !== 'open' ? null
       : c.taskState === 'none' ? { cls: 'text-[#d38a12]', t: 'нет задачи' }
-        : c.taskState === 'late' ? { cls: 'text-[#b42318]', t: `${lateDays}дн` }
-          : c.taskState === 'today' ? { cls: 'text-[#1f7a3f]', t: 'Сегодня' }
-            : { cls: 'text-[#1f7a3f]', t: c.taskAt ? dt(c.taskAt) : '' }
+        : c.taskState === 'late' ? { cls: 'text-[var(--mg-red)]', t: `${lateDays}дн` }
+          : c.taskState === 'today' ? { cls: 'text-[var(--mg-green)]', t: 'Сегодня' }
+            : { cls: 'text-[var(--mg-green)]', t: c.taskAt ? dt(c.taskAt) : '' }
   const who = (c.contact && !CALL_NAME.test(c.contact) ? c.contact : null) ?? (sig?.n && !CALL_NAME.test(sig.n) ? sig.n : null) ?? fmtPhone(c.phones[0]) ?? c.contact ?? 'без контакта'
   return (
     <a href={sig ? `/crm/inbox?c=${sig.c}` : c.url} target={sig || app ? undefined : '_blank'} rel="noreferrer"
       draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
       title={sig ? 'Откроется клиент: переписка и карточка' : app ? 'Сделка в приложении — перетащите на другой этап' : 'Сделка в amo — откроется в amo'}
-      className={`mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-md border border-[#e4e4e0] bg-white px-2.5 py-[9px] hover:border-[#c9c9c4] ${app ? 'cursor-grab' : ''}`}>
+      className={`mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5 py-[9px] hover:border-[var(--mg-label3)] ${app ? 'cursor-grab' : ''}`}>
       <span className="grid h-[30px] w-[30px] place-items-center rounded-full text-[12px] font-semibold text-white" style={{ background: AVA[hash(who) % AVA.length] }}>
         {who.replace(/^\+7\s?/, '')[0]?.toUpperCase() ?? '?'}
       </span>
       <span className="min-w-0">
-        <span className="flex justify-between gap-1.5 text-[12px] text-[#5f5f5a]">
+        <span className="flex justify-between gap-1.5 text-[12px] text-[var(--mg-label2)]">
           <span className="truncate" title={who}>{who}</span>
-          <span className="whitespace-nowrap text-[11.5px] tabular-nums text-[#9a9a95]">{dt(kind === 'open' ? c.createdAt : c.closedAt ?? c.updatedAt)}</span>
+          <span className="whitespace-nowrap text-[11.5px] tabular-nums text-[var(--mg-label3)]">{dt(kind === 'open' ? c.createdAt : c.closedAt ?? c.updatedAt)}</span>
         </span>
-        <span className="mt-px flex items-center gap-1 text-[13px] text-[#1f5fbf]">
+        <span className="mt-px flex items-center gap-1 text-[13px] text-[var(--mg-blue)]">
           <span className="truncate" title={c.name}>{c.name}</span>
-          {sig && <span role="link" title={app ? 'Открыть сделку' : 'Открыть сделку в amo'} className="shrink-0 text-[11px] text-[#9a9a95] hover:text-[#1f5fbf]"
+          {sig && <span role="link" title={app ? 'Открыть сделку' : 'Открыть сделку в amo'} className="shrink-0 text-[11px] text-[var(--mg-label3)] hover:text-[var(--mg-blue)]"
             onClick={e => { e.preventDefault(); e.stopPropagation(); if (app) location.href = c.url; else window.open(c.url, '_blank', 'noopener') }}>{app ? 'сделка' : 'amo'} ↗</span>}
         </span>
-        <span className="mt-px block truncate text-[12px] text-[#5f5f5a]">{c.responsible ?? 'ответственный не найден'}</span>
-        {app && c.nextTitle && kind === 'open' && <span title={c.nextTitle} className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[#b42318]' : 'text-[#5f5f5a]'}`}>→ {c.nextTitle}</span>}
-        {c.lossReason && <span title={c.lossReason} className="mt-0.5 block truncate text-[12px] text-[#b42318]">{c.lossReason}</span>}
+        <span className="mt-px block truncate text-[12px] text-[var(--mg-label2)]">{c.responsible ?? 'ответственный не найден'}</span>
+        {app && c.nextTitle && kind === 'open' && <span title={c.nextTitle} className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>→ {c.nextTitle}</span>}
+        {c.lossReason && <span title={c.lossReason} className="mt-0.5 block truncate text-[12px] text-[var(--mg-red)]">{c.lossReason}</span>}
         <span className="mt-[5px] flex flex-wrap items-center gap-1 text-[12px]">
-          {c.price ? <span className="mr-0.5 tabular-nums text-[#9a9a95]">{rub(c.price)}</span> : null}
+          {c.price ? <span className="mr-0.5 tabular-nums text-[var(--mg-label3)]">{rub(c.price)}</span> : null}
           {c.tags.filter(t => !TECH_TAG.test(t)).map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
           {task && task.t && <span className={`ml-auto inline-flex items-center gap-[3px] whitespace-nowrap text-[11.5px] ${task.cls}`}>{task.t}<i className="h-1.5 w-1.5 rounded-full bg-current" /></span>}
         </span>
@@ -495,10 +495,10 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   }, [onClose])
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="crm-in max-h-[92vh] w-[520px] max-w-full overflow-y-auto rounded-lg bg-white shadow-[0_16px_48px_rgba(0,0,0,.2)]">
-        <div className="flex items-center justify-between border-b border-[#e4e4e0] px-4 py-3">
+      <div className="crm-in max-h-[92vh] w-[520px] max-w-full overflow-y-auto rounded-lg bg-[var(--mg-surface)] shadow-[0_16px_48px_rgba(0,0,0,.2)]">
+        <div className="flex items-center justify-between border-b border-[var(--mg-separator)] px-4 py-3">
           <div className="text-[15px] font-semibold">{title}</div>
-          <button onClick={onClose} className="text-[18px] leading-none text-[#9a9a95] hover:text-[#111110]">×</button>
+          <button onClick={onClose} className="text-[18px] leading-none text-[var(--mg-label3)] hover:text-[var(--mg-label)]">×</button>
         </div>
         {children}
       </div>
@@ -528,57 +528,57 @@ function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: Boa
     if (!r.ok) { setBusy(false); setError(j.error ?? `Не сохранилось (${r.status})`); return }
     router.push(`/deal/${j.id}`)
   }
-  const input = 'h-8 w-full rounded-md border border-[#e4e4e0] px-2.5 text-[13px] outline-none focus:border-[#9a9a95]'
+  const input = 'h-8 w-full rounded-[8px] border border-[var(--mg-separator)] px-2.5 text-[13px] outline-none focus:border-[var(--mg-label3)]'
   return (
     <Modal title="Новая сделка" onClose={onClose}>
       <div className="grid grid-cols-[120px_1fr] items-center gap-x-3 gap-y-2.5 px-4 py-3 text-[13px]">
-        <span className="text-[#9a9a95]">Клиент</span>
+        <span className="text-[var(--mg-label3)]">Клиент</span>
         <input autoFocus value={f.client_name} onChange={set('client_name')} placeholder="Имя" className={input} />
-        <span className="text-[#9a9a95]">Телефон</span>
+        <span className="text-[var(--mg-label3)]">Телефон</span>
         <input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="+7" className={input} />
         {dupes.length > 0 && <>
           <span />
-          <div className="rounded-md bg-[#fbf1e8] px-2.5 py-1.5 text-[12px] text-[#9a5a2d]">
+          <div className="rounded-[8px] bg-[#fbf1e8] px-2.5 py-1.5 text-[12px] text-[#9a5a2d]">
             Этот номер уже в воронке: {dupes.map(d => <a key={`${d.origin}-${d.id}`} href={d.url} target={d.origin === 'amo' ? '_blank' : undefined} rel="noreferrer" className="underline">{d.name}</a>).reduce<React.ReactNode[]>((a, x, i) => (i ? [...a, ', ', x] : [x]), [])}
           </div>
         </>}
-        <span className="self-start pt-1 text-[#9a9a95]">Откуда <span className="text-[#c0392b]">*</span></span>
+        <span className="self-start pt-1 text-[var(--mg-label3)]">Откуда <span className="text-[#c0392b]">*</span></span>
         <div className="flex flex-wrap gap-1">
           {SOURCE_TAGS.map(t => (
             <button key={t} type="button" onClick={() => setTags(x => (x.includes(t) ? x.filter(y => y !== t) : [...x, t]))}
               className={`rounded px-2 text-[12px] leading-6 ${TAG_TONES[hash(t) % TAG_TONES.length]} ${tags.includes(t) ? 'ring-[1.5px] ring-current' : 'opacity-55 hover:opacity-100'}`}>{t}</button>
           ))}
         </div>
-        <span className="self-start pt-1 text-[#9a9a95]">Изделие</span>
+        <span className="self-start pt-1 text-[var(--mg-label3)]">Изделие</span>
         <div className="flex flex-wrap gap-1">
           {PRODUCTS.map(p => (
             <button key={p} type="button" onClick={() => setF(x => ({ ...x, product: x.product === p ? '' : p }))}
-              className={`rounded border px-2 text-[12px] leading-6 ${f.product === p ? 'border-[#111110] bg-[#111110] text-white' : 'border-[#e4e4e0] hover:border-[#9a9a95]'}`}>{p}</button>
+              className={`rounded border px-2 text-[12px] leading-6 ${f.product === p ? 'border-[var(--mg-label)] bg-[var(--mg-tint)] text-[var(--mg-onTint)]' : 'border-[var(--mg-separator)] hover:border-[var(--mg-label3)]'}`}>{p}</button>
           ))}
         </div>
-        <span className="text-[#9a9a95]">Бюджет, ₽</span>
+        <span className="text-[var(--mg-label3)]">Бюджет, ₽</span>
         <input value={f.price} onChange={set('price')} inputMode="numeric" placeholder="если клиент назвал" className={input} />
-        <span className="text-[#9a9a95]">Этап</span>
+        <span className="text-[var(--mg-label3)]">Этап</span>
         <select value={f.stage} onChange={set('stage')} className={input}>
           {openStages.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <span className="text-[#9a9a95]">Ответственный</span>
+        <span className="text-[var(--mg-label3)]">Ответственный</span>
         <select value={f.manager_id} onChange={set('manager_id')} className={input}>
           <option value="">я</option>
           {board.staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <span className="self-start pt-1 text-[#9a9a95]">Следующий шаг <span className="text-[#c0392b]">*</span></span>
+        <span className="self-start pt-1 text-[var(--mg-label3)]">Следующий шаг <span className="text-[#c0392b]">*</span></span>
         <NextStepPicker value={next} onChange={setNext} />
-        <span className="self-start pt-1 text-[#9a9a95]">Комментарий</span>
-        <textarea value={f.comment} onChange={set('comment')} rows={3} placeholder="Что хочет клиент, размеры, адрес" className="w-full rounded-md border border-[#e4e4e0] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#9a9a95]" />
+        <span className="self-start pt-1 text-[var(--mg-label3)]">Комментарий</span>
+        <textarea value={f.comment} onChange={set('comment')} rows={3} placeholder="Что хочет клиент, размеры, адрес" className="w-full rounded-[8px] border border-[var(--mg-separator)] px-2.5 py-1.5 text-[13px] outline-none focus:border-[var(--mg-label3)]" />
       </div>
-      {error && <div className="mx-4 mb-2 rounded-md bg-[#fdf0ee] px-3 py-2 text-[12.5px] text-[#a3322a]">{error}</div>}
-      <div className="flex items-center justify-between gap-2 border-t border-[#e4e4e0] px-4 py-3">
-        <span className="text-[11.5px] text-[#9a9a95]">Сделка заводится только в приложении, в amo не попадёт</span>
+      {error && <div className="mx-4 mb-2 rounded-[8px] bg-[#fdf0ee] px-3 py-2 text-[12.5px] text-[#a3322a]">{error}</div>}
+      <div className="flex items-center justify-between gap-2 border-t border-[var(--mg-separator)] px-4 py-3">
+        <span className="text-[11.5px] text-[var(--mg-label3)]">Сделка заводится только в приложении, в amo не попадёт</span>
         <div className="flex gap-2">
-          <button onClick={onClose} className="rounded-md px-3 py-1.5 text-[13px] text-[#55554f] hover:bg-[#f5f5f3]">Отмена</button>
+          <button onClick={onClose} className="rounded-[8px] px-3 py-1.5 text-[13px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]">Отмена</button>
           <button onClick={submit} disabled={busy || tags.length === 0 || (!f.client_name.trim() && !f.phone.trim())}
-            className="rounded-md bg-[#111110] px-3.5 py-1.5 text-[13px] font-medium text-white disabled:opacity-40">{busy ? 'Сохраняю…' : 'Создать'}</button>
+            className="rounded-[8px] bg-[var(--mg-label)] px-3.5 py-1.5 text-[13px] font-medium text-white disabled:opacity-40">{busy ? 'Сохраняю…' : 'Создать'}</button>
         </div>
       </div>
     </Modal>
@@ -591,11 +591,11 @@ function LossModal({ reasons, onPick, onClose }: { reasons: string[]; onPick: (r
     <Modal title="Почему не реализована?" onClose={onClose}>
       <div className="flex flex-col p-2">
         {reasons.map(r => (
-          <button key={r} onClick={() => onPick(r)} className="rounded px-3 py-2 text-left text-[13px] hover:bg-[#f5f5f3]">{r}</button>
+          <button key={r} onClick={() => onPick(r)} className="rounded px-3 py-2 text-left text-[13px] hover:bg-[var(--mg-fill2)]">{r}</button>
         ))}
-        <div className="mt-1 flex gap-2 border-t border-[#e4e4e0] px-1 pt-2">
-          <input value={own} onChange={e => setOwn(e.target.value)} placeholder="Своя причина" className="h-8 flex-1 rounded-md border border-[#e4e4e0] px-2.5 text-[13px] outline-none" />
-          <button disabled={!own.trim()} onClick={() => onPick(own.trim())} className="rounded-md bg-[#111110] px-3 text-[13px] text-white disabled:opacity-40">Готово</button>
+        <div className="mt-1 flex gap-2 border-t border-[var(--mg-separator)] px-1 pt-2">
+          <input value={own} onChange={e => setOwn(e.target.value)} placeholder="Своя причина" className="h-8 flex-1 rounded-[8px] border border-[var(--mg-separator)] px-2.5 text-[13px] outline-none" />
+          <button disabled={!own.trim()} onClick={() => onPick(own.trim())} className="rounded-[8px] bg-[var(--mg-label)] px-3 text-[13px] text-white disabled:opacity-40">Готово</button>
         </div>
       </div>
     </Modal>
@@ -604,16 +604,16 @@ function LossModal({ reasons, onPick, onClose }: { reasons: string[]; onPick: (r
 
 // Что с клиентом сейчас — те же правила, что во «Входящих» (рабочие минуты 9–18 МСК).
 function SignalTag({ sig, now }: { sig: Signal; now: number }) {
-  if (sig.s === 'missed') return <span className="mt-[5px] inline-block rounded bg-[#fdecea] px-1.5 text-[11px] font-semibold leading-[18px] text-[#b42318]">пропущенный</span>
+  if (sig.s === 'missed') return <span className="mt-[5px] inline-block rounded bg-[var(--mg-redBg)] px-1.5 text-[11px] font-semibold leading-[18px] text-[var(--mg-red)]">пропущенный</span>
   if (sig.s === 'waiting' && sig.since) {
     const min = workMinutesBetween(new Date(sig.since), new Date(now))
     const lvl = timerLevel(min, sig.repeat ? 'repeat' : 'new')
-    const cls = lvl === 'late' ? 'bg-[#fdecea] text-[#b42318]' : lvl === 'warn' ? 'bg-[#fdf3e1] text-[#a15c07]' : 'bg-[#f5f5f3] text-[#5f5f5a]'
+    const cls = lvl === 'late' ? 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' : lvl === 'warn' ? 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]' : 'bg-[var(--mg-fill2)] text-[var(--mg-label2)]'
     return <span className={`mt-[5px] inline-block rounded px-1.5 text-[11px] font-semibold leading-[18px] ${cls}`}>{sig.repeat ? 'ждёт ответа' : 'новый, ждёт'} {waitLabel(min, sig.since, new Date(now))}</span>
   }
   if (sig.s === 'ball') {
     const d = Math.floor((now - Date.parse(sig.at)) / 86_400_000)
-    return <span className="mt-[5px] inline-block rounded bg-[#fdf3e1] px-1.5 text-[11px] font-semibold leading-[18px] text-[#a15c07]">мяч у клиента {d} дн.</span>
+    return <span className="mt-[5px] inline-block rounded bg-[var(--mg-orangeBg)] px-1.5 text-[11px] font-semibold leading-[18px] text-[var(--mg-orange)]">мяч у клиента {d} дн.</span>
   }
   return null
 }

@@ -5,6 +5,11 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { SEARCH_OPEN_EVENT } from '@/lib/search'
 import { SOFT_LIMIT_MIN, workMinutesBetween } from '@/lib/crm/responseTimer'
+import { themeVars, type Theme } from '@/lib/design/tokens'
+import { Spark, IconMoon, IconSun } from '@/components/mg/icons'
+
+// Тема CRM (дизайн B+C): светлая по умолчанию, выбор человека — в браузере.
+const THEME_KEY = 'mg-crm-theme'
 
 type Waiting = { state: string; waiting_since: string | null }
 
@@ -21,8 +26,14 @@ function urgentCount(w: Waiting[], now: Date): number {
     || (x.waiting_since && workMinutesBetween(new Date(x.waiting_since), now) >= SOFT_LIMIT_MIN)).length
 }
 
-export default function CrmShell({ userName, children }: { userName: string; children: React.ReactNode }) {
+export default function CrmShell({ userName, isOwner = false, children }: { userName: string; isOwner?: boolean; children: React.ReactNode }) {
   const path = usePathname()
+  const [theme, setTheme] = useState<Theme>('light')
+  useEffect(() => {
+    let t: string | null = null
+    try { t = localStorage.getItem(THEME_KEY) } catch {}
+    if (t === 'dark') Promise.resolve().then(() => setTheme('dark'))
+  }, [])
   const [urgent, setUrgent] = useState<number | null>(null)
   const [now, setNow] = useState(() => new Date())
 
@@ -52,52 +63,80 @@ export default function CrmShell({ userName, children }: { userName: string; chi
   const active = VIEWS.find(v => path === v.href || path.startsWith(v.href + '/'))?.href
   const when = now.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
   const initial = (userName[0] ?? '·').toUpperCase()
-  const cnt = urgent ? <span className="min-w-[18px] rounded-full bg-[#fdecea] px-[5px] text-center text-[11px] font-medium tabular-nums text-[#b42318]">{urgent}</span> : null
+  const cnt = urgent ? <span className="min-w-[18px] rounded-full bg-[var(--mg-redBg)] px-[5px] text-center text-[11px] font-medium tabular-nums text-[var(--mg-red)]">{urgent}</span> : null
+
+  const toggleTheme = () => { const t = theme === 'light' ? 'dark' : 'light'; setTheme(t); try { localStorage.setItem(THEME_KEY, t) } catch {} }
 
   return (
-    <div ref={rootRef} className="fixed inset-0 z-[60] flex flex-col bg-[#f5f5f3] text-[13px] leading-[1.45] text-[#111110] [&_button:not(:disabled)]:cursor-pointer [&_:is(a,button,summary,[role=button]):focus-visible]:outline-2 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-offset-1 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-[#111110]">
-      <header className="flex h-12 flex-none items-center gap-4 border-b border-[#e4e4e0] bg-white px-3.5 md:px-4">
-        <div className="flex items-center gap-2 whitespace-nowrap font-semibold">
-          <Link href="/" title="Вернуться в приложение" className="-ml-1 grid h-7 w-6 place-items-center rounded-md text-[#9a9a95] hover:bg-[#f5f5f3] hover:text-[#111110]">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 3L5 8l5 5" /></svg>
-          </Link>
-          CRM <small className="hidden text-[13px] font-normal text-[#9a9a95] sm:inline">Продажи · розница</small>
+    <div ref={rootRef} style={themeVars(theme)} data-mg-theme={theme}
+      className="fixed inset-0 z-[60] flex bg-[var(--mg-bg)] text-[13px] leading-[1.45] text-[var(--mg-label)] antialiased [&_button:not(:disabled)]:cursor-pointer [&_:is(a,button,summary,[role=button]):focus-visible]:outline-2 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-offset-1 [&_:is(a,button,summary,[role=button]):focus-visible]:outline-[var(--mg-label)]">
+      {/* Боковое меню (B+C): стекло, разделы, ИИ, тема. На телефоне — шапка сверху и панель снизу. */}
+      <aside className="hidden w-[232px] flex-none flex-col border-r border-[var(--mg-separator)] px-2.5 pb-3 pt-3 backdrop-blur-2xl backdrop-saturate-150 [background:var(--mg-glass)] md:flex">
+        <div className="flex items-center gap-2 px-1.5 py-1">
+          <Link href="/" title="Вернуться в приложение" className="grid h-7 w-7 place-items-center rounded-[8px] bg-[var(--mg-tint)] text-[11px] font-bold text-[var(--mg-onTint)]">M</Link>
+          <div className="min-w-0 leading-tight"><div className="text-[14px] font-semibold">CRM</div><div className="text-[11px] text-[var(--mg-label3)]">Продажи · розница</div></div>
         </div>
-        <nav className="hidden gap-0.5 md:flex">
-          {VIEWS.map(v => (
-            <Link key={v.href} href={v.href}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 ${active === v.href ? 'bg-[#efefec] font-semibold text-[#111110]' : 'text-[#5f5f5a] hover:bg-[#f5f5f3]'}`}>
-              {v.label}{v.href === '/crm/inbox' && cnt}
-            </Link>
-          ))}
-        </nav>
         <button onClick={() => window.dispatchEvent(new Event(SEARCH_OPEN_EVENT))}
-          className={`ml-auto hidden h-[30px] w-[260px] items-center gap-2 rounded-md border border-[#e4e4e0] bg-[#fafaf8] px-2.5 text-[#9a9a95] lg:flex ${active === '/crm/pipeline' ? 'invisible' : ''}`}>
+          className="mt-3 flex h-8 items-center gap-1.5 rounded-[9px] bg-[var(--mg-fill2)] px-2 text-[13px] text-[var(--mg-label3)] hover:bg-[var(--mg-fill)]">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="7" cy="7" r="5" /><path d="M11 11l3.5 3.5" /></svg>
-          Имя, телефон, № заказа
-          <kbd className="ml-auto rounded border border-b-2 border-[#e4e4e0] bg-white px-[5px] py-0.5 font-sans text-[11px] leading-none text-[#5f5f5a]">⌘K</kbd>
+          <span className="flex-1 text-left">Поиск</span>
+          <kbd className="rounded-[4px] bg-[var(--mg-surface)] px-1 font-sans text-[10px]">⌘K</kbd>
         </button>
-        <div className="ml-auto flex items-center gap-2 whitespace-nowrap text-[#5f5f5a] lg:ml-0">
-          <span className="hidden first-letter:uppercase md:inline">{when}</span>
-          <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-[#e7e5de] text-[11px] font-semibold text-[#4a4a46]">{initial}</span>
-          <span className="hidden md:inline">{userName}</span>
-        </div>
-      </header>
-
-      <main className="min-h-0 flex-1 overflow-auto">{children}</main>
-
-      <nav className="grid flex-none grid-cols-3 border-t border-[#e4e4e0] bg-white pb-[max(18px,env(safe-area-inset-bottom))] pt-1.5 md:hidden">
+        <div className="mb-0.5 mt-4 px-2 text-[11px] font-medium text-[var(--mg-label3)]">Продажи</div>
         {VIEWS.map(v => {
           const Icon = v.icon
+          const on = active === v.href
           return (
-            <Link key={v.href} href={v.href}
-              className={`relative flex flex-col items-center gap-0.5 text-[11px] ${active === v.href ? 'font-semibold text-[#111110]' : 'text-[#9a9a95]'}`}>
-              <Icon />{v.label}
-              {v.href === '/crm/inbox' && cnt && <span className="absolute -top-1 left-[calc(50%+6px)]">{cnt}</span>}
+            <Link key={v.href} href={v.href} aria-current={on ? 'page' : undefined}
+              className={`mt-0.5 flex h-8 items-center gap-2 rounded-[8px] px-2 ${on ? 'bg-[var(--mg-fill)] font-medium' : 'text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]'}`}>
+              <span className="grid w-4 place-items-center [&_svg]:h-4 [&_svg]:w-4"><Icon /></span>
+              <span className="flex-1">{v.label}</span>
+              {v.href === '/crm/inbox' && cnt}
             </Link>
           )
         })}
-      </nav>
+        {isOwner && (
+          <>
+            <div className="mb-0.5 mt-4 px-2 text-[11px] font-medium text-[var(--mg-label3)]">ИИ</div>
+            <Link href="/admin/agents" className="mt-0.5 flex h-8 items-center gap-2 rounded-[8px] px-2 text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]"><span className="grid w-4 place-items-center"><Spark s={15} /></span>Командный центр</Link>
+          </>
+        )}
+        <div className="flex-1" />
+        <div className="px-2 pb-2 text-[11px] text-[var(--mg-label3)] first-letter:uppercase">{when}</div>
+        <div className="flex items-center gap-2 rounded-[10px] px-2 py-1.5">
+          <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-[var(--mg-fill)] text-[11px] font-semibold text-[var(--mg-label2)]">{initial}</span>
+          <span className="min-w-0 flex-1 truncate">{userName}</span>
+          <button onClick={toggleTheme} aria-label={theme === 'light' ? 'Тёмная тема' : 'Светлая тема'} title={theme === 'light' ? 'Тёмная тема' : 'Светлая тема'}
+            className="grid h-7 w-7 place-items-center rounded-[8px] text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]">{theme === 'light' ? <IconMoon s={15} /> : <IconSun s={15} />}</button>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 flex-none items-center gap-3 border-b border-[var(--mg-separator)] px-3.5 backdrop-blur-2xl [background:var(--mg-glass)] md:hidden">
+          <Link href="/" title="Вернуться в приложение" className="-ml-1 grid h-7 w-6 place-items-center rounded-[8px] text-[var(--mg-label3)]">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 3L5 8l5 5" /></svg>
+          </Link>
+          <span className="font-semibold">CRM</span>
+          <div className="flex-1" />
+          <button onClick={toggleTheme} aria-label={theme === 'light' ? 'Тёмная тема' : 'Светлая тема'} className="grid h-7 w-7 place-items-center rounded-[8px] text-[var(--mg-label2)]">{theme === 'light' ? <IconMoon s={15} /> : <IconSun s={15} />}</button>
+          <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-[var(--mg-fill)] text-[11px] font-semibold text-[var(--mg-label2)]">{initial}</span>
+        </header>
+
+        <main className="min-h-0 flex-1 overflow-auto">{children}</main>
+
+        <nav className="grid flex-none grid-cols-3 border-t border-[var(--mg-separator)] pb-[max(18px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-2xl [background:var(--mg-glass)] md:hidden">
+          {VIEWS.map(v => {
+            const Icon = v.icon
+            return (
+              <Link key={v.href} href={v.href}
+                className={`relative flex flex-col items-center gap-0.5 text-[11px] ${active === v.href ? 'font-semibold text-[var(--mg-label)]' : 'text-[var(--mg-label3)]'}`}>
+                <Icon />{v.label}
+                {v.href === '/crm/inbox' && cnt && <span className="absolute -top-1 left-[calc(50%+6px)]">{cnt}</span>}
+              </Link>
+            )
+          })}
+        </nav>
+      </div>
     </div>
   )
 }
