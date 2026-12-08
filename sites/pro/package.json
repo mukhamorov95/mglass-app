@@ -1,0 +1,28 @@
+{
+  "name": "mglass-pro-site",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3200",
+    "build": "next build",
+    "start": "next start --port 3200",
+    "lint": "eslint",
+    "build:static": "STATIC_EXPORT=1 NEXT_PUBLIC_SITE_URL=https://mglass.pro SITE_INDEXABLE=1 NEXT_PUBLIC_YM_ID=113436523 NEXT_PUBLIC_YANDEX_VERIFICATION=586bd9757158ccc6 NEXT_PUBLIC_GOOGLE_VERIFICATION=7tTCv9AnkuotMLeu9ZqvG6SVKiExQHbORfSyDGen8Lw NEXT_PUBLIC_ENVYBOX_CODE=3f559d52f758df15c687256b157c4bf0,cc715072a8758f16b3736490969b5fe4 NEXT_PUBLIC_LEAD_ENDPOINT=https://app.mglass.pro/api/configurator/lead next build && node scripts/export-images.mjs",
+    "deploy": "bash scripts/deploy-ssh.sh"
+  },
+  "dependencies": {
+    "next": "16.2.4",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.4",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}

@@ -42,7 +42,7 @@ export async function serverQuote(body: QuoteRequest): Promise<ServerQuote> {
 
   // Ставки сметчика — живые из smeta_rates, недостающие — заводские.
   const { rates: smetaRates } = await loadSmetaRates(createServiceClient(), 'ip')
-  const smetaOpts = { orderItems: body.orderItems, withDelivery: body.withDelivery }
+  const smetaOpts = { orderItems: body.orderItems, withDelivery: body.withDelivery, withMeasure: body.withMeasure, withInstall: body.withInstall }
   const { estimate: _est, ...smeta } = smetaShowerQuote(price, smetaRates, smetaOpts)
   void _est
 

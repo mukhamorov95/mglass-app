@@ -14,6 +14,8 @@ export type SmetaQuoteOptions = {
   zone?: 'moscow' | 'region'
   kmOutsideMkad?: number
   withDelivery?: boolean
+  withMeasure?: boolean          // по умолчанию — да; false — цена изделия без замера (владелец 08.12.2026)
+  withInstall?: boolean          // по умолчанию — да; false — без монтажа: самостоятельный монтаж по схеме
 }
 
 export type SmetaQuote = {
@@ -32,7 +34,7 @@ export function smetaShowerQuote(price: Pick<KitPriceResult, 'glassCost' | 'hard
   const { lines, missing } = showerCostLines({
     glass: price.glassCost, hardware: price.hardwareCost, glassCount: price.sections,
     orderItems: opts.orderItems, zone: opts.zone, kmOutsideMkad: opts.kmOutsideMkad,
-    withDelivery: opts.withDelivery,
+    withDelivery: opts.withDelivery, withMeasure: opts.withMeasure, withInstall: opts.withInstall,
   }, rates)
   const targetPct = rates.margin.target.product
   const minPct = rates.margin.min

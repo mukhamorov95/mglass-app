@@ -1,0 +1,43 @@
+import type { StaticImageData } from "next/image";
+import shower from "@/assets/photos/dushevaya-zoloto-brash-subbota.jpg";
+
+// Фото — только наши объекты (тот же кадр стоит на сайте зеркал, объект «Суббота»).
+// Новые кадры душевых добавляет фоторедактор по карточке объекта (docs/sites/OBJECT_CARD.md).
+export const HERO: { img: StaticImageData; alt: string; caption: string; place: string } = {
+  img: shower,
+  alt: "Стеклянная душевая перегородка с распашной дверью, фурнитура и штанга в цвете золото браш",
+  caption: "Душевая 1434 × 2100 мм, фурнитура — золото браш",
+  place: "ЖК «Суббота»",
+};
+
+// Наши работы — кадры из архива «Монтажей» (Яндекс Диск «Монтажи M-Glass», разбор montage_media:
+// «готово», без людей, документов и адресов в кадре). Отобраны 08.12.2026 по слову владельца
+// «можно взять с Яндекс.Диска». EXIF снят, полоса с маркой телефона обрезана. Подпись — по
+// видимому в кадре; подпись из Telegram на сайт не идёт — в ней адреса и телефоны клиентов.
+import w6943 from "@/assets/photos/dushevaya-6943.jpg";
+import w11608 from "@/assets/photos/dushevaya-11608.jpg";
+import w15432 from "@/assets/photos/dushevaya-15432.jpg";
+import w10454 from "@/assets/photos/dushevaya-10454.jpg";
+import w10455 from "@/assets/photos/dushevaya-10455.jpg";
+import w14949 from "@/assets/photos/dushevaya-14949.jpg";
+import w13534 from "@/assets/photos/dushevaya-13534.jpg";
+import w15920 from "@/assets/photos/dushevaya-15920.jpg";
+import w12880 from "@/assets/photos/dushevaya-12880.jpg";
+import w15244 from "@/assets/photos/dushevaya-15244.jpg";
+import w15867 from "@/assets/photos/dushevaya-15867.jpg";
+import w15651 from "@/assets/photos/dushevaya-15651.jpg";
+
+export const WORKS: { img: StaticImageData; alt: string; caption: string }[] = [
+  { img: w12880, alt: "Угловая стеклянная душевая с двумя распашными створками и золотой фурнитурой", caption: "Угловая распашная, фурнитура золото" },
+  { img: w14949, alt: "Раздвижная душевая в нишу на открытом чёрном треке с верхним душем", caption: "Раздвижная в нишу, открытый трек, чёрный" },
+  { img: w6943, alt: "Стационарное стекло walk-in душевой с верхней лейкой и трапом в полу", caption: "Walk-in, одно стекло без двери" },
+  { img: w15244, alt: "Душевая в нише с распашной створкой на золотых петлях и синей мозаикой", caption: "Распашная в нишу, золотой профиль" },
+  { img: w13534, alt: "Угловая душевая с раздвижными дверями на открытых чёрных треках", caption: "Угловая раздвижная, чёрная фурнитура" },
+  { img: w10454, alt: "Стеклянная шторка на ванну в санузле с зеркалами с подсветкой", caption: "Шторка на ванну" },
+  { img: w15867, alt: "Душевая в нише с распашной дверью из рифлёного стекла в чёрном профиле", caption: "Распашная в нишу, рифлёное стекло" },
+  { img: w11608, alt: "Стеклянная стенка walk-in душевой со штангой к стене рядом с гидромассажной ванной", caption: "Walk-in рядом с ванной" },
+  { img: w15920, alt: "Угловая душевая с раздвижными дверьми на открытых роликах и чёрной фурнитурой", caption: "Угловая раздвижная, открытые ролики" },
+  { img: w15651, alt: "Угловая душевая из тонированного стекла с распашной дверью в чёрном профиле", caption: "Угловая распашная, тонированное стекло" },
+  { img: w10455, alt: "Раздвижная душевая дверь на открытых роликах, стена под дерево и золотая лейка", caption: "Прямая раздвижная, открытый трек" },
+  { img: w15432, alt: "Walk-in душевая с тонированным неподвижным стеклом и распоркой", caption: "Walk-in, тонированное стекло" },
+];
