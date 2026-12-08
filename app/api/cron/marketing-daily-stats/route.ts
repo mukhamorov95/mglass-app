@@ -3,16 +3,16 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { withCronRun } from '@/lib/cronRuns'
 import { amoGetAll } from '@/lib/amocrm'
 import type { AmoLeadLite } from '@/lib/marketing/channels'
-import { getMetrikaToken } from '@/lib/marketing/metrikaToken'
-import { SITES } from '@/lib/marketing/sites'
+import { getDirectSpendToken, getMetrikaToken } from '@/lib/marketing/metrikaToken'
+import { SITES, type SiteEntry } from '@/lib/marketing/sites'
 import { addDays, fetchMetrika, todayMoscow } from '@/lib/marketing/traffic'
-import { channelRows, pageRows, siteRows, type PageRow, type StatRow } from '@/lib/marketing/dailyStats'
+import { channelRows, GOAL_KEYS, pageRows, siteRows, withGoals, withSpend, type GoalKey, type GoalRow, type PageRow, type SpendRow, type StatRow } from '@/lib/marketing/dailyStats'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
 
 // Цифры дня для утреннего маркетинг-разбора: визиты сайтов (Метрика), входы с поиска
-// по страницам и заявки amo по каналам → marketing_daily_stats. amo — только чтение.
+// по страницам, обращения (цели), расход Директа и заявки amo по каналам → marketing_daily_stats. amo — только чтение.
 // Окно 35 дней (5 недель — хватает на «Счёт недели» за 4 недели) перезаписывается:
 // Метрика доуточняет визиты, у заявок меняется статус.
 // ?days=90 — разовая подгрузка истории.
@@ -34,6 +34,49 @@ async function searchPages(counterId: number, date1: string, date2: string, toke
   return (body.data ?? []).map((r) => ({ date: String(r.dimensions[0]?.name ?? ''), path: String(r.dimensions[1]?.name ?? ''), visits: r.metrics[0] ?? 0 }))
 }
 
+type MetrikaData = { data?: { dimensions: { id?: string | null; name?: string | null }[]; metrics: number[] }[]; message?: string }
+
+async function metrikaGet(params: Record<string, string>, token: string, what: string): Promise<MetrikaData> {
+  const res = await fetch(`https://api-metrika.yandex.net/stat/v1/data?${new URLSearchParams({ limit: '10000', ...params })}`, { headers: { Authorization: `OAuth ${token}` }, cache: 'no-store' })
+  const body = (await res.json().catch(() => ({}))) as MetrikaData
+  if (!res.ok) throw new Error(`Метрика (${what}) ${res.status}: ${body.message ?? 'без пояснения'}`)
+  return body
+}
+
+// Достижения целей сайта по дням и источнику последнего значимого перехода.
+async function goalRows(site: SiteEntry, date1: string, date2: string, token: string): Promise<{ rows: GoalRow[]; collected: GoalKey[] }> {
+  const collected = GOAL_KEYS.filter((g) => site.goalIds[g])
+  if (!collected.length) return { rows: [], collected }
+  const body = await metrikaGet({
+    ids: String(site.metrikaId),
+    metrics: collected.map((g) => `ym:s:goal${site.goalIds[g]}reaches`).join(','),
+    dimensions: 'ym:s:date,ym:s:lastsignTrafficSource',
+    date1,
+    date2,
+    filters: "ym:s:isRobot=='No'",
+  }, token, 'цели')
+  const rows: GoalRow[] = []
+  for (const r of body.data ?? []) {
+    const date = String(r.dimensions[0]?.name ?? '')
+    const source = String(r.dimensions[1]?.id ?? '')
+    collected.forEach((goal, i) => rows.push({ date, source, goal, reaches: r.metrics[i] ?? 0 }))
+  }
+  return { rows, collected }
+}
+
+// Расход и клики Директа по дням — через Метрику, токеном логина Директа (у владельца счётчика доступа к Директу нет).
+async function spendRows(site: SiteEntry, date1: string, date2: string, token: string): Promise<SpendRow[]> {
+  const body = await metrikaGet({
+    ids: String(site.metrikaId),
+    metrics: 'ym:ad:RUBAdCost,ym:ad:clicks',
+    dimensions: 'ym:ad:date',
+    date1,
+    date2,
+    direct_client_logins: site.directLogin!,
+  }, token, 'расход Директа')
+  return (body.data ?? []).map((r) => ({ date: String(r.dimensions[0]?.name ?? ''), spend: r.metrics[0] ?? 0, clicks: r.metrics[1] ?? 0 }))
+}
+
 export async function GET(req: NextRequest) {
   return withCronRun('marketing-daily-stats', req, async () => {
     const secret = process.env.CRON_SECRET
@@ -47,12 +90,27 @@ export async function GET(req: NextRequest) {
     const errors: string[] = []
 
     const { token, error: tokenError } = await getMetrikaToken()
+    const direct = await getDirectSpendToken()
     if (!token) errors.push(`Метрика: нет токена${tokenError ? ` (${tokenError})` : ''}`)
     else {
       for (const s of SITES) {
         try {
           const m = await fetchMetrika(s.metrikaId, [{ from, to, partial: false }], token)
-          rows.push(...siteRows(s.slug, m.rows))
+          let site = siteRows(s.slug, m.rows)
+          try {
+            const g = await goalRows(s, from, to, token)
+            site = withGoals(site, s.slug, g.rows, g.collected)
+          } catch (e) {
+            errors.push(`${s.domain}: ${e instanceof Error ? e.message : String(e)}`)
+          }
+          if (s.directLogin && direct.token) {
+            try {
+              site = withSpend(site, s.slug, await spendRows(s, from, to, direct.token))
+            } catch (e) {
+              errors.push(`${s.domain}: ${e instanceof Error ? e.message : String(e)}`)
+            }
+          }
+          rows.push(...site)
           rows.push(...pageRows(s.slug, await searchPages(s.metrikaId, from, to, token)))
         } catch (e) {
           errors.push(`${s.domain}: ${e instanceof Error ? e.message : String(e)}`)
