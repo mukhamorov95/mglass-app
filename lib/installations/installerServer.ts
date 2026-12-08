@@ -44,7 +44,7 @@ export async function listInstallers(): Promise<InstallerRow[]> {
   return (data ?? []) as InstallerRow[]
 }
 
-const TRIP_COLS = 'id, crew_id, order_no, order_nos, title, client_name, phone, address, entry_note, scheduled_date, time_from, time_to, contact_before, comment, status, kind, crew_members, result_note, closed_by, closed_at, installation_crews(name)'
+const TRIP_COLS = 'id, crew_id, order_no, order_nos, title, client_name, phone, address, entry_note, scheduled_date, time_from, time_to, contact_before, comment, status, kind, crew_members, result_note, closed_by, closed_at, fault_cause, fault_note, installation_crews(name)'
 
 type RawTrip = Omit<Trip, 'crew_name'> & { installation_crews: { name: string } | { name: string }[] | null }
 
