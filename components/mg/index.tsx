@@ -1,7 +1,8 @@
 import { EASE, themeVars, type Theme } from '@/lib/design/tokens'
 import { IconX, Spark } from './icons'
 
-// Дизайн-система M-Glass OS, вариант C «Интеллект» (утверждён владельцем 08.12.2026).
+// Дизайн-система M-Glass OS, вариант B+C «Стекло + Интеллект» (владелец 08.12.2026: «B и C смешай»).
+// От B — стеклянные поверхности и плитки-фильтры как в «Напоминаниях»; от C — слой ИИ (градиент, Spark, панель).
 // Цвета — только через --mg-* из lib/design/tokens.ts, поэтому светлая и тёмная тема бесплатно.
 // Правило честности: всё, что ещё не подключено, получает метку <Proto/> и не нажимается.
 
@@ -77,22 +78,39 @@ export function Switch({ on, label, onChange, disabled }: { on: boolean; label: 
   )
 }
 
-/** Поверхность: карточка, панель, плитка. Радиус 14, тень вместо рамки (в тёмной — без тени). */
-export const CARD = 'rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]'
-export function Card({ className = '', children, as: Tag = 'div' }: { className?: string; children: React.ReactNode; as?: 'div' | 'section' | 'article' }) {
-  return <Tag className={`${CARD} ${className}`}>{children}</Tag>
+/** Поверхность: карточка, панель, плитка. Радиус 16, тень вместо рамки (в тёмной — без тени). */
+export const CARD = 'rounded-[16px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]'
+/** Стекло (от B): полупрозрачная поверхность с размытием — для хрома, плиток и панелей поверх фона. */
+export const GLASS = 'rounded-[16px] border border-[var(--mg-glassBorder)] backdrop-blur-2xl backdrop-saturate-150 [background:var(--mg-glass)] shadow-[var(--mg-glassShadow)]'
+export function Card({ className = '', glass, children, as: Tag = 'div' }: { className?: string; glass?: boolean; children: React.ReactNode; as?: 'div' | 'section' | 'article' }) {
+  return <Tag className={`${glass ? GLASS : CARD} ${className}`}>{children}</Tag>
 }
-export function Panel({ title, icon, count, right, className = '', children }: { title: string; icon?: React.ReactNode; count?: number; right?: React.ReactNode; className?: string; children: React.ReactNode }) {
+export function Panel({ title, icon, count, right, glass, className = '', children }: { title: string; icon?: React.ReactNode; count?: number; right?: React.ReactNode; glass?: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <section className={`${CARD} flex flex-col overflow-hidden ${className}`}>
+    <section className={`${glass ? GLASS : CARD} flex flex-col overflow-hidden ${className}`}>
       <header className="flex items-center gap-2 border-b border-[var(--mg-separator)] px-4 py-3">{icon}<h2 className="text-[14px] font-semibold">{title}</h2>{count != null && <span className="rounded-full bg-[var(--mg-fill2)] px-1.5 text-[11px] tabular-nums text-[var(--mg-label2)]">{count}</span>}<div className="flex-1" />{right}</header>
       {children}
     </section>
   )
 }
 /** Плитка KPI: подпись, число, откуда оно. У числа без источника плитки не бывает. */
-export function Kpi({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub: React.ReactNode; tone?: Tone }) {
-  return <div className={`${CARD} px-4 py-3`}><div className="text-[11px] text-[var(--mg-label2)]">{label}</div><div className="mt-1 text-[22px] font-semibold tabular-nums tracking-[-.3px]" style={{ color: tone ? TONE[tone] : undefined }}>{value}</div><div className="text-[11px] text-[var(--mg-label3)]">{sub}</div></div>
+export function Kpi({ label, value, sub, tone, icon }: { label: string; value: React.ReactNode; sub: React.ReactNode; tone?: Tone; icon?: React.ReactNode }) {
+  return <div className={`${CARD} px-4 py-3`}><div className="flex items-center gap-2 text-[11px] text-[var(--mg-label2)]">{icon && <span className="grid h-6 w-6 place-items-center rounded-full text-white" style={{ background: TONE[tone ?? 'plain'] }}>{icon}</span>}{label}</div><div className="mt-1 text-[22px] font-semibold tabular-nums tracking-[-.3px]" style={{ color: tone ? TONE[tone] : undefined }}>{value}</div><div className="text-[11px] text-[var(--mg-label3)]">{sub}</div></div>
+}
+/** Плитка-фильтр (от B, как в «Напоминаниях»): цветной круг со значком, число, подпись. Нажатая — залита цветом. */
+export function Tile({ label, count, icon, tone = 'plain', active, onClick }: { label: string; count: React.ReactNode; icon: React.ReactNode; tone?: Tone; active?: boolean; onClick?: () => void }) {
+  const c = TONE[tone]
+  return (
+    <button onClick={onClick} disabled={!onClick} aria-pressed={active}
+      className={`flex min-h-[76px] flex-col justify-between rounded-[16px] p-3 text-left transition-[transform,background] active:scale-[.98] disabled:cursor-default ${active ? '' : 'bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]'}`}
+      style={active ? { background: c } : undefined}>
+      <span className="flex w-full items-start justify-between">
+        <span className="grid h-8 w-8 place-items-center rounded-full" style={{ background: active ? 'rgba(255,255,255,.25)' : c, color: '#fff' }}>{icon}</span>
+        <span className={`text-[24px] font-bold leading-none tabular-nums ${active ? 'text-white' : ''}`}>{count}</span>
+      </span>
+      <span className={`text-[13px] font-semibold ${active ? 'text-white' : 'text-[var(--mg-label2)]'}`}>{label}</span>
+    </button>
+  )
 }
 export function PageHeader({ title, sub, right }: { title: string; sub?: string; right?: React.ReactNode }) {
   return <header className="flex items-start gap-3"><div className="min-w-0 flex-1"><h1 className="text-[24px] font-bold tracking-[-.4px]">{title}</h1>{sub && <p className="mt-0.5 text-[13px] text-[var(--mg-label2)]">{sub}</p>}</div>{right}</header>
@@ -118,8 +136,8 @@ export function Sidebar({ children, className = '' }: { children: React.ReactNod
 
 export function Segmented<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: React.ReactNode; aria?: string }[] }) {
   return (
-    <span className="inline-flex rounded-[9px] bg-[var(--mg-fill2)] p-[2px]">
-      {items.map(x => <button key={x.id} onClick={() => onChange(x.id)} aria-pressed={value === x.id} aria-label={x.aria} className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] ${value === x.id ? 'bg-[var(--mg-surface)] font-medium shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-[var(--mg-label2)]'}`}>{x.label}</button>)}
+    <span className="inline-flex rounded-full border border-[var(--mg-glassBorder)] p-[2px] backdrop-blur-xl [background:var(--mg-glass)] shadow-[var(--mg-shadowCard)]">
+      {items.map(x => <button key={x.id} onClick={() => onChange(x.id)} aria-pressed={value === x.id} aria-label={x.aria} className={`flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] ${value === x.id ? 'bg-[var(--mg-surface)] font-medium shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-[var(--mg-label2)]'}`}>{x.label}</button>)}
     </span>
   )
 }

@@ -571,12 +571,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       key={item.href}
       href={item.href}
       onClick={() => setMobileOpen(false)}
-      className={`flex items-center gap-2 py-[6px] rounded-md text-[13px] transition-colors ${
+      className={`flex items-center gap-2 py-[6px] rounded-[8px] text-[13px] transition-colors ${
         item.indent ? 'pl-7 pr-2.5' : 'px-2.5'
       } ${
         active(item.href)
           ? activeCls
-          : 'text-[#6b6b66] hover:bg-[#f5f5f3] hover:text-[#111110]'
+          : 'text-[#3c3c43b3] hover:bg-[#78788014] hover:text-[#1c1c1e]'
       }`}
     >
       <span className="text-[13px] w-4 flex-shrink-0 text-center leading-none opacity-75">{item.icon}</span>
@@ -599,7 +599,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <div key={id}>
         <button
           onClick={() => toggle(id)}
-          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-md hover:bg-[#f5f5f3] transition-colors"
+          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-[8px] hover:bg-[#78788014] transition-colors"
         >
           <span className={`text-[10px] font-bold uppercase tracking-widest ${labelCls}`}>{label}</span>
           <svg
@@ -613,7 +613,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           <div className="mt-0.5 space-y-px">
             {entries.map((entry, idx) =>
               isGroup(entry) ? (
-                <div key={`group-${idx}`} className="px-2.5 pt-2 pb-0.5 text-[9px] font-bold uppercase tracking-widest text-[#b8b8b2]">
+                <div key={`group-${idx}`} className="px-2.5 pt-2 pb-0.5 text-[9px] font-bold uppercase tracking-widest text-[#3c3c4366]">
                   {entry.groupLabel}
                 </div>
               ) : isSection(entry) ? (
@@ -637,17 +637,17 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     return (
       <div key={key}>
         <button onClick={() => toggle(key)}
-          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-md hover:bg-[#f5f5f3] transition-colors">
+          className="w-full flex items-center justify-between px-2.5 py-[6px] rounded-[8px] hover:bg-[#78788014] transition-colors">
           <span className="flex items-center gap-2 min-w-0">
             <span className="text-[13px] leading-none">{sec.icon}</span>
-            <span className={`text-[13px] truncate ${hasActive ? 'font-semibold text-[#111110]' : 'text-[#6b6b66]'}`}>{sec.sectionLabel}</span>
+            <span className={`text-[13px] truncate ${hasActive ? 'font-semibold text-[#1c1c1e]' : 'text-[#3c3c43b3]'}`}>{sec.sectionLabel}</span>
           </span>
-          <svg className={`w-3 h-3 text-[#c4c4be] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+          <svg className={`w-3 h-3 text-[#3c3c4366] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
             fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
           </svg>
         </button>
-        {isOpen && <div className="ml-3 mt-0.5 space-y-px border-l border-[#f0f0ec] pl-1.5">{sec.items.map(i => navItem(i, activeCls))}</div>}
+        {isOpen && <div className="ml-3 mt-0.5 space-y-px border-l border-[#3c3c431a] pl-1.5">{sec.items.map(i => navItem(i, activeCls))}</div>}
       </div>
     )
   }
@@ -657,7 +657,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   const workspaceAccordion = (
     id: string,
     label: string,
-    dot: string,       // dot color class, e.g. 'bg-[#111110]' or 'bg-orange-500'
+    dot: string,       // dot color class, e.g. 'bg-[#1c1c1e]' or 'bg-orange-500'
     labelCls: string,
     entries: NavEntry[],
     activeCls: string,
@@ -667,14 +667,14 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <div key={id} className="mb-1">
         <button
           onClick={() => toggle(id)}
-          className="w-full flex items-center justify-between px-2.5 py-[7px] rounded-md hover:bg-[#f5f5f3] transition-colors group"
+          className="w-full flex items-center justify-between px-2.5 py-[7px] rounded-[8px] hover:bg-[#78788014] transition-colors group"
         >
           <div className="flex items-center gap-2">
             <span className={`w-[6px] h-[6px] rounded-full flex-shrink-0 ${dot}`} />
             <span className={`text-[13px] font-semibold tracking-[-0.01em] ${labelCls}`}>{label}</span>
           </div>
           <svg
-            className={`w-3 h-3 text-[#c4c4be] group-hover:text-[#9a9a95] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+            className={`w-3 h-3 text-[#3c3c4366] group-hover:text-[#3c3c4399] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
             fill="none" viewBox="0 0 24 24" stroke="currentColor"
           >
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
@@ -684,7 +684,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           <div className="mt-0.5 space-y-px ml-0.5">
             {entries.map((entry, idx) =>
               isGroup(entry) ? (
-                <div key={`group-${idx}`} className="px-2.5 pt-3 pb-1 text-[9px] font-bold uppercase tracking-widest text-[#b8b8b2]">
+                <div key={`group-${idx}`} className="px-2.5 pt-3 pb-1 text-[9px] font-bold uppercase tracking-widest text-[#3c3c4366]">
                   {entry.groupLabel}
                 </div>
               ) : isSection(entry) ? (
@@ -733,17 +733,17 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     return (
       <>
         <div className="space-y-px mb-2">
-          {MANAGER_AMO.map(item => navItem(item, 'bg-[#f0f0ec] text-[#111110] font-medium'))}
+          {MANAGER_AMO.map(item => navItem(item, 'bg-[#3c3c431a] text-[#1c1c1e] font-medium'))}
         </div>
-        <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+        <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         {permissions.see_mglass && workspaceAccordion(
           'mglass', 'MGlass',
-          'bg-[#111110]', 'text-[#111110]',
+          'bg-[#1c1c1e]', 'text-[#1c1c1e]',
           mglassNav,
-          'bg-[#f0f0ec] text-[#111110] font-medium',
+          'bg-[#3c3c431a] text-[#1c1c1e] font-medium',
         )}
         {permissions.see_mglass && permissions.see_b2b && (
-          <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+          <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         )}
         {permissions.see_b2b && workspaceAccordion(
           'b2b', 'B2B',
@@ -789,7 +789,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
   }
 
   function renderContour(c: Contour) {
-    const activeCls = 'bg-[#efefec] text-[#111110] font-medium'
+    const activeCls = 'bg-[#7878801f] text-[#1c1c1e] font-medium'
     return (
       <>
         {groupBlocks(CONTOURS[c]).map(block => {
@@ -800,9 +800,9 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           return (
             <div key={key}>
               <button type="button" onClick={() => toggle(key)} aria-expanded={isOpen}
-                className="w-full flex items-center justify-between px-2.5 pt-3 pb-1 rounded-md text-[9px] font-bold uppercase tracking-widest text-[#b8b8b2] hover:text-[#6b6b66] transition-colors">
+                className="w-full flex items-center justify-between px-2.5 pt-3 pb-1 rounded-[8px] text-[9px] font-bold uppercase tracking-widest text-[#3c3c4366] hover:text-[#3c3c43b3] transition-colors">
                 <span>{block.label}</span>
-                <svg className={`w-3 h-3 text-[#c4c4be] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+                <svg className={`w-3 h-3 text-[#3c3c4366] transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
                   fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
                 </svg>
@@ -812,7 +812,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           )
         })}
         <div className="pt-3">
-          {accordion('rare', `Архив · ${RARE.length}`, 'text-[#b8b8b2]', 'text-[#c4c4be]', RARE, activeCls)}
+          {accordion('rare', `Архив · ${RARE.length}`, 'text-[#3c3c4366]', 'text-[#3c3c4366]', RARE, activeCls)}
         </div>
       </>
     )
@@ -890,11 +890,11 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       // Вера: две вкладки — Менеджер (слева) / Логист (справа).
       return (
         <>
-          <div className="flex bg-[#efefec] rounded-[7px] p-[3px] gap-[2px] mb-2">
+          <div className="flex bg-[#7878801f] rounded-[7px] p-[3px] gap-[2px] mb-2">
             {([['manager', 'Менеджер'], ['logist', 'Логист']] as const).map(([v, l]) => (
               <button key={v} onClick={() => switchBuyerWs(v)}
                 className={`flex-1 py-[5px] rounded-[5px] text-[11px] font-semibold transition-all ${
-                  buyerWs === v ? 'bg-white text-[#111110] shadow-sm' : 'text-[#9a9a95] hover:text-[#6b6b66]'
+                  buyerWs === v ? 'bg-white text-[#1c1c1e] shadow-sm' : 'text-[#3c3c4399] hover:text-[#3c3c43b3]'
                 }`}>
                 {l}
               </button>
@@ -930,7 +930,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <>
         {accordion('owner',     'Owner Center', 'text-purple-600', 'text-purple-400', OWNER_CENTER,  'bg-purple-50 text-purple-700 font-medium')}
         {accordion('analytics', 'Аналитика',    'text-blue-600',   'text-blue-400',   CEO_ANALYTICS, 'bg-blue-50 text-blue-700 font-medium')}
-        {accordion('system',    'Система',      'text-[#6b6b66]',  'text-[#c4c4be]',  CEO_SYSTEM,    'bg-[#f5f5f3] text-[#111110] font-medium')}
+        {accordion('system',    'Система',      'text-[#3c3c43b3]',  'text-[#3c3c4366]',  CEO_SYSTEM,    'bg-[#78788014] text-[#1c1c1e] font-medium')}
       </>
     )
 
@@ -942,18 +942,18 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <>
         {workspaceAccordion(
           'mglass', 'MGlass',
-          'bg-[#111110]', 'text-[#111110]',
+          'bg-[#1c1c1e]', 'text-[#1c1c1e]',
           MANAGER_MGLASS,
-          'bg-[#f0f0ec] text-[#111110] font-medium',
+          'bg-[#3c3c431a] text-[#1c1c1e] font-medium',
         )}
-        <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+        <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         {workspaceAccordion(
           'b2b', 'B2B',
           'bg-orange-400', 'text-[#c2600a]',
           MANAGER_B2B,
           'bg-[#fff1e8] text-[#c2410c] font-medium',
         )}
-        <div className="my-1 mx-2 h-px bg-[#f0f0ec]" />
+        <div className="my-1 mx-2 h-px bg-[#3c3c431a]" />
         {workspaceAccordion(
           'ai', 'AI',
           'bg-violet-500', 'text-violet-700',
@@ -979,7 +979,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
         {accordion('marketing',   'Маркетинг',    'text-rose-600',   'text-rose-400',   MARKETING_CENTER,   'bg-rose-50 text-rose-700 font-medium')}
         {accordion('vladislav',   'Vladislav AI', 'text-indigo-600', 'text-indigo-400', ADMIN_VLADISLAV,    'bg-indigo-50 text-indigo-700 font-medium')}
         {accordion('productline', 'Product Line', 'text-violet-600', 'text-violet-400', ADMIN_PRODUCT_LINE, 'bg-violet-50 text-violet-700 font-medium')}
-        {accordion('system',      'Система',      'text-[#6b6b66]',  'text-[#c4c4be]',  ADMIN_SYSTEM,       'bg-[#f5f5f3] text-[#111110] font-medium')}
+        {accordion('system',      'Система',      'text-[#3c3c43b3]',  'text-[#3c3c4366]',  ADMIN_SYSTEM,       'bg-[#78788014] text-[#1c1c1e] font-medium')}
       </>
     )
 
@@ -1008,9 +1008,9 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
     // Admin directories view
     return (
       <>
-        {accordion('directories', 'Справочники', 'text-[#6b6b66]', 'text-[#c4c4be]', ADMIN_DIRECTORIES, 'bg-[#f5f5f3] text-[#111110] font-medium')}
-        {accordion('b2b',         'B2B',         'text-[#6b6b66]', 'text-[#c4c4be]', ADMIN_B2B,         'bg-[#f5f5f3] text-[#111110] font-medium')}
-        {accordion('operations',  'Операции',    'text-[#6b6b66]', 'text-[#c4c4be]', ADMIN_OPERATIONS,  'bg-[#f5f5f3] text-[#111110] font-medium')}
+        {accordion('directories', 'Справочники', 'text-[#3c3c43b3]', 'text-[#3c3c4366]', ADMIN_DIRECTORIES, 'bg-[#78788014] text-[#1c1c1e] font-medium')}
+        {accordion('b2b',         'B2B',         'text-[#3c3c43b3]', 'text-[#3c3c4366]', ADMIN_B2B,         'bg-[#78788014] text-[#1c1c1e] font-medium')}
+        {accordion('operations',  'Операции',    'text-[#3c3c43b3]', 'text-[#3c3c4366]', ADMIN_OPERATIONS,  'bg-[#78788014] text-[#1c1c1e] font-medium')}
       </>
     )
   }
@@ -1029,9 +1029,9 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <button
         aria-label="Открыть меню"
         onClick={() => setMobileOpen(v => !v)}
-        className="fixed top-3.5 left-3.5 z-50 lg:hidden w-8 h-8 flex items-center justify-center bg-white border border-[#e4e4e0] rounded-lg shadow-sm"
+        className="fixed top-3.5 left-3.5 z-50 lg:hidden w-8 h-8 flex items-center justify-center bg-white border border-[#3c3c431f] rounded-lg shadow-sm"
       >
-        <svg className="w-4 h-4 text-[#4b4b47]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-4 h-4 text-[#3c3c43cc]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           {mobileOpen
             ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
             : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}   d="M4 6h16M4 12h16M4 18h16" />
@@ -1042,23 +1042,23 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       <aside
         className={`
           fixed lg:sticky top-0 left-0 h-dvh lg:h-screen z-40 lg:z-auto
-          w-[250px] flex-shrink-0 flex flex-col bg-[#fbfbfd] border-r border-[#ececf0]
+          w-[250px] flex-shrink-0 flex flex-col bg-[rgba(246,246,248,0.8)] backdrop-blur-2xl backdrop-saturate-150 border-r border-[#3c3c431f]
           transition-transform duration-200 ease-in-out overflow-hidden
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
         `}
       >
         {/* Header */}
-        <div className="border-b border-[#e4e4e0] flex-shrink-0">
+        <div className="border-b border-[#3c3c431f] flex-shrink-0">
           <div className="flex items-center">
           <Link href="/" onClick={() => setMobileOpen(false)}
-            className={`flex items-center gap-2.5 py-3 hover:bg-[#f5f5f3] transition-colors px-4 flex-1`}>
-            <div className="w-[26px] h-[26px] bg-[#111110] rounded-[6px] flex items-center justify-center flex-shrink-0">
+            className={`flex items-center gap-2.5 py-3 hover:bg-[#78788014] transition-colors px-4 flex-1`}>
+            <div className="w-[26px] h-[26px] bg-[#1c1c1e] rounded-[6px] flex items-center justify-center flex-shrink-0">
               <span className="text-white text-[10px] font-bold tracking-tight">MG</span>
             </div>
             <div>
-              <span className="text-[14px] font-bold text-[#111110] tracking-[-0.02em]">MGlass</span>
+              <span className="text-[14px] font-bold text-[#1c1c1e] tracking-[-0.02em]">MGlass</span>
               {!isAdmin && role && (
-                <div className="text-[10px] text-[#b0b0aa] leading-tight">
+                <div className="text-[10px] text-[#3c3c4380] leading-tight">
                   {ROLE_CAPTION[role] ?? role}
                 </div>
               )}
@@ -1069,11 +1069,11 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {isAdmin && (
             <div role="tablist" aria-label="Направление" className="px-3 pb-3 space-y-[4px]">
               {CONTOUR_ROWS.map((row, ri) => (
-                <div key={ri} className="flex bg-[#efefec] rounded-[7px] p-[3px] gap-[2px]">
+                <div key={ri} className="flex bg-[#7878801f] rounded-[7px] p-[3px] gap-[2px]">
                   {row.map(c => (
                     <button key={c} type="button" role="tab" aria-selected={contour === c} onClick={() => switchContour(c)}
                       className={`flex-1 py-[4px] rounded-[5px] text-[10px] font-semibold whitespace-nowrap transition-all ${
-                        contour === c ? 'bg-white text-[#111110] shadow-sm' : 'text-[#9a9a95] hover:text-[#6b6b66]'
+                        contour === c ? 'bg-white text-[#1c1c1e] shadow-sm' : 'text-[#3c3c4399] hover:text-[#3c3c43b3]'
                       }`}>
                       {CONTOUR_LABEL[c]}
                     </button>
@@ -1086,10 +1086,10 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {isLocalhost && isAdmin && (
             <div className="px-3 pb-3">
               <button onClick={handleSync} disabled={syncState === 'loading'}
-                className={`w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[11px] font-semibold transition-all disabled:opacity-50 ${
+                className={`w-full flex items-center justify-center gap-1.5 py-1.5 rounded-[8px] text-[11px] font-semibold transition-all disabled:opacity-50 ${
                   syncState === 'ok'    ? 'bg-emerald-100 text-emerald-700' :
                   syncState === 'error' ? 'bg-red-50 text-red-600' :
-                  'bg-[#efefec] text-[#6b6b66] hover:bg-[#e8e8e4] hover:text-[#111110]'
+                  'bg-[#7878801f] text-[#3c3c43b3] hover:bg-[#3c3c431f] hover:text-[#1c1c1e]'
                 }`}>
                 {syncState === 'loading' ? '...' :
                  syncState === 'ok'      ? '✓ Синхронизировано' :
@@ -1104,31 +1104,31 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {role && role !== 'production' && (
             <button type="button"
               onClick={() => { setMobileOpen(false); window.dispatchEvent(new Event(SEARCH_OPEN_EVENT)) }}
-              className="w-full mb-2 flex items-center gap-2 px-2.5 py-[7px] rounded-[7px] border border-[#e4e4e0] bg-white text-[12.5px] text-[#9a9a95] hover:text-[#6b6b66] hover:border-[#d8d8d3] transition-colors">
+              className="w-full mb-2 flex items-center gap-2 px-2.5 py-[7px] rounded-[10px] bg-[#7878801f] text-[12.5px] text-[#3c3c4399] hover:bg-[#78788029] transition-colors">
               <span aria-hidden>⌕</span>
               <span className="flex-1 text-left">Поиск</span>
-              <kbd className="text-[10px] text-[#b0b0aa] font-sans">⌘K</kbd>
+              <kbd className="text-[10px] text-[#3c3c4380] font-sans">⌘K</kbd>
             </button>
           )}
           {/* Личная вкладка владельца — всегда сверху, во всех режимах */}
           {userEmail === 'admin@mglass.ru' && (
             <div className="mb-2">
-              {navItem({ href: '/vlad', label: 'Влад', icon: '🔒' }, 'bg-[#111110] text-white font-medium')}
+              {navItem({ href: '/vlad', label: 'Влад', icon: '🔒' }, 'bg-[#1c1c1e] text-white font-medium')}
             </div>
           )}
           {renderNav()}
         </nav>
 
         {/* Footer */}
-        <div className="px-3 py-2.5 border-t border-[#e4e4e0] flex-shrink-0">
+        <div className="px-3 py-2.5 border-t border-[#3c3c431f] flex-shrink-0">
           <div className="flex items-center gap-2 px-2 mb-1">
-            <div className="w-5 h-5 rounded-full bg-[#efefec] border border-[#e4e4e0] flex items-center justify-center flex-shrink-0">
-              <span className="text-[9px] font-bold text-[#6b6b66]">{(userEmail[0] ?? '?').toUpperCase()}</span>
+            <div className="w-5 h-5 rounded-full bg-[#7878801f] border border-[#3c3c431f] flex items-center justify-center flex-shrink-0">
+              <span className="text-[9px] font-bold text-[#3c3c43b3]">{(userEmail[0] ?? '?').toUpperCase()}</span>
             </div>
-            <p className="text-[11px] text-[#9a9a95] truncate leading-tight">{userEmail}</p>
+            <p className="text-[11px] text-[#3c3c4399] truncate leading-tight">{userEmail}</p>
           </div>
           <button onClick={logout}
-            className="w-full text-left px-2 py-1.5 rounded-md text-[12px] text-[#b0b0aa] hover:text-red-500 hover:bg-red-50 transition-colors">
+            className="w-full text-left px-2 py-1.5 rounded-[8px] text-[12px] text-[#3c3c4380] hover:text-red-500 hover:bg-red-50 transition-colors">
             Выйти
           </button>
         </div>
@@ -1137,19 +1137,19 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
 
       {/* Полоса под кнопкой меню: без неё «☰» висит поверх карточек при прокрутке. */}
       {measurerBar && (
-        <div className="fixed top-0 inset-x-0 h-12 z-30 lg:hidden bg-white/95 backdrop-blur border-b border-[#e4e4e0] flex items-center pt-3 pl-14 pr-4">
-          <span className="text-[14px] font-semibold text-[#111110] truncate">
+        <div className="fixed top-0 inset-x-0 h-12 z-30 lg:hidden bg-white/95 backdrop-blur border-b border-[#3c3c431f] flex items-center pt-3 pl-14 pr-4">
+          <span className="text-[14px] font-semibold text-[#1c1c1e] truncate">
             {MEASURER_TABS.find(t => active(t.href))?.label ?? 'Замеры'}
           </span>
         </div>
       )}
       {measurerBar && (
-        <nav aria-label="Замеры" className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white/95 backdrop-blur border-t border-[#e4e4e0] pb-[env(safe-area-inset-bottom)]">
+        <nav aria-label="Замеры" className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white/95 backdrop-blur border-t border-[#3c3c431f] pb-[env(safe-area-inset-bottom)]">
           <div className="grid grid-cols-3">
             {MEASURER_TABS.map(t => (
               <Link key={t.href} href={t.href} onClick={() => setMobileOpen(false)}
                 aria-current={active(t.href) ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] font-semibold ${active(t.href) ? 'text-[#111110]' : 'text-[#9a9a95]'}`}>
+                className={`flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] font-semibold ${active(t.href) ? 'text-[#1c1c1e]' : 'text-[#3c3c4399]'}`}>
                 <span className={`text-[20px] leading-none ${active(t.href) ? '' : 'opacity-60'}`}>{t.icon}</span>
                 {t.label}
               </Link>

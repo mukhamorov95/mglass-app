@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { TOKENS, TYPE, RADIUS, type Theme } from '@/lib/design/tokens'
 import {
-  MgRoot, Button, IconButton, AiButton, AiOrb, Badge, Chip, Dot, Avatar, Switch, Card, Panel, Kpi, PageHeader, SectionLabel, NavItem, Sidebar,
+  MgRoot, Tile, Button, IconButton, AiButton, AiOrb, Badge, Chip, Dot, Avatar, Switch, Card, Panel, Kpi, PageHeader, SectionLabel, NavItem, Sidebar,
   Segmented, Drawer, Timeline, Skeleton, LoadFail, Empty, Proto, Spark,
   IconInbox, IconSun, IconCal, IconBoard, IconUser, IconHome, IconSearch, IconX, IconCopy, IconPhone, IconMoon, IconShield, IconCheck, IconAlert, IconFlag, IconClock, IconRub, IconTag,
 } from '@/components/mg'
@@ -25,6 +25,7 @@ export default function KitClient() {
   const [seg, setSeg] = useState<'board' | 'table'>('board')
   const [sw, setSw] = useState(true)
   const [drawer, setDrawer] = useState(false)
+  const [tile, setTile] = useState<string | null>('late')
   const t = TOKENS[theme]
 
   return (
@@ -34,7 +35,7 @@ export default function KitClient() {
         <SectionLabel>Основа</SectionLabel>
         {['Цвет', 'Типографика', 'Значки'].map(x => <NavItem key={x} label={x} dot="plain" onClick={() => document.getElementById(x)?.scrollIntoView({ behavior: 'smooth' })} />)}
         <SectionLabel>Компоненты</SectionLabel>
-        {['Кнопки', 'Состояния', 'Поверхности', 'Меню', 'ИИ', 'Шторка', 'Загрузка'].map(x => <NavItem key={x} label={x} dot="plain" onClick={() => document.getElementById(x)?.scrollIntoView({ behavior: 'smooth' })} />)}
+        {['Плитки', 'Стекло', 'Кнопки', 'Состояния', 'Поверхности', 'Меню', 'ИИ', 'Шторка', 'Загрузка'].map(x => <NavItem key={x} label={x} dot="plain" onClick={() => document.getElementById(x)?.scrollIntoView({ behavior: 'smooth' })} />)}
         <SectionLabel>Правила</SectionLabel>
         <NavItem label="Честность ИИ" dot="ai" onClick={() => document.getElementById('Правила')?.scrollIntoView({ behavior: 'smooth' })} />
         <div className="flex-1" />
@@ -43,7 +44,7 @@ export default function KitClient() {
       </Sidebar>
 
       <main className="mg-scroll relative min-w-0 flex-1 overflow-y-auto px-8 py-6">
-        <PageHeader title="M-Glass OS · вариант C «Интеллект»" sub="Утверждён 08.12.2026. Apple — основа, Attio — порядок записей, Linear — плотность, ИИ — градиентный акцент. Все цвета — токены lib/design/tokens.ts."
+        <PageHeader title="M-Glass OS · B+C «Стекло + Интеллект»" sub="Выбрано 08.12.2026: стекло и плитки-фильтры от B, слой ИИ от C. Apple — основа, Attio — порядок записей, Linear — плотность. Все цвета — токены lib/design/tokens.ts."
           right={<Badge tone="green">утверждено</Badge>} />
 
         <Block id="Цвет" title="Цвет" note="Цвет есть только у состояний и ИИ. Всё остальное — графит и нейтральные поверхности.">
@@ -71,6 +72,25 @@ export default function KitClient() {
             {Object.entries(ICONS).map(([n, C]) => <span key={n} title={n} className="grid h-10 w-10 place-items-center rounded-[8px] bg-[var(--mg-fill2)] text-[var(--mg-label)]"><C s={18} /></span>)}
             <span title="Spark" className="grid h-10 w-10 place-items-center rounded-[8px] bg-[var(--mg-fill2)]"><Spark s={18} /></span>
           </Card>
+        </Block>
+
+        <Block id="Плитки" title="Плитки-фильтры (от B)" note="Как в «Напоминаниях»: цветной круг, число, подпись. Нажатая плитка заливается цветом и фильтрует список.">
+          <div className="grid grid-cols-4 gap-3">
+            <Tile label="Просрочено" count={149} icon={<IconAlert s={16} />} tone="red" active={tile === 'late'} onClick={() => setTile(tile === 'late' ? null : 'late')} />
+            <Tile label="Сегодня" count={27} icon={<IconCal s={16} />} tone="blue" active={tile === 'today'} onClick={() => setTile(tile === 'today' ? null : 'today')} />
+            <Tile label="Без шага" count={85} icon={<IconFlag s={16} />} tone="orange" active={tile === 'none'} onClick={() => setTile(tile === 'none' ? null : 'none')} />
+            <Tile label="Без движения" count={124} icon={<IconClock s={16} />} active={tile === 'stuck'} onClick={() => setTile(tile === 'stuck' ? null : 'stuck')} />
+          </div>
+        </Block>
+
+        <Block id="Стекло" title="Стекло (от B)" note="Хром, плавающие панели и острова — полупрозрачные с размытием; данные под ними не теряются.">
+          <div className="relative overflow-hidden rounded-[18px] p-6" style={{ background: 'linear-gradient(135deg,var(--mg-ai1),var(--mg-ai4) 55%,var(--mg-ai3))' }}>
+            <div className="grid grid-cols-3 gap-3">
+              <Card glass className="p-4"><div className="text-[11px] text-[var(--mg-label2)]">Карточка-остров</div><div className="mt-1 text-[20px] font-semibold tabular-nums">48 500 ₽</div><div className="text-[11px] text-[var(--mg-label3)]">душевая 900 × 1900</div></Card>
+              <Card glass className="flex items-center gap-2 p-4"><Spark s={18} /><span className="text-[13px] font-medium">Слой ИИ поверх стекла</span><Proto /></Card>
+              <div className="flex items-center justify-center"><Segmented value={seg} onChange={setSeg} items={[{ id: 'board', label: 'Доска' }, { id: 'table', label: 'Таблица' }]} /></div>
+            </div>
+          </div>
         </Block>
 
         <Block id="Кнопки" title="Кнопки" note="Одна главная кнопка на экран. Опасное действие — красной рамкой, с подтверждением на экране.">
