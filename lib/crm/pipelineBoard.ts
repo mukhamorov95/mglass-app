@@ -99,6 +99,12 @@ function field(l: AmoBoardLead, name: string): string | null {
   return v ? v : null
 }
 
+/** Ссылка на сделку amo → карточка в приложении. Снимки в базе, снятые до 08.12, хранят ссылки на amo. */
+export function inAppLeadUrl(url: string | null): string | null {
+  const m = url?.match(/^https:\/\/[^/]+\/leads\/detail\/(\d+)$/)
+  return m ? `/crm/lead/${m[1]}` : url
+}
+
 export function toCard(
   l: AmoBoardLead,
   contacts: Map<number, BoardContact>,
