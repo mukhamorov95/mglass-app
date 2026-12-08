@@ -141,6 +141,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ceo:   ['/'],
 
   manager: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/manager',
     // Отгрузка: упакованный заказ ждёт на складе, за ним приезжают, и отметить
@@ -203,6 +204,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   production: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/b2b-production',
     '/b2b-cutting',
@@ -212,6 +214,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   seo: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/b2b-analytics',
     '/b2b-growth',
@@ -225,6 +228,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   buyer: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     // Материал под заказы — рабочий экран закупщика (docs/PURCHASING_ROUTE.md).
     '/purchasing',
@@ -254,6 +258,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   commercial: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/commercial',
     '/b2b-invoices',
@@ -274,6 +279,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   ],
 
   cfo: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/cfo',
     '/b2b-invoices',
@@ -290,6 +296,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
 
   // Бухгалтерия (Алёна, Екатерина): только свой раздел — ни маржи, ни CFO-дашбордов
   accountant: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/accounting',
   ],
@@ -303,6 +310,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
 
   // Замерщик: пул заявок, свой календарь, свои деньги.
   measurer: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/measurer-cabinet',
     '/measure-calendar',
@@ -312,6 +320,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
   // Офис-менеджер: координация — счета, КП, клиенты, календарь, задачи (CRM).
   // Без маржи, себестоимости и CFO-дашбордов.
   office: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/clients',
     '/calendar',
@@ -326,6 +335,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
 
   // Логистика: планирование монтажей и доставок + просмотр заказов под них.
   logist: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/installations',
     '/installer',
@@ -338,6 +348,7 @@ export const ROLE_ALLOWED: Record<Role, string[]> = {
 
   // Монтажник: свои выезды на неделю и своя статистика (docs/installations/INSTALLER_CABINET.md).
   installer: [
+    '/requests',          // ФП Ф4б: заявка на оплату — любой сотрудник
     '/',
     '/installer',
   ],
@@ -398,6 +409,7 @@ export const PARTNER_API_PREFIXES = [
 // API своего кабинета, а не все /api/*, которые проверяют лишь факт входа.
 export const INSTALLER_API_PREFIXES = [
   '/api/installer/',
+  '/api/finplan/my-requests',
   '/api/auth/',
   '/api/security/register-device',
   '/api/security/my-devices',

@@ -181,7 +181,7 @@ export async function GET(req: NextRequest) {
   // Одобренные заявки — кандидаты на «этот расход уже согласован»
   const { data: reqs } = await svc.from('payment_requests')
     .select('id,amount,counterparty,fund_id,subfund_id,status,desired_date')
-    .eq('unit', unit).in('status', ['approved', 'pending']).limit(300)
+    .eq('unit', unit).in('status', ['approved', 'pending']).not('fund_id', 'is', null).limit(300)
 
   const items = (rows ?? []).map(r => {
     const cp = (r.counterparty ?? '').trim().toLowerCase()
