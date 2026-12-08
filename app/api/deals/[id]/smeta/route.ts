@@ -1,0 +1,58 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createServiceClient } from '@/lib/supabase-service'
+import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
+import { ESTIMATE_COLS, requestSmeta } from '@/lib/deals/smetaServer'
+import { SmetaInputError } from '@/lib/deals/smetaHandoff'
+
+export const dynamic = 'force-dynamic'
+
+// Сметчик в карточке сделки.
+//   GET  — заявки и сметы по сделке. Себестоимость и строки видят руководство, сметчик,
+//          менеджер и закупщик (решение владельца 08.12.2026); клиенту они не уходят нигде:
+//          в КП — только позиции и цены (kpContentFromSmeta), сделку клиент не открывает.
+//   POST — «Передать сметчику»: пакет сделки из CRM + проверка, чего не хватает.
+// Смету по строкам отдаёт сметчик через коннектор Claude (lib/mcp/tools.ts → smeta_estimate).
+
+const COST_ROLES = new Set(['admin', 'ceo', 'commercial', 'cfo', 'manager', 'buyer'])
+
+async function guard(id: string) {
+  const actor = await requireDealActor()
+  if (actor instanceof NextResponse) return actor
+  const dealId = Number(id)
+  if (!Number.isFinite(dealId)) return NextResponse.json({ error: 'Некорректный id' }, { status: 400 })
+  const svc = createServiceClient()
+  const { data: deal } = await svc.from('deals').select('created_by, manager_id').eq('id', dealId).maybeSingle()
+  if (!deal) return NextResponse.json({ error: 'Сделка не найдена' }, { status: 404 })
+  if (!canSeeDeal(actor, deal as { created_by: string | null; manager_id: string | null })) {
+    return NextResponse.json({ error: 'Нет доступа' }, { status: 403 })
+  }
+  return { actor, dealId, svc }
+}
+
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const g = await guard((await params).id)
+  if (g instanceof NextResponse) return g
+  const { data, error } = await g.svc.from('deal_estimates').select(ESTIMATE_COLS)
+    .eq('deal_id', g.dealId).neq('status', 'cancelled').order('created_at', { ascending: false }).limit(5)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  const seeCost = COST_ROLES.has(g.actor.role)
+  const list = (data ?? []).map(e => {
+    const r = e as Record<string, unknown>
+    return seeCost ? r : { ...r, cost: undefined, lines: undefined }
+  })
+  return NextResponse.json({ estimates: list, seeCost }, { headers: { 'Cache-Control': 'no-store' } })
+}
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const g = await guard((await params).id)
+  if (g instanceof NextResponse) return g
+  const body = await req.json().catch(() => ({})) as { note?: unknown }
+  const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 1000) : null
+  try {
+    const r = await requestSmeta(g.svc, g.dealId, { id: g.actor.userId, name: g.actor.name }, note)
+    return NextResponse.json({ estimate: { ...(r.estimate as Record<string, unknown>), cost: undefined, lines: undefined }, missing: r.missing })
+  } catch (e) {
+    const msg = (e as Error).message
+    return NextResponse.json({ error: msg }, { status: e instanceof SmetaInputError ? 400 : 500 })
+  }
+}
