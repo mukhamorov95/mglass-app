@@ -66,7 +66,7 @@ export const OOO_RATES: SmetaRates = {
   deliveryPerOrder: null,
   turnoverTaxForModelPct: 9.9,
   defectPct: DEFECT_PCT,
-  // Черновик зон по Москве — на утверждение владельцу: ставки как у розничной доставки.
+  // Себестоимость доставки — выплата монтажникам (владелец 08.12.2026); суммы по зонам — черновик.
   clientDelivery: { insideMkad: 3500, upTo30km: 5000, perKmOver30: 100 },
 }
 
