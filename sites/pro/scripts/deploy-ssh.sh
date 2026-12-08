@@ -53,15 +53,18 @@ echo "Передано файлов: $(echo "$sent" | grep -c '^<f' || true)"
 
 site=$(sed -n 's/.*NEXT_PUBLIC_SITE_URL=\([^ ]*\).*/\1/p' package.json)
 site=${site:-https://mglass.pro}
+# Проверяем сервер, куда залили, а не куда ведёт DNS: VPN и кэш резолверов отдают старый хостинг
+host=${site#https://}
+C=(curl -s --resolve "$host:443:$DEPLOY_HOST")
 bad=0
-for u in $(curl -s "$site/sitemap.xml?cb=$(date +%s)" | grep -o '<loc>[^<]*' | sed 's/<loc>//'); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "$u")
+for u in $("${C[@]}" "$site/sitemap.xml?cb=$(date +%s)" | grep -o '<loc>[^<]*' | sed 's/<loc>//'); do
+  code=$("${C[@]}" -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "$u")
   [ "$code" = 200 ] || { echo "  $code $u"; bad=$((bad + 1)); }
 done
 echo "Адреса sitemap не 200: $bad"
 # Старые адреса Tilda должны отдавать 301 на живые страницы
 for p in /promo /page30665261.html /policy-none; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "$site$p")
+  code=$("${C[@]}" -o /dev/null -w '%{http_code}' "$site$p")
   [ "$code" = 301 ] || { echo "  $code $site$p (ждали 301)"; bad=$((bad + 1)); }
 done
 [ "$bad" = 0 ]
