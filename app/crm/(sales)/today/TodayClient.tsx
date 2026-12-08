@@ -13,7 +13,8 @@ import type { TodayItem, TodayLists } from '@/lib/crm/today'
 import { Bar, LoadFail, SkeletonRows } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
 
-type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean }
+type Person = { contact_id: number; name: string | null; state: string; waiting_since: string | null; last_text: string | null; channel: string | null; phone: string | null; last_at: string; fresh: boolean; owner: string | null }
+type Staff = { id: string; name: string }
 type Reminder = { id: number; contact_id: number; title: string; due_at: string; assignee_name: string | null; name: string | null; phone: string | null }
 type Data = TodayLists & { waiting: Person[] | null; ball: Person[] | null; reminders?: Reminder[]; seeAll: boolean; mine: boolean; openDeals: number; at: string }
 type Health = {
@@ -68,6 +69,8 @@ export default function TodayClient({ userName }: { userName: string }) {
   const [big, setBig] = useState<Big | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const [staff, setStaff] = useState<Staff[]>([])
+  const [assigning, setAssigning] = useState<number | null>(null)
 
   const load = useCallback(() =>
     loadJson<Data>(`/api/crm/today${mine ? '?scope=mine' : ''}`, { cache: 'no-store' })
@@ -77,6 +80,21 @@ export default function TodayClient({ userName }: { userName: string }) {
     loadJson<Health>('/api/crm/inbox/health', { cache: 'no-store' })
       .then(r => { if (r.error !== null) { setHealthErr(r.error); return } setHealth(r.data); setHealthErr(null) }), [])
   useEffect(() => { loadHealth() }, [loadHealth])
+  const seeAll = !!data?.seeAll
+  useEffect(() => {
+    if (!seeAll) return
+    loadJson<{ staff: Staff[] }>('/api/crm/inbox/staff', { cache: 'no-store' }).then(r => setStaff(r.error === null ? r.data.staff : []))
+  }, [seeAll])
+
+  // Ничей клиент → ответственный тем же действием, что в карточке «Входящих» (пишется только наша база).
+  const assign = async (contactId: number, userId: string) => {
+    if (!userId || assigning) return
+    setAssigning(contactId)
+    const res = await fetch(`/api/crm/inbox/${contactId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'assign', userId }) })
+    setAssigning(null)
+    if (!res.ok) { const j = await res.json().catch(() => ({})); setErr(j.error ?? `Не назначилось: ошибка ${res.status}`); return }
+    await load()
+  }
 
   const remAct = async (r: Reminder, body: Record<string, unknown>) => {
     const res = await fetch(`/api/crm/inbox/${r.contact_id}/reminders`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, ...body }) })
@@ -101,6 +119,7 @@ export default function TodayClient({ userName }: { userName: string }) {
   const show = (k: Big) => !big || big === k
   const first = (userName.split(/\s+/)[0] || '').trim()
 
+  const orphan = (p: Person) => !!data?.seeAll && !mine && !p.owner && staff.length > 0
   const personRow = (p: Person, kind: 'missed' | 'wait' | 'ball') => {
     const mins = p.waiting_since ? workMinutesBetween(new Date(p.waiting_since), d) : 0
     const level = timerLevel(mins, kind === 'missed' ? 'missed' : p.fresh ? 'new' : 'repeat')
@@ -128,6 +147,16 @@ export default function TodayClient({ userName }: { userName: string }) {
             ? <CallButton phone={`+7${p.phone}`} primary noMobile />
             : <Link href={href} className={BTN}>{kind === 'ball' ? 'Напомнить' : 'Ответить'}</Link>}
         </span>
+        {orphan(p) && (
+          <label className="col-span-2 col-start-2 flex items-center gap-2 text-[12px] md:col-span-3 md:col-start-3">
+            <span className="whitespace-nowrap rounded bg-[#fdf3e1] px-1.5 py-px text-[11px] font-semibold text-[#a15c07]">без ответственного</span>
+            <select value="" disabled={assigning != null} onChange={e => assign(p.contact_id, e.target.value)}
+              aria-label="Назначить ответственного" className="h-6 min-w-0 max-w-[220px] flex-1 rounded-md border border-[#e4e4e0] bg-white px-1.5 text-[12px]">
+              <option value="">{assigning === p.contact_id ? 'Назначаю…' : 'Назначить…'}</option>
+              {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     )
   }
@@ -185,7 +214,7 @@ export default function TodayClient({ userName }: { userName: string }) {
               <div className="mb-4 grid grid-cols-2 gap-1.5 md:mb-[18px] md:grid-cols-4 md:gap-3">
                 <BigTile on={big === 'call'} onClick={() => setBig(big === 'call' ? null : 'call')} n={missed.length} tone="red" l="Перезвонить" d="пропущенные звонки без ответа" />
                 <BigTile on={big === 'wait'} onClick={() => setBig(big === 'wait' ? null : 'wait')} n={waiting.length} l="Ждут ответа"
-                  d={`из них новых клиентов ${waiting.filter(w => w.fresh).length}`} />
+                  d={`из них новых клиентов ${waiting.filter(w => w.fresh).length}${data.seeAll && !mine ? ` · без ответственного ${waiting.filter(w => !w.owner).length}` : ''}`} />
                 <BigTile on={big === 'ball'} onClick={() => setBig(big === 'ball' ? null : 'ball')} n={ball.length} tone="amber" l="Мяч у клиента — пора напомнить" d="последнее слово ваше, молчат 3+ дня" />
                 <BigTile on={big === 'deals'} onClick={() => setBig(big === 'deals' ? null : 'deals')} n={dealsN} tone={data.late.length || remLate ? 'red' : undefined} l="Дела и напоминания"
                   d={`просрочено ${data.late.length + remLate}, на сегодня ${data.today.length + reminders.length - remLate}, без шага ${data.noStep.length}`} />
