@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { buildMeasureResultMessage, clientHeadsUpText, dayRouteUrl, formatMeasureWhen, splitScope, tidy, whatsAppUrl } from '@/lib/measure/message'
-import { addDays, mskDate } from '@/lib/measure/slots'
+import { addDays, isoWeekday, mskDate, type Schedule } from '@/lib/measure/slots'
 import { askCancelReason, mskToday, sendMeasure } from '@/lib/measure/client'
 import { confirmDialog } from '@/lib/dialog'
 import { telHref } from '@/lib/b2c/phoneKey'
@@ -11,6 +11,10 @@ import BookingPicker, { type BookingValue } from '@/components/measure/BookingPi
 import SettleForm from '@/components/measure/SettleForm'
 import OwnerSummary from '@/components/measure/OwnerSummary'
 import MeasureHistory from '@/components/measure/MeasureHistory'
+import MeasurerStatsPanel from '@/components/measure/MeasurerStatsPanel'
+import WeekStrip from '@/components/team-stats/WeekStrip'
+import TelegramLinkButton from '@/components/shopBoard/TelegramLinkButton'
+import { weekDays } from '@/lib/team-stats/period'
 import { PAYMENT_LABEL, finalPrice, type VisitPayment } from '@/lib/measure/money'
 
 // Кабинет замерщика, две вкладки. «Замеры»: сегодня (куда ехать, кому звонить, что
@@ -63,7 +67,7 @@ export default function MeasurerCabinetPage() {
   const router = useRouter()
   const [me, setMe] = useState<Me | null>(null)
   const [reqs, setReqs] = useState<MReq[]>([])
-  const [measurers, setMeasurers] = useState<{ id: string; name: string }[]>([])
+  const [measurers, setMeasurers] = useState<{ id: string; name: string; schedule?: Schedule }[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -121,6 +125,19 @@ export default function MeasurerCabinetPage() {
     }
     return [...groups.entries()]
   }, [active, today])
+
+  // «Моя неделя»: семь дней с сегодняшнего, число замеров на день. Нерабочий день
+  // замерщика — серым (его график из «Календаря»). Владельцу — все замерщики вместе.
+  const mySchedule = isMeasurer ? measurers.find(m => m.id === me?.id)?.schedule : undefined
+  const week = useMemo(() => weekDays(today).map(date => ({
+    date,
+    count: active.filter(r => mskDate(r.scheduled_at!) === date).length,
+    off: !!mySchedule && !mySchedule.work_days.includes(isoWeekday(date)),
+    alert: date === today && overdue.length > 0,
+  })), [active, today, mySchedule, overdue.length])
+  function goToDay(date: string) {
+    document.getElementById(`day-${date}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   // Проведённые за неделю — чтобы только что закрытый замер не пропадал с глаз (владелец 01.10).
   const weekAgo = addDays(today, -7)
@@ -355,6 +372,14 @@ export default function MeasurerCabinetPage() {
         {tab === 'history' && me && <MeasureHistory meId={me.id} isMeasurer={isMeasurer} />}
         {tab === 'measures' && <>
         {isOwner && <OwnerSummary refreshKey={boardKey} />}
+        <section className="space-y-1.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#9a9a95]">{isMeasurer ? 'Моя неделя' : 'Неделя — все замерщики'}</p>
+            {isMeasurer && <span className="ml-auto"><TelegramLinkButton detail="Каждый вечер в 19:00 сюда придут ваши замеры на завтра: время, адрес, телефон, что мерить и маршрут. Ссылка действует 15 минут." /></span>}
+          </div>
+          <WeekStrip days={week} today={today} onSelect={goToDay} />
+        </section>
+        {(isOwner || me?.scope === 'all') && <MeasurerStatsPanel mine={false} refreshKey={boardKey} />}
         {isOwner && measurers.length === 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-800">
             В приложении нет пользователей с ролью «Замерщик» — брать заявки и вести график некому. Заведи замерщиков в «Пользователях» с ролью «Замерщик».
@@ -368,7 +393,7 @@ export default function MeasurerCabinetPage() {
           </section>
         )}
 
-        <section className="space-y-2">
+        <section id={`day-${today}`} className="space-y-2 scroll-mt-4">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-[11px] font-bold uppercase tracking-widest text-[#9a9a95]">Сегодня, {dayTitle(today)} · {todays.length}</p>
             {isMeasurer && (() => {
@@ -428,12 +453,14 @@ export default function MeasurerCabinetPage() {
         <section className="space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-widest text-[#9a9a95]">Дальше</p>
           {upcoming.length === 0 ? <p className="text-[12px] text-[#c4c4be]">Назначенных замеров впереди нет.</p> : upcoming.map(([d, items]) => (
-            <div key={d} className="space-y-2">
+            <div key={d} id={`day-${d}`} className="space-y-2 scroll-mt-4">
               <p className="text-[12px] font-bold first-letter:uppercase text-[#4b4b47]">{dayTitle(d)} · {items.length}</p>
               {items.map(activeCard)}
             </div>
           ))}
         </section>
+
+        {isMeasurer && <MeasurerStatsPanel mine refreshKey={boardKey} />}
 
         {recentDone.length > 0 && (
           <section className="space-y-2">
