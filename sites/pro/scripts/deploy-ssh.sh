@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Выкладка out/ сайта mglass.pro на хостинг reg.ru по SSH-ключу — как у сайта зеркал (sites/zerkala).
+# Выкладка out/ сайта mglass.pro по SSH-ключу — как у сайта зеркал (sites/zerkala).
+# С 08.12.2026 сайт живёт на российском сервере Рег.облака (тот же, что вход app.mglass.pro),
+# nginx — deploy/nginx-mglass-pro.conf. Ключ — DEPLOY_KEY в pro.env.
 # Без флага — только показывает, что изменится; заливает с --apply.
 # Хост, пользователь и каталог сайта — в ~/.config/mglass-deploy/pro.env, не в репозитории.
 # Каждая новая страница выходит на сайт только после отдельного «да» владельца на её текст.
@@ -29,9 +31,11 @@ if ! git diff --quiet HEAD origin/main -- . || [ -n "$(git status --porcelain --
   [ "$APPLY" = 1 ] && { echo "Выкладка только из смерженного main"; exit 1; }
 fi
 
-SSH=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$CONF_DIR/regru_pro"
+KEY="${DEPLOY_KEY:-$CONF_DIR/regru_pro}"
+case "$KEY" in *" "*) echo "Путь к ключу без пробелов: $KEY"; exit 1 ;; esac
+SSH=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$KEY"
      -o UserKnownHostsFile="$CONF_DIR/known_hosts" -o StrictHostKeyChecking=yes)
-RSYNC=(rsync -rlzc --itemize-changes -e "${SSH[*]}")
+RSYNC=(rsync -rlzc --delete-after --exclude=.htaccess --itemize-changes -e "${SSH[*]}")
 TARGET="$DEPLOY_USER@$DEPLOY_HOST:${DEPLOY_PATH:?}/"
 
 if [ "$APPLY" = 0 ]; then

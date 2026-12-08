@@ -1,8 +1,10 @@
+import Image from "next/image";
 import { MESSENGERS, MessengerLinks } from "@/components/Messengers";
 import { Quiz } from "@/components/Quiz";
 import { Container, SectionTitle } from "@/components/ui";
 import type { Kind, Opening } from "@/content/prices.generated";
 import { PRICES } from "@/content/prices.generated";
+import { WORKS } from "@/content/photos";
 import { SITE } from "@/lib/site";
 
 const rub = (n: number) => `${n.toLocaleString("ru-RU")} ₽`;
@@ -202,6 +204,26 @@ export function YandexReviews() {
         </div>
         <div className="overflow-hidden rounded-2xl border border-line bg-card">
           <iframe src={SITE.reviews.widgetUrl} title="Отзывы о MGLASS на Яндекс Картах" loading="lazy" className="h-[480px] w-full border-0 sm:h-[520px]" />
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+export function Works({ title = "Наши работы" }: { title?: string }) {
+  return (
+    <section className="py-12 sm:py-16">
+      <Container>
+        <SectionTitle sub="Объекты, которые мы изготовили и смонтировали в Москве и области">{title}</SectionTitle>
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {WORKS.map((w) => (
+            <figure key={w.img.src} className="overflow-hidden rounded-2xl bg-card">
+              <div className="relative aspect-[3/4]">
+                <Image src={w.img} alt={w.alt} fill sizes="(max-width: 1024px) 50vw, 25vw" className="object-cover" placeholder="blur" />
+              </div>
+              <figcaption className="px-3 py-2.5 text-xs text-muted sm:text-sm">{w.caption}</figcaption>
+            </figure>
+          ))}
         </div>
       </Container>
     </section>

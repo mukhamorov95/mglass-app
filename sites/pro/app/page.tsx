@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { Cards, Faq, PriceFrom, PriceTable, Proof, QuizSection, Steps, YandexReviews } from "@/components/blocks";
+import { Cards, Faq, PriceFrom, PriceTable, Proof, QuizSection, Steps, Works, YandexReviews } from "@/components/blocks";
 import { MessengerRow } from "@/components/Messengers";
 import { ButtonLink, Container, JsonLd, SectionTitle } from "@/components/ui";
 import { HERO } from "@/content/photos";
@@ -149,6 +149,8 @@ export default function HomePage() {
           </div>
         </Container>
       </section>
+
+      <Works />
 
       <QuizSection />
 

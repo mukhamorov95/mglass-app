@@ -132,12 +132,15 @@ export const SITE = {
   metrikaId: process.env.NEXT_PUBLIC_YM_ID || "",
   // Envybox (обратный звонок + чат), как сейчас на Tilda; его заявки идут в CRM через
   // /api/intake/envybox. Код виджета задаётся переменной сборки, пусто — виджета нет.
-  envyboxCode: process.env.NEXT_PUBLIC_ENVYBOX_CODE || "",
+  // На Tilda стояли два виджета (wcb_code 3f55… и cc71…) — переносим оба, через запятую.
+  envyboxCodes: (process.env.NEXT_PUBLIC_ENVYBOX_CODE || "").split(",").map((c) => c.trim()).filter(Boolean),
+  // Подтверждения Вебмастера и Search Console — те же метатеги, что стояли на Tilda (08.12.2026),
+  // чтобы права на сайт в обоих кабинетах не слетели при переезде.
   yandexVerification: process.env.NEXT_PUBLIC_YANDEX_VERIFICATION || "",
-  // Цены «от» считает движок душевых приложения (content/prices.generated.ts). На превью
-  // они видны, чтобы владелец их проверил; открыть сайт для индексации без его «да»
-  // на цифры нельзя — assertLaunchReady().
-  pricesApproved: false,
+  googleVerification: process.env.NEXT_PUBLIC_GOOGLE_VERIFICATION || "",
+  // Цены «от» считает движок душевых приложения (content/prices.generated.ts).
+  // «Да» владельца на цены квиза и тексты — 08.12.2026 вечером, вместе с переключением домена.
+  pricesApproved: true,
   contentUpdated: "2026-12-08",
 };
 

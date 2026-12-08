@@ -16,7 +16,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   applicationName: SITE.name,
   formatDetection: { telephone: false },
-  verification: SITE.yandexVerification ? { yandex: SITE.yandexVerification } : undefined,
+  verification: {
+    ...(SITE.yandexVerification ? { yandex: SITE.yandexVerification } : {}),
+    ...(SITE.googleVerification ? { google: SITE.googleVerification } : {}),
+  },
 };
 
 export const viewport: Viewport = {
@@ -37,10 +40,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <JsonLd data={[organizationSchema(), websiteSchema()]} />
         <Tracking metrikaId={SITE.metrikaId} />
         {/* Envybox — как на Tilda: звонок и чат, заявки уходят в CRM через /api/intake/envybox */}
-        {SITE.envyboxCode && (
+        {SITE.envyboxCodes.length > 0 && (
           <>
             <link rel="stylesheet" href="https://cdn.envybox.io/widget/cbk.css" />
-            <Script src={`https://cdn.envybox.io/widget/cbk.js?wcb_code=${SITE.envyboxCode}`} strategy="lazyOnload" />
+            {SITE.envyboxCodes.map((code) => (
+              <Script key={code} src={`https://cdn.envybox.io/widget/cbk.js?wcb_code=${code}`} strategy="lazyOnload" />
+            ))}
           </>
         )}
       </body>
