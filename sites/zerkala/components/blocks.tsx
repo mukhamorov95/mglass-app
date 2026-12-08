@@ -8,6 +8,7 @@ import { PRICE_TERMS, pricesFor, rub, type PriceKey } from "@/lib/prices";
 import { AmoForm } from "./AmoForm";
 import { LeadForm } from "./LeadForm";
 import { Container, SectionTitle } from "./ui";
+import { MESSENGERS, MessengerLinks } from "./Messengers";
 
 export function LightModes() {
   return (
@@ -306,6 +307,12 @@ export function LeadSection({ title = "Рассчитаем зеркало по 
             <a href={SITE.phone.href} className="text-2xl font-semibold">
               {SITE.phone.display}
             </a>
+            {MESSENGERS.length > 0 && (
+              <>
+                <p className="mt-6 text-sm text-white/70">Или напишите — можно сразу с фото стены и размерами:</p>
+                <MessengerLinks tone="dark" className="mt-2" />
+              </>
+            )}
           </div>
           <div className="rounded-2xl bg-paper p-5 text-ink sm:p-6">
             {SITE.amoForm.id ? (

@@ -90,6 +90,17 @@ export const FACTS = {
     source: "слова владельца 08.12.2026: «Отверстия и вырезы в рознице идут отдельно» (в B2B — отдельно с 25.11)",
     confirmed: true,
   },
+  // Пустая ссылка — кнопки нет. У MAX нет ссылки по номеру: адрес max.ru/u/… выдаёт только
+  // приложение на телефоне с этим номером, и писать первым незнакомцу мешает «Безопасный режим».
+  messengers: {
+    value: {
+      whatsapp: `https://wa.me/79257885837?text=${encodeURIComponent("Здравствуйте! Пишу с сайта mglass-zerkala.ru, хочу рассчитать зеркало.")}`,
+      telegram: "https://t.me/+79257885837",
+      max: "",
+    },
+    source: "слова владельца 08.12.2026: «Добавь кнопку вотсап и Телеграм на сайт и можно ещё Макс»; Wazzup /v3/channels 08.12.2026: номер 925 подключён к CRM в WhatsApp («MGlass 1»), Telegram и MAX, все три активны",
+    confirmed: true,
+  },
 } satisfies Record<string, Fact<unknown>>;
 
 export const SITE = {
@@ -112,6 +123,7 @@ export const SITE = {
   address: FACTS.address.value,
   tintedThickness: FACTS.tintedThickness.value,
   cutoutsPricing: FACTS.cutoutsPricing.value,
+  messengers: FACTS.messengers.value,
   // Отзывы — официальным виджетом Яндекса с карточки «MGlass.ru» (org 160929264216):
   // копировать чужие отзывы к себе на сайт и размечать их своей разметкой нельзя
   // (правила Яндекса и Google). Виджет показывает живые отзывы и рейтинг и

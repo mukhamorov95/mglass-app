@@ -19,14 +19,19 @@ export function Tracking({ metrikaId }: { metrikaId: string }) {
 
   // Цели Метрики. Форма amoCRM живёт в iframe с forms.amocrm.ru, и об успешной
   // отправке сообщает только сообщением amoformsSuccessSubmit — других сигналов
-  // у страницы нет. Телефон и ссылки на mglass.pro стоят в десятке мест, поэтому клик ловим делегированием.
+  // у страницы нет. Телефон, мессенджеры и ссылки на mglass.pro стоят в десятке мест, поэтому клик ловим делегированием.
   useEffect(() => {
     if (!metrikaId) return;
-    const goal = (name: string) => (window as unknown as { ym?: Ym }).ym?.(Number(metrikaId), "reachGoal", name);
+    const goal = (name: string, params?: Record<string, string>) =>
+      (window as unknown as { ym?: Ym }).ym?.(Number(metrikaId), "reachGoal", name, params);
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a) return;
       if (a.href.startsWith("tel:")) return goal("phone_click");
+      const host = a.hostname;
+      if (host === "wa.me" || host.endsWith("whatsapp.com")) return goal("messenger_click", { messenger: "whatsapp" });
+      if (host === "t.me" || host === "telegram.me") return goal("messenger_click", { messenger: "telegram" });
+      if (host === "max.ru") return goal("messenger_click", { messenger: "max" });
       if (a.hostname.endsWith("mglass.pro")) return goal("out_mglass_pro");
       if (a.hostname.endsWith("vetro-furniture.ru")) return goal("out_vetro");
     };
