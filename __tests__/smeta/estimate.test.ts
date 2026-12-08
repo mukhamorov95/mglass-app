@@ -12,7 +12,7 @@ const ip = (lines: CostLine[], price?: number): EstimateInput =>
   ({ entity: 'ip', tax: IP_RATES.tax, lines, percents: IP_RATES.percents, margin: IP_RATES.margin, price })
 
 // #5466 (14.09.2026): прайс 17 594 ₽, скидка 20% → 14 075 ₽. В базе margin_percent = 26
-// (калькулятор: кромка в себестоимости, НДС со всей себестоимости).
+// (калькулятор: кромка в себестоимости, НДС со всей себестоимости). Закалка без НДС (владелец 08.12).
 const ORDER_5466 = [
   { category: 'стекло', costMaterial: 2258, costTempering: 639, costTransport: 154, costPackaging: 256, costEdge: 438, costFacet: 0 },
   { category: 'стекло', costMaterial: 1107, costTempering: 313, costTransport: 77, costPackaging: 125, costEdge: 215, costFacet: 0 },
@@ -24,35 +24,36 @@ describe('#5466 — опт, ООО', () => {
   const e = estimate(ooo(b2bCostLines(ORDER_5466), 14_075, 17_594))
   const a = e.atPrice!
 
-  it('переменные без кромки, входной НДС только по стеклу и закалке', () => {
+  it('переменные без кромки, входной НДС только по стеклу: закалка без НДС (владелец 08.12)', () => {
     expect(e.cost).toBe(9349)
-    expect(e.inputVat).toBe(1499)
-    expect(e.costNet).toBe(7850)
+    expect(e.inputVat).toBe(1207)          // 6694 × 22/122
+    expect(e.costNet).toBe(8142)
     expect(e.ownTotal).toBe(1076)
     expect(e.lines.find(l => l.key === 'transport')?.inputVat).toBe(false)
+    expect(e.lines.find(l => l.key === 'tempering')?.inputVat).toBe(false)
   })
 
-  it('совпадает с экономикой заказа до рубля, минус процент менеджера', () => {
+  it('экономика заказа вычитает НДС с закалки — на 292 ₽ больше, чем есть; плюс нет менеджера', () => {
     const c = orderContribution(14_075, ORDER_5466)
-    expect(a.vatToPay).toBe(c.vatToPay)
-    expect(a.contribution).toBe(c.contribution - a.percentsTotal)
+    expect(a.vatToPay - c.vatToPay).toBe(292)
+    expect(a.contribution).toBe(c.contribution - 292 - a.percentsTotal)
     expect(a.percentsTotal).toBe(141)
   })
 
-  it('маржа 30,7% (калькулятор писал 26%, экономика заказа — 32%)', () => {
-    expect(a.contribution).toBe(3546)
-    expect(a.marginPct).toBe(30.7)
-    expect(a.light).toBe('amber')
+  it('маржа 28,2% — ниже минимума (калькулятор писал 26%, экономика заказа — 32%)', () => {
+    expect(a.contribution).toBe(3254)
+    expect(a.marginPct).toBe(28.2)
+    expect(a.light).toBe('red')
   })
 
-  it('цена для цели 40% — 16 292 ₽, на минимуме 30% — 13 923 ₽', () => {
-    expect(e.priceForTarget).toBe(16_292)
-    expect(e.priceForMin).toBe(13_923)
+  it('цена для цели 40% — 16 899 ₽, на минимуме 30% — 14 442 ₽', () => {
+    expect(e.priceForTarget).toBe(16_899)
+    expect(e.priceForMin).toBe(14_442)
   })
 
-  it('потолок скидки до минимума 30% — 20,9%; до цели 40% было бы 7,4%', () => {
-    expect(a.maxDiscountPct).toBe(20.9)
-    expect(Math.round((1 - (e.priceForTarget as number) / 17_594) * 1000) / 10).toBe(7.4)
+  it('потолок скидки до минимума 30% — 17,9%, дали 20%; до цели 40% — 4%', () => {
+    expect(a.maxDiscountPct).toBe(17.9)
+    expect(Math.round((1 - (e.priceForTarget as number) / 17_594) * 1000) / 10).toBe(4)
   })
 })
 
@@ -63,11 +64,11 @@ describe('#5479 — опт, расход по норме', () => {
   const byNorm = estimate(ooo(b2bCostLines([{ ...item, costMaterial: 2102 }]), 4297, 4774))
   const asSaved = estimate(ooo(b2bCostLines([{ ...item, costMaterial: 3695 }]), 4297, 4774))
 
-  it('по норме — 36,1%, скидку можно было дать до 18%', () => {
-    expect(byNorm.costNet).toBe(2208)
-    expect(byNorm.atPrice!.marginPct).toBe(36.1)
-    expect(byNorm.atPrice!.maxDiscountPct).toBe(18)
-    expect(byNorm.priceForTarget).toBe(4582)
+  it('по норме — 34,1%, скидку можно было дать до 15,4%', () => {
+    expect(byNorm.costNet).toBe(2277)
+    expect(byNorm.atPrice!.marginPct).toBe(34.1)
+    expect(byNorm.atPrice!.maxDiscountPct).toBe(15.4)
+    expect(byNorm.priceForTarget).toBe(4726)
   })
 
   it('с расходом из раскроя — ниже пола, скидки нет', () => {
@@ -224,14 +225,16 @@ describe('ответы владельца 08.12.2026', () => {
     expect(showerCostLines({ glass: 1, hardware: 1, glassCount: 2, zone: 'region' }, IP_RATES).missing).toContain('км от МКАД для замера')
   })
 
-  it('B2B: вырезы и матовка — свой цех, не переменные; пескоструй — подрядчик', () => {
-    const lines = b2bCostLines([{ category: 'стекло', costMaterial: 1000, services: [
+  it('B2B: вырезы, матовка, пескоструй — свой цех; триплекс — подрядчик с НДС; фацет — без НДС', () => {
+    const lines = b2bCostLines([{ category: 'стекло', costMaterial: 1000, costFacet: 300, services: [
       { name: 'Вырез внешний I категории', costPrice: 200 },
       { name: 'Матовка под сенсорную кнопку', costPrice: 200 },
       { name: 'Пескоструй по трафарету (рисунок/частичное)', costPrice: 500 },
+      { name: 'Триплекс', costPrice: 700 },
     ] }])
-    expect(lines.find(l => l.key === 'own_services')).toMatchObject({ amount: 400, own: true })
-    expect(lines.find(l => l.key === 'services')?.amount).toBe(500)
+    expect(lines.find(l => l.key === 'own_services')).toMatchObject({ amount: 900, own: true })
+    expect(lines.find(l => l.key === 'services')).toMatchObject({ amount: 700, inputVat: true })
+    expect(lines.find(l => l.key === 'facet')).toMatchObject({ amount: 300, inputVat: false })
   })
 
   it('B2B: доставка клиенту по зонам (черновик)', () => {
