@@ -272,7 +272,7 @@ export default function CalculationDetailPage() {
     const cb = calc.cost_breakdown
     const servicesTotal = fb.servicesTotal ?? 0
     const productPrice = finalPrice - servicesTotal
-    const taxDecimal = (fb.expensesPercent ?? 12) / 100
+    const taxDecimal = (fb.expensesPercent ?? 8) / 100
     const taxOnProduct = Math.round(productPrice * taxDecimal)
     const profit = Math.round(productPrice - cb.totalCost - taxOnProduct)
     const margin = finalPrice > 0 ? Number(((profit / finalPrice) * 100).toFixed(1)) : 0
