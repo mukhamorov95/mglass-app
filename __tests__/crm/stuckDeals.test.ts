@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { stuckByZone } from '@/lib/crm/stuckDeals'
+import { matchCard } from '@/lib/crm/pipelineBoard'
 
 const now = Date.parse('2026-12-08T01:00:00Z')
 const ago = (d: number) => new Date(now - d * 86_400_000).toISOString()
@@ -34,5 +35,14 @@ describe('stuckByZone', () => {
 
   it('порог настраивается', () => {
     expect(stuckByZone(cols, now, 2).total).toEqual({ stuck: 4, open: 5 })
+  })
+})
+
+describe('пресет воронки «Без движения» — то же правило', () => {
+  it('matchCard: открытая старая — да, свежая и закрытая — нет', () => {
+    const base = { id: 1, origin: 'amo' as const, stageId: 1, name: 'x', contact: null, phones: [], price: null, tags: [], source: null, product: null, orderNo: null, responsibleId: 1, responsible: 'Яна', createdAt: ago(60), closedAt: null, taskState: 'none' as const, taskAt: null, lossReason: null, url: '' }
+    expect(matchCard({ ...base, updatedAt: ago(20) }, { stuckDays: 14 }, now)).toBe(true)
+    expect(matchCard({ ...base, updatedAt: ago(3) }, { stuckDays: 14 }, now)).toBe(false)
+    expect(matchCard({ ...base, updatedAt: ago(20), closedAt: ago(19) }, { stuckDays: 14 }, now)).toBe(false)
   })
 })

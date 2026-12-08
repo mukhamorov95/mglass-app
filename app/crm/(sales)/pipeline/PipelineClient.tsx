@@ -8,6 +8,7 @@ import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 import { workMinutesBetween, timerLevel } from '@/lib/crm/responseTimer'
 import { waitLabel } from '@/lib/crm/waitLabel'
+import { STUCK_DAYS } from '@/lib/crm/stuckDeals'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
 
@@ -70,6 +71,7 @@ const PRESETS: Preset[] = [
   { key: 'late', label: 'Просроченные задачи', f: { task: 'late' }, dot: '#d9473a' },
   { key: 'today', label: 'Задачи на сегодня', f: { task: 'today' } },
   { key: 'nobudget', label: 'Без бюджета', f: { noBudget: true } },
+  { key: 'stuck', label: `Без движения ${STUCK_DAYS}+ дн`, f: { stuckDays: STUCK_DAYS } },
   { key: 'week', label: 'Созданы за 7 дней', f: { createdDays: 7 } },
 ]
 
@@ -78,8 +80,21 @@ export default function PipelineClient() {
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [q, setQ] = useState('')
-  const [preset, setPreset] = useState('all')
-  const [extra, setExtra] = useState<BoardFilter>({})
+  // Переход из «Сегодня» (панель РОПа): ?preset=, ?task=none|late|today, ?resp=<имя сотрудника или id amo>.
+  // В адресе только сотрудник, не клиент. id amo переводим в имя, когда пришли карточки.
+  const urlParams = useSearchParams()
+  const [preset, setPreset] = useState(() => {
+    const pr = urlParams.get('preset')
+    return pr && PRESETS.some(p => p.key === pr) ? pr : 'all'
+  })
+  const [extra, setExtra] = useState<BoardFilter>(() => {
+    const task = urlParams.get('task'), resp = urlParams.get('resp')
+    const f: BoardFilter = {}
+    if (task === 'none' || task === 'late' || task === 'today') f.task = task
+    if (resp && !/^\d+$/.test(resp)) f.responsibles = [resp]
+    return f
+  })
+  const respId = useRef(/^\d+$/.test(urlParams.get('resp') ?? '') ? Number(urlParams.get('resp')) : null)
   const [period, setPeriod] = useState<PeriodKey | ''>('')
   const [tagQ, setTagQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -129,7 +144,16 @@ export default function PipelineClient() {
   // Состояние меняется только в колбэке ответа, не в теле эффекта.
   const load = useCallback((fresh = false) =>
     loadJson<Board>(`/api/crm/pipeline${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
-      .then(r => { if (r.error !== null) { setErr(r.error); return } setBoard(r.data); setErr(null); setNow(Date.now()) })
+      .then(r => {
+        if (r.error !== null) { setErr(r.error); return }
+        setBoard(r.data); setErr(null); setNow(Date.now())
+        const id = respId.current
+        if (id != null) {
+          respId.current = null
+          const name = r.data.columns.flatMap(c => c.cards).find(c => c.responsibleId === id)?.responsible
+          if (name) setExtra(e => ({ ...e, responsibles: [name] }))
+        }
+      })
       .finally(() => setLoading(false)), [])
   useEffect(() => { load() }, [load])
   const refresh = () => { setLoading(true); load(true) }
