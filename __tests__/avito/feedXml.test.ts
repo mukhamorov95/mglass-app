@@ -173,8 +173,8 @@ describe('цена целевого действия', () => {
 })
 
 describe('снятые категории', () => {
-  it('у полок и столов стоит «Под заказ» — иначе Авито требует размеры', () => {
-    for (const key of ['Мебель и интерьер → Шкафы, комоды и стеллажи', 'Мебель и интерьер → Столы и стулья']) {
+  it('у полок стоит «Под заказ» — иначе Авито требует размеры', () => {
+    for (const key of ['Мебель и интерьер → Шкафы, комоды и стеллажи']) {
       const p = CATEGORY_PARAMS[key]
       expect(p, key).toBeTruthy()
       expect(p.Availability, key).toBe('Под заказ')
@@ -187,5 +187,18 @@ describe('снятые категории', () => {
 
   it('рубрики сетки и снятые категории не разъезжаются', () => {
     for (const entry of FEED_ENTRIES) expect(CATEGORY_PARAMS[entry.rubric], entry.rubric).toBeTruthy()
+  })
+
+  it('изделий, которых мы не делаем, в справочнике нет — только детали', () => {
+    // Решение владельца 08.12: B2B — это детали (стекло и зеркало по размеру заказчика),
+    // а не готовые изделия. Подрубрика «Столы» утверждала бы, что мы продаём стол,
+    // «Витрины» — что мы делаем витрину и даём на неё гарантию.
+    for (const key of Object.keys(CATEGORY_PARAMS)) {
+      expect(key).not.toContain('Столы')
+      expect(key).not.toContain('Витрин')
+    }
+    for (const p of Object.values(CATEGORY_PARAMS)) {
+      expect(Object.keys(p).some(k => k.startsWith('Warranty'))).toBe(false)
+    }
   })
 })
