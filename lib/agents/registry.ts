@@ -45,6 +45,8 @@ export type AgentDef = {
   cronJob?: string
   /** Чьи функции агент забрал при чистке дублей. */
   absorbed?: string
+  /** Кто и как вызывает агента по вызову — вместо безличного «Ждёт вызова». */
+  howToCall?: string
 }
 
 export const AGENTS: AgentDef[] = [
@@ -220,6 +222,7 @@ export const AGENTS: AgentDef[] = [
   },
   {
     key: 'smetchik', name: 'Сметчик B2B и B2C', emoji: '🧮',
+    howToCall: 'менеджер — «Передать сметчику» в сделке; владелец — «посчитай очередь» в Claude',
     role: 'Смета по сделке: строки себестоимости по фото, замерам и чертежам → черновик КП; цену считает код по формуле сметчика',
     kind: 'on-demand', writesOutside: false,
     formula: {
