@@ -8,6 +8,7 @@ const TABS = [
   { href: '/marketing/traffic', label: 'Посещаемость' },
   { href: '/marketing/avito', label: 'Авито' },
   { href: '/marketing/objects', label: 'Объекты' },
+  { href: '/marketing/content', label: 'Контент' },
   { href: '/marketing/agents', label: 'Агенты' },
   { href: '/marketing/sites', label: 'Сайты' },
 ]

@@ -109,6 +109,7 @@ export const SENSITIVE_TABLES = new Set([
 // отличается от «забыли» только записью здесь.
 export const NOT_SENSITIVE_TABLES = new Set<string>([
   'content_objects', 'content_publications', 'content_metrics', // реестр публикаций маркетинга: ЖК, ссылки, UTM, просмотры — без людей и денег
+  'content_topics', 'content_drafts', 'photo_edit_jobs', // контент-конвейер: темы, черновики статей, обработка фото — без людей и денег (билеты фото — только сервер)
   'avito_items', 'avito_item_stats', // наши же объявления Авито и их просмотры/контакты по дням — ни клиентов, ни денег
   'marketing_daily_stats', // визиты сайтов и счётчики заявок по каналам — агрегаты, без клиентов и денег
 ])
