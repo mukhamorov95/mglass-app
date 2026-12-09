@@ -294,12 +294,14 @@ function useSettled(deps: unknown[], delay = 400) {
   return { settled: settledKey === key, disturb }
 }
 
-function Assembly3D({ assembly, metalMat, glassTint, onPick, pickedKey, pickedRole, pickedPrefix, settled, mirror }: {
+export function Assembly3D({ assembly, metalMat, glassTint, onPick, pickedKey, pickedRole, pickedPrefix, settled, mirror, noGlass, simpleGlass }: {
   assembly: Assembly; metalMat: THREE.Material; glassTint: GlassTint
   onPick?: (n: PickedNode) => void; pickedKey?: string | null; pickedRole?: string | null
   pickedPrefix?: string | null   // подсветить все узлы с ключом на этот префикс (конструктор: строка состава)
   settled?: boolean        // кадр «сел»: можно тратиться на сэмплы
   mirror?: boolean         // отражение в полу: дешёвые материалы, обрезка трафаретом
+  noGlass?: boolean        // только металл и фурнитура: монтажная схема рисует стекло сама
+  simpleGlass?: boolean    // узлы на листе: стекло — полупрозрачная плита, без преломления
 }) {
   const pickable = !!onPick && !mirror
   const lit = (key: string, role: string | null) => key === pickedKey || (!!role && role === pickedRole) || (!!pickedPrefix && key.startsWith(pickedPrefix))
@@ -315,7 +317,14 @@ function Assembly3D({ assembly, metalMat, glassTint, onPick, pickedKey, pickedRo
             ref={m => { if (m) stencilClip(m, 0.22) }} />
         </mesh>
       ))}
-      {!mirror && assembly.glass.map(g => (
+      {simpleGlass && assembly.glass.map(g => (
+        <mesh key={g.key} position={g.pos} rotation={[0, g.rotY, 0]}>
+          <boxGeometry args={g.size} />
+          <meshPhysicalMaterial color="#d9efed" roughness={0.05} metalness={0} transparent opacity={0.16} depthWrite={false} />
+          <Edges threshold={15} color="#7fb0ab" />
+        </mesh>
+      ))}
+      {!mirror && !noGlass && !simpleGlass && assembly.glass.map(g => (
         <mesh key={g.key} position={g.pos} rotation={[0, g.rotY, 0]} castShadow renderOrder={2}>
           <boxGeometry args={g.size} />
           {/* Общий сэмплер преломления: у каждого стекла свой off-screen буфер, и при
@@ -391,7 +400,7 @@ function Assembly3D({ assembly, metalMat, glassTint, onPick, pickedKey, pickedRo
   )
 }
 
-function Studio() {
+export function Studio() {
   return (
     <Environment resolution={512} frames={1}>
       <color attach="background" args={['#d3d7dd']} />
@@ -415,6 +424,16 @@ function Studio() {
   )
 }
 
+// Материал финиша для профилей и фурнитуры — общий для 3D и монтажной схемы.
+export function makeMetalMaterial(finishId: string, finishHex: string): THREE.Material {
+  const f = FINISH_MATERIAL[finishId]
+  if (!f) return new THREE.MeshStandardMaterial({ color: finishHex, metalness: 1, roughness: MATTE.has(finishId) ? 0.42 : 0.06, envMapIntensity: 1.45 })
+  return new THREE.MeshPhysicalMaterial({
+    color: f.color, metalness: f.metalness, roughness: f.roughness,
+    clearcoat: f.clearcoat, clearcoatRoughness: f.clearcoatRoughness, envMapIntensity: f.env,
+  })
+}
+
 export default function Partition3D(
   { model, dims, thickness, finishHex, finishId, glassTint, doorOpen = true, choice, variant, onPick, pickedKey, pickedRole, pickedPrefix, onCapture, assembly: given }:
   { model: MModel; dims: MDims; thickness: number; finishHex: string; finishId: string; glassTint: GlassTint; doorOpen?: boolean; choice?: HardwareChoice; variant?: MVariant; onPick?: (n: PickedNode) => void; pickedKey?: string | null; pickedRole?: string | null; pickedPrefix?: string | null; onCapture?: (fn: CaptureFn | null) => void
@@ -424,15 +443,7 @@ export default function Partition3D(
   const assembly = useMemo(() => given ?? buildFromModel(model, dims, thickness, doorOpen, choice, variant), [given, model, dims, thickness, doorOpen, choice, variant])
   // PBR-материал финиша для профилей и фурнитуры. Профиль цвета → MeshPhysicalMaterial
   // с clearcoat (реалистичный лак/зеркало); фолбэк на hex, если цвет неизвестен.
-  const metalMat = useMemo(() => {
-    const f = FINISH_MATERIAL[finishId]
-    if (!f) return new THREE.MeshStandardMaterial({ color: finishHex, metalness: 1, roughness: MATTE.has(finishId) ? 0.42 : 0.06, envMapIntensity: 1.45 })
-    const m = new THREE.MeshPhysicalMaterial({
-      color: f.color, metalness: f.metalness, roughness: f.roughness,
-      clearcoat: f.clearcoat, clearcoatRoughness: f.clearcoatRoughness, envMapIntensity: f.env,
-    })
-    return m
-  }, [finishId, finishHex])
+  const metalMat = useMemo(() => makeMetalMaterial(finishId, finishHex), [finishId, finishHex])
   // Металл в отражении: матовее, глуше и обрезан трафаретом пола.
   const mirrorMat = useMemo(() => {
     const m = (metalMat as THREE.MeshPhysicalMaterial).clone()

@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo } from 'react'
+import dynamic from 'next/dynamic'
+import { useMemo, useState } from 'react'
 import { buildFromModel, type Assembly, type HardwareChoice, type MDims, type MVariant } from '@/components/configurator/scene/assembly'
 import type { MModel } from '@/lib/configurator/arrangement'
 
@@ -15,6 +16,13 @@ const MM = 1000
 const r = (v: number) => Math.round(v * MM)
 const dirOf = (rotY: number): [number, number] => [Math.cos(rotY), -Math.sin(rotY)]
 
+// Слой из 3D-модели (WebGL) — только в браузере. Пока он не готов или WebGL нет,
+// на схеме стоят условные знаки фурнитуры.
+const SchemeOrtho = dynamic(() => import('./SchemeOrtho'), { ssr: false, loading: () => null })
+const SchemeDetail = dynamic(() => import('./SchemeDetail'), { ssr: false, loading: () => null })
+// Сколько метров кадра нужно детали: длинная ручка требует отъехать дальше.
+const DETAIL_DIST: Record<string, number> = { sd210: 0.42, kupe: 0.5, roller: 0.3, balge: 0.3, dessau: 0.3 }
+
 const HW_LABEL: Record<string, string> = {
   balge: 'Петля', dessau: 'Петля', sd210: 'Ручка-скоба', kupe: 'Ручка-купе', roller: 'Ролик',
   kp006: 'Держатель (стекло)', kp002: 'Крепление к стене', kp001: 'Угловое крепление', connector: 'Соединитель трубы',
@@ -22,12 +30,13 @@ const HW_LABEL: Record<string, string> = {
 const ROLE_LABEL: Record<string, string> = { fixed: 'Неподвижное стекло', door: 'Дверь', return: 'Боковое стекло' }
 
 export function schemeData(a: Assembly, handleShape?: string) {
-  // Нумерация как на листе конструктора: слева направо по плану.
+  // Нумерация слева направо так, как кабину видно снаружи (как в 3D): снаружи смотрят
+  // в сторону +Z, и правая рука — это −X, поэтому слева — стекло с бо́льшим X.
   const segs: Seg[] = a.glass.map(g => {
     const d = dirOf(g.rotY), L = g.size[0] / 2
     return { n: 0, role: g.role, a: [g.pos[0] - d[0] * L, g.pos[2] - d[1] * L], b: [g.pos[0] + d[0] * L, g.pos[2] + d[1] * L], w: g.size[0] }
   })
-  const order = segs.map((s, i) => ({ i, x: Math.min(s.a[0], s.b[0]) })).sort((p, q) => p.x - q.x)
+  const order = segs.map((s, i) => ({ i, x: Math.max(s.a[0], s.b[0]) })).sort((p, q) => q.x - p.x)
   order.forEach((o, k) => { segs[o.i].n = k + 1 })
   const count: Record<string, number> = {}
   for (const h of a.hardware) if (!h.mirrorOf) count[h.model] = (count[h.model] ?? 0) + 1
@@ -41,17 +50,22 @@ export function schemeData(a: Assembly, handleShape?: string) {
   return { segs, legend }
 }
 
-export function MountingScheme({ model, dims, thickness, variant, finishHex, choice }: {
-  model: MModel; dims: MDims; thickness: number; variant?: MVariant; finishHex: string; choice?: HardwareChoice
+export function MountingScheme({ model, dims, thickness, variant, finishHex, finishId, choice }: {
+  model: MModel; dims: MDims; thickness: number; variant?: MVariant; finishHex: string; finishId?: string; choice?: HardwareChoice
 }) {
-  // Схема — с закрытой дверью: на листе дверь закрыта, открывание показано дугой.
-  // Выбор клиента (кноб или скоба) берётся только для условного знака — геометрию узлов
-  // схема строит без паспортов, чтобы знак стоял на кромке, а не в центре детали.
+  // Схема — с закрытой дверью: на листе дверь закрыта, открывание показано пунктиром и дугой.
+  // Две сборки из одной функции: чертёжная (без паспортов — узлы на кромках, по ним
+  // считаются номера, открывание, состав) и та, что рисует 3D-слой, — с выбранными
+  // клиентом петлями и ручкой, ровно как в 3D-модели.
   const a = useMemo(() => buildFromModel(model, dims, thickness, false, {}, variant ?? {}), [model, dims, thickness, variant])
+  const a3 = useMemo(() => buildFromModel(model, dims, thickness, false, choice ?? {}, variant ?? {}), [model, dims, thickness, variant, choice])
   const handleShape = choice?.handle ?? 'handle-bar'
   const { segs, legend } = useMemo(() => schemeData(a, handleShape), [a, handleShape])
+  const [frontReady, setFrontReady] = useState(false)
+  const [topReady, setTopReady] = useState(false)
   const hw = finishHex
   const W = a.niche.w, D = a.niche.depth, H = Math.max(...a.glass.map(g => g.pos[1] + g.size[1] / 2), dims.height / MM)
+  const lift = a.niche.trayH   // 3D поднимает кабину на поддон
 
   // ── Вид спереди: стёкла, чьи плоскости смотрят на камеру (поворот ≈ 0 или π) ──
   const front = a.glass.filter(g => Math.abs(Math.sin(g.rotY)) < 0.2)
@@ -60,7 +74,8 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex, cho
     const g = a.glass.find(q => q.key === key); if (!g) return 0
     const i = a.glass.indexOf(g); return segs[i]?.n ?? 0
   }
-  // Боковые и диагональные стёкла (угловые, трапеция) — справа от фасада, «развёрткой».
+  // Боковые и диагональные стёкла — «развёрткой» рядом с фасадом (со стороны −X в
+  // координатах сцены, то есть слева на листе: снаружи сторона +X кабины — слева).
   const GAP = 0.3
   const sides = a.glass.filter(g => !front.includes(g)).sort((p, q) => segNo(p.key) - segNo(q.key)).map((g, i, arr) => {
     const x0 = W + GAP + arr.slice(0, i).reduce((t, q) => t + q.size[0] + GAP, 0)
@@ -68,12 +83,14 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex, cho
   })
   const totalW = sides.length ? sides[sides.length - 1].x1 : W
 
-  // Лист рассчитан на телефон: ширина 600 единиц ≈ 340 px, поэтому шрифт 17–18 читается.
+  // Лист рассчитан на телефон: ширина 600 единиц ≈ 340 px, поэтому шрифт 18 читается.
   const EW = 600, pL = 78, pR = 28, pT = 44, pB = 104
   const s = Math.min((EW - pL - pR) / Math.max(totalW, 0.3), 560 / Math.max(H, 0.3))
   const EH = Math.round(pT + H * s + pB)
   const ox = Math.max(0, (EW - pL - pR - totalW * s) / 2)
-  const X = (x: number) => pL + ox + x * s, Y = (y: number) => pT + (H - y) * s
+  // Взгляд снаружи: X сцены растёт справа налево.
+  const X = (x: number) => pL + ox + (totalW - x) * s, Y = (y: number) => pT + (H - y) * s
+  const frontFrame = { view: 'front' as const, cx: totalW - (EW / 2 - pL - ox) / s, cy: H - (EH / 2 - pT) / s + lift, halfW: EW / 2 / s, halfH: EH / 2 / s }
   const u = Math.min(0.5, Math.max(0.26, s * 0.0019))
   const doorEdge = (hx: number, key: string) => {
     const g = a.glass.find(q => key.startsWith(`${q.key}-`) && q.role === 'door')
@@ -84,8 +101,6 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex, cho
   const atWall = (x: number) => (x < 0.03 && a.niche.walls.left) || (x > W - 0.03 && a.niche.walls.right)
   const glassBottom = Math.min(...front.map(g => g.pos[1] - g.size[1] / 2))
   const trayTop = glassBottom > 0.02 ? glassBottom : 0
-  // Открывание распашной двери на виде спереди — по правилам чертежа: штрихи из углов
-  // со стороны ручки сходятся к середине петлевой кромки.
   const swings = front.filter(g => g.role === 'door').map(g => {
     const hinges = a.hardware.filter(h => h.key.startsWith(`${g.key}-h`))
     if (!hinges.length) return null
@@ -94,7 +109,7 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex, cho
     return { he, free, y0: g.pos[1] - g.size[1] / 2, y1: g.pos[1] + g.size[1] / 2, key: g.key }
   }).filter(Boolean) as { he: number; free: number; y0: number; y1: number; key: string }[]
 
-  // ── План: стёкла с толщиной, стены штриховкой, поддон, дуга открывания двери ──
+  // ── План ──
   const doorArcs = a.glass.filter(g => g.role === 'door').map(g => {
     const hinge = a.hardware.filter(h => h.key.startsWith(`${g.key}-h`))
     if (!hinge.length) return null
@@ -131,139 +146,188 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex, cho
     xs.push(d.o[0], d.p[0] + mx / ml * d.len); zs.push(d.o[1], d.p[1] + mz / ml * d.len)
   }
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs)
-  const PW = 600, ppL = 40, ppR = 70, ppT = 76, ppB = 34
+  const PW = 600, ppL = 70, ppR = 40, ppT = 76, ppB = 34
   const ps = Math.min((PW - ppL - ppR) / Math.max(x1 - x0, 0.3), 440 / Math.max(z1 - z0, 0.3))
   const PH = Math.round((z1 - z0) * ps + ppT + ppB)
-  const PX = (x: number) => ppL + (x - x0) * ps + ((PW - ppL - ppR) - (x1 - x0) * ps) / 2, PY = (z: number) => ppT + (z1 - z) * ps
-  const GT = 9   // толщина стекла на плане — условная, чтобы читалась
+  const pox = ((PW - ppL - ppR) - (x1 - x0) * ps) / 2
+  // Сверху, лицом к кабине снаружи: X растёт справа налево, задняя стена — вверху.
+  const PX = (x: number) => ppL + pox + (x1 - x) * ps, PY = (z: number) => ppT + (z1 - z) * ps
+  const topFrame = { view: 'top' as const, cx: x1 - (PW / 2 - ppL - pox) / ps, cy: z1 - (PH / 2 - ppT) / ps, halfW: PW / 2 / ps, halfH: PH / 2 / ps }
+  const GT = 9
   const glassLegend = legend.filter(l => /^\d+ — /.test(l))
   const partsLegend = legend.filter(l => !/^\d+ — /.test(l))
+  const fid = finishId ?? 'chrome'
+  // Узлы: по одной детали каждого вида из сборки с выбором клиента.
+  const details = (() => {
+    const seen = new Set<string>()
+    return a3.hardware.filter(h => !h.mirrorOf && h.model !== 'cap' && !seen.has(h.model) && (seen.add(h.model), true)).map(h => ({
+      key: h.key, at: h.pos, dist: DETAIL_DIST[h.model] ?? 0.3,
+      label: h.model === 'sd210' && handleShape === 'handle-knob' ? 'Ручка-кноб' : HW_LABEL[h.model] ?? h.model,
+    }))
+  })()
 
   return (
     <div className="bg-white border border-[#e4e4e0] rounded-xl p-3 sm:p-4 space-y-3">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <p className="text-[15px] font-semibold text-[#111110]">Монтажная схема · {model.code} {model.name}</p>
-        <p className="text-[12px] text-[#9a9a95]">Размеры в мм, итоговые — по замеру</p>
+        <p className="text-[12px] text-[#9a9a95]">Вид снаружи, как в 3D · размеры в мм, итоговые — по замеру</p>
       </div>
       <div className="grid gap-4 md:grid-cols-2 items-start">
         <figure className="rounded-lg bg-[#fbfbfa] border border-[#efefeb]">
-          <svg viewBox={`0 0 ${EW} ${EH}`} className="w-full h-auto" role="img" aria-label="Вид спереди с размерами">
-            <defs>
-              <pattern id="ms-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="7" stroke="#b9b9b3" strokeWidth="1.4" />
-              </pattern>
-              <linearGradient id="ms-glass" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#f2f9f8" />
-                <stop offset="0.55" stopColor="#e2f0ef" />
-                <stop offset="1" stopColor="#d3e7e6" />
-              </linearGradient>
-            </defs>
-            {a.niche.walls.left && <WallBand x={X(0) - 18} y={Y(H) - 16} w={18} h={H * s + 16} inner="right" />}
-            {a.niche.walls.right && <WallBand x={X(W)} y={Y(H) - 16} w={18} h={H * s + 16} inner="left" />}
-            <rect x={X(0) - 24} y={Y(0)} width={W * s + 48} height={10} fill="url(#ms-hatch)" />
-            <line x1={X(0) - 24} y1={Y(0)} x2={X(W) + 24} y2={Y(0)} stroke={INK} strokeWidth="2" />
-            {trayTop > 0 && <rect x={X(0)} y={Y(trayTop)} width={W * s} height={trayTop * s} fill="#efeeea" stroke="#c9c8c2" strokeWidth="1" />}
-            {front.map(g => {
-              const [gx0, gx1] = fx(g), y0 = g.pos[1] - g.size[1] / 2, y1 = g.pos[1] + g.size[1] / 2
-              return <GlassPane key={g.key} x={X(gx0)} y={Y(y1)} w={(gx1 - gx0) * s} h={(y1 - y0) * s} />
-            })}
-            {swings.map(sw => (
-              <g key={`sw-${sw.key}`} stroke="#e8553a" strokeWidth="1.4" strokeDasharray="7 5" fill="none" opacity="0.85">
-                <line x1={X(sw.free)} y1={Y(sw.y1) + 4} x2={X(sw.he)} y2={Y((sw.y0 + sw.y1) / 2)} />
-                <line x1={X(sw.free)} y1={Y(sw.y0) - 4} x2={X(sw.he)} y2={Y((sw.y0 + sw.y1) / 2)} />
-              </g>
-            ))}
-            {a.metal.filter(m => Math.abs(Math.sin(m.rotY)) < 0.2).map(m => (
-              m.kind === 'post'
-                ? <rect key={m.key} x={X(m.pos[0]) - 3.5} y={Y(m.pos[1] + m.size[1] / 2)} width={7} height={m.size[1] * s} fill={hw} stroke={INK} strokeWidth="0.8" />
-                : <rect key={m.key} x={X(m.pos[0] - m.size[0] / 2)} y={Y(m.pos[1]) - (m.kind === 'rail' ? 4.5 : 3)} width={m.size[0] * s} height={m.kind === 'rail' ? 9 : 6} rx={m.kind === 'rail' ? 3 : 0} fill={hw} stroke={INK} strokeWidth="0.8" />
-            ))}
-            {a.hardware.filter(h => !h.mirrorOf && Math.abs(Math.sin(h.rotY)) < 0.2 && h.model !== 'cap').map(h => {
-              const cy = Y(h.pos[1])
-              if (h.model === 'balge' || h.model === 'dessau') {
-                const ex = doorEdge(h.pos[0], h.key)
-                return <HingeGlyph key={h.key} x={X(ex)} y={cy} u={u} fill={hw} wall={atWall(ex)} wallLeft={ex < W / 2} />
-              }
-              if (h.model === 'sd210') return handleShape === 'handle-knob'
-                ? <KnobGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
-                : <BarHandleGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
-              if (h.model === 'kupe') return <rect key={h.key} x={X(h.pos[0]) - 20 * u} y={cy - 70 * u} width={40 * u} height={140 * u} rx={20 * u} fill={hw} stroke={INK} strokeWidth="0.9" />
-              if (h.model === 'roller') return (
-                <g key={h.key}><circle cx={X(h.pos[0])} cy={cy} r={22 * u} fill={hw} stroke={INK} strokeWidth="0.9" /><circle cx={X(h.pos[0])} cy={cy} r={6 * u} fill="#fff" stroke={INK} strokeWidth="0.7" /></g>
-              )
-              return <ClampGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
-            })}
-            {front.map(g => {
-              const [gx0, gx1] = fx(g)
-              return <Badge key={`n-${g.key}`} x={X((gx0 + gx1) / 2)} y={Y(H * 0.55)} n={segNo(g.key)} />
-            })}
-            {sides.map(sd => (
-              <g key={`s-${sd.g.key}`}>
-                <GlassPane x={X(sd.x0)} y={Y(sd.y1)} w={(sd.x1 - sd.x0) * s} h={(sd.y1 - sd.y0) * s} />
-                <line x1={X(sd.x0) - 8} y1={Y(0)} x2={X(sd.x1) + 8} y2={Y(0)} stroke={INK} strokeWidth="2" />
-                <Badge x={X((sd.x0 + sd.x1) / 2)} y={Y(H * 0.55)} n={segNo(sd.g.key)} />
-                <Dim x1={X(sd.x0)} x2={X(sd.x1)} y={Y(0) + 36} t={String(r(sd.x1 - sd.x0))} />
-                <text x={X((sd.x0 + sd.x1) / 2)} y={Y(sd.y1) - 12} textAnchor="middle" fontSize="15" fill="#6b6b66">{sd.g.role === 'return' || Math.abs(Math.cos(sd.g.rotY)) < 0.2 ? 'боковое' : 'по диагонали'}</text>
-              </g>
-            ))}
-            {front.map(g => {
-              const [gx0, gx1] = fx(g)
-              return front.length > 1 ? <Dim key={`d-${g.key}`} x1={X(gx0)} x2={X(gx1)} y={Y(0) + 36} t={String(r(gx1 - gx0))} /> : null
-            })}
-            <Dim x1={X(0)} x2={X(W)} y={Y(0) + (front.length > 1 ? 74 : 36)} t={`${r(W)}`} bold />
-            <VDim x={X(0) - 44} y1={Y(0)} y2={Y(H)} t={`${r(H)}`} />
-          </svg>
+          <div className="relative">
+            {/* слой 1 — чертёж: стены, пол, поддон, стекло */}
+            <svg viewBox={`0 0 ${EW} ${EH}`} className="block w-full h-auto" aria-hidden="true">
+              <defs>
+                <pattern id="ms-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="7" stroke="#b9b9b3" strokeWidth="1.4" />
+                </pattern>
+                <linearGradient id="ms-glass" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stopColor="#f2f9f8" />
+                  <stop offset="0.55" stopColor="#e2f0ef" />
+                  <stop offset="1" stopColor="#d3e7e6" />
+                </linearGradient>
+              </defs>
+              {a.niche.walls.left && <WallBand x={X(0)} y={Y(H) - 16} w={18} h={H * s + 16} inner="left" />}
+              {a.niche.walls.right && <WallBand x={X(W) - 18} y={Y(H) - 16} w={18} h={H * s + 16} inner="right" />}
+              <rect x={X(W) - 24} y={Y(0)} width={W * s + 48} height={10} fill="url(#ms-hatch)" />
+              <line x1={X(W) - 24} y1={Y(0)} x2={X(0) + 24} y2={Y(0)} stroke={INK} strokeWidth="2" />
+              {trayTop > 0 && <rect x={X(W)} y={Y(trayTop)} width={W * s} height={trayTop * s} fill="#efeeea" stroke="#c9c8c2" strokeWidth="1" />}
+              {front.map(g => {
+                const [gx0, gx1] = fx(g), y0 = g.pos[1] - g.size[1] / 2, y1 = g.pos[1] + g.size[1] / 2
+                return <GlassPane key={g.key} x={X(gx1)} y={Y(y1)} w={(gx1 - gx0) * s} h={(y1 - y0) * s} />
+              })}
+              {sides.map(sd => (
+                <g key={`s-${sd.g.key}`}>
+                  <GlassPane x={X(sd.x1)} y={Y(sd.y1)} w={(sd.x1 - sd.x0) * s} h={(sd.y1 - sd.y0) * s} />
+                  <line x1={X(sd.x1) - 8} y1={Y(0)} x2={X(sd.x0) + 8} y2={Y(0)} stroke={INK} strokeWidth="2" />
+                </g>
+              ))}
+            </svg>
+            {/* слой 2 — профиль, петли, ручка, штанга из 3D-модели */}
+            <div className="absolute inset-0">
+              <SchemeOrtho assembly={a3} finishId={fid} finishHex={finishHex} frame={frontFrame} onReady={() => setFrontReady(true)} />
+            </div>
+            {/* слой 3 — размеры, номера, открывание */}
+            <svg viewBox={`0 0 ${EW} ${EH}`} className="absolute inset-0 w-full h-full" role="img" aria-label="Вид спереди с размерами">
+              {!frontReady && a.metal.filter(m => Math.abs(Math.sin(m.rotY)) < 0.2).map(m => (
+                m.kind === 'post'
+                  ? <rect key={m.key} x={X(m.pos[0]) - 3.5} y={Y(m.pos[1] + m.size[1] / 2)} width={7} height={m.size[1] * s} fill={hw} stroke={INK} strokeWidth="0.8" />
+                  : <rect key={m.key} x={X(m.pos[0] + m.size[0] / 2)} y={Y(m.pos[1]) - (m.kind === 'rail' ? 4.5 : 3)} width={m.size[0] * s} height={m.kind === 'rail' ? 9 : 6} rx={m.kind === 'rail' ? 3 : 0} fill={hw} stroke={INK} strokeWidth="0.8" />
+              ))}
+              {!frontReady && a.hardware.filter(h => !h.mirrorOf && Math.abs(Math.sin(h.rotY)) < 0.2 && h.model !== 'cap').map(h => {
+                const cy = Y(h.pos[1])
+                if (h.model === 'balge' || h.model === 'dessau') {
+                  const ex = doorEdge(h.pos[0], h.key)
+                  return <HingeGlyph key={h.key} x={X(ex)} y={cy} u={u} fill={hw} wall={atWall(ex)} wallLeft={X(ex) < EW / 2} />
+                }
+                if (h.model === 'sd210') return handleShape === 'handle-knob'
+                  ? <KnobGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
+                  : <BarHandleGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
+                if (h.model === 'kupe') return <rect key={h.key} x={X(h.pos[0]) - 20 * u} y={cy - 70 * u} width={40 * u} height={140 * u} rx={20 * u} fill={hw} stroke={INK} strokeWidth="0.9" />
+                if (h.model === 'roller') return <circle key={h.key} cx={X(h.pos[0])} cy={cy} r={22 * u} fill={hw} stroke={INK} strokeWidth="0.9" />
+                return <ClampGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
+              })}
+              {swings.map(sw => (
+                <g key={`sw-${sw.key}`} stroke="#e8553a" strokeWidth="1.4" strokeDasharray="7 5" fill="none" opacity="0.85">
+                  <line x1={X(sw.free)} y1={Y(sw.y1) + 4} x2={X(sw.he)} y2={Y((sw.y0 + sw.y1) / 2)} />
+                  <line x1={X(sw.free)} y1={Y(sw.y0) - 4} x2={X(sw.he)} y2={Y((sw.y0 + sw.y1) / 2)} />
+                </g>
+              ))}
+              {front.map(g => {
+                const [gx0, gx1] = fx(g)
+                return <Badge key={`n-${g.key}`} x={X((gx0 + gx1) / 2)} y={Y(H * 0.55)} n={segNo(g.key)} />
+              })}
+              {sides.map(sd => (
+                <g key={`sn-${sd.g.key}`}>
+                  <Badge x={X((sd.x0 + sd.x1) / 2)} y={Y(H * 0.55)} n={segNo(sd.g.key)} />
+                  <Dim x1={X(sd.x1)} x2={X(sd.x0)} y={Y(0) + 36} t={String(r(sd.x1 - sd.x0))} />
+                  <text x={X((sd.x0 + sd.x1) / 2)} y={Y(sd.y1) - 12} textAnchor="middle" fontSize="15" fill="#6b6b66">{sd.g.role === 'return' || Math.abs(Math.cos(sd.g.rotY)) < 0.2 ? 'боковое' : 'по диагонали'}</text>
+                </g>
+              ))}
+              {front.length > 1 && front.map(g => {
+                const [gx0, gx1] = fx(g)
+                return <Dim key={`d-${g.key}`} x1={X(gx1)} x2={X(gx0)} y={Y(0) + 36} t={String(r(gx1 - gx0))} />
+              })}
+              <Dim x1={X(W)} x2={X(0)} y={Y(0) + (front.length > 1 ? 74 : 36)} t={`${r(W)}`} bold />
+              <VDim x={X(totalW) - 44} y1={Y(0)} y2={Y(H)} t={`${r(H)}`} />
+            </svg>
+          </div>
           <figcaption className="px-3 pb-2 text-[12px] text-[#6b6b66]">Вид спереди{swings.length ? ' · пунктир — сторона открывания' : ''}</figcaption>
         </figure>
 
         <figure className="rounded-lg bg-[#fbfbfa] border border-[#efefeb]">
-          <svg viewBox={`0 0 ${PW} ${PH}`} className="w-full h-auto" role="img" aria-label="План сверху с открыванием двери">
-            <defs>
-              <pattern id="ms-hatch-p" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="7" stroke="#b9b9b3" strokeWidth="1.4" />
-              </pattern>
-              <marker id="ms-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e8553a" /></marker>
-            </defs>
-            {/* поддон со сливом */}
-            <rect x={PX(0) + 3} y={PY(D) + 3} width={W * ps - 6} height={D * ps - 6} rx="10" fill="#f1f0ec" stroke="#d2d1cb" strokeWidth="1.2" />
-            <circle cx={PX(W / 2)} cy={PY(D * 0.55)} r="11" fill="#fff" stroke="#c9c8c2" strokeWidth="1.2" />
-            <circle cx={PX(W / 2)} cy={PY(D * 0.55)} r="5" fill="none" stroke="#c9c8c2" strokeWidth="1" />
-            {a.niche.walls.back && <rect x={PX(0) - 16} y={PY(D) - 16} width={W * ps + 32} height={16} fill="url(#ms-hatch-p)" />}
-            {a.niche.walls.left && <rect x={PX(0) - 16} y={PY(D) - 16} width={16} height={D * ps + 16} fill="url(#ms-hatch-p)" />}
-            {a.niche.walls.right && <rect x={PX(W)} y={PY(D) - 16} width={16} height={D * ps + 16} fill="url(#ms-hatch-p)" />}
-            {a.niche.walls.back && <line x1={PX(0) - 16} y1={PY(D)} x2={PX(W) + 16} y2={PY(D)} stroke={INK} strokeWidth="2" />}
-            {a.niche.walls.left && <line x1={PX(0)} y1={PY(D) - 16} x2={PX(0)} y2={PY(0)} stroke={INK} strokeWidth="2" />}
-            {a.niche.walls.right && <line x1={PX(W)} y1={PY(D) - 16} x2={PX(W)} y2={PY(0)} stroke={INK} strokeWidth="2" />}
-            {doorArcs.map((d, i) => (
-              <g key={i} fill="none" stroke="#e8553a" strokeWidth="1.5" strokeDasharray="7 5">
-                <line x1={PX(d.p[0])} y1={PY(d.p[1])} x2={PX(d.o[0])} y2={PY(d.o[1])} strokeDasharray="none" strokeWidth="3" opacity="0.35" />
-                <path d={`M ${PX(d.q[0])} ${PY(d.q[1])} A ${d.len * ps} ${d.len * ps} 0 0 ${arcSweep(d)} ${PX(d.o[0])} ${PY(d.o[1])}`} />
-              </g>
-            ))}
-            {segs.map((sg, i) => (
-              <g key={i}>
-                <line x1={PX(sg.a[0])} y1={PY(sg.a[1])} x2={PX(sg.b[0])} y2={PY(sg.b[1])} stroke={INK} strokeWidth={GT + 2.4} strokeLinecap="butt" />
-                <line x1={PX(sg.a[0])} y1={PY(sg.a[1])} x2={PX(sg.b[0])} y2={PY(sg.b[1])} stroke="#d6ebea" strokeWidth={GT} strokeLinecap="butt" />
-                {(() => {
-                  const mx = (sg.a[0] + sg.b[0]) / 2, mz = (sg.a[1] + sg.b[1]) / 2
-                  let nx = -(sg.b[1] - sg.a[1]), nz = sg.b[0] - sg.a[0]
-                  const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl
-                  if (nx * (mx - W / 2) + nz * (mz - D / 2) > 0) { nx = -nx; nz = -nz }
-                  return <Badge x={PX(mx) + nx * 30} y={PY(mz) - nz * 30} n={sg.n} small />
-                })()}
-              </g>
-            ))}
-            {doorArcs.map((d, i) => <circle key={`hp-${i}`} cx={PX(d.p[0])} cy={PY(d.p[1])} r="6" fill={hw} stroke={INK} strokeWidth="1.2" />)}
-            {slides.map((sl, i) => (
-              <line key={i} x1={PX(sl.from[0] + sl.in[0])} y1={PY(sl.from[1] + sl.in[1])} x2={PX(sl.to[0] + sl.in[0])} y2={PY(sl.to[1] + sl.in[1])}
-                stroke="#e8553a" strokeWidth="1.8" strokeDasharray="7 5" markerEnd="url(#ms-arr)" />
-            ))}
-            <Dim x1={PX(0)} x2={PX(W)} y={PY(D) - 44} t={`${r(W)}`} />
-            <VDim x={PX(x1) + 40} y1={PY(0)} y2={PY(D)} t={`${r(D)}`} />
-          </svg>
+          <div className="relative">
+            <svg viewBox={`0 0 ${PW} ${PH}`} className="block w-full h-auto" aria-hidden="true">
+              <defs>
+                <pattern id="ms-hatch-p" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="7" stroke="#b9b9b3" strokeWidth="1.4" />
+                </pattern>
+              </defs>
+              <rect x={PX(W) + 3} y={PY(D) + 3} width={W * ps - 6} height={D * ps - 6} rx="10" fill="#f1f0ec" stroke="#d2d1cb" strokeWidth="1.2" />
+              <circle cx={PX(W / 2)} cy={PY(D * 0.55)} r="11" fill="#fff" stroke="#c9c8c2" strokeWidth="1.2" />
+              <circle cx={PX(W / 2)} cy={PY(D * 0.55)} r="5" fill="none" stroke="#c9c8c2" strokeWidth="1" />
+              {a.niche.walls.back && <rect x={PX(W) - 16} y={PY(D) - 16} width={W * ps + 32} height={16} fill="url(#ms-hatch-p)" />}
+              {a.niche.walls.left && <rect x={PX(0)} y={PY(D) - 16} width={16} height={D * ps + 16} fill="url(#ms-hatch-p)" />}
+              {a.niche.walls.right && <rect x={PX(W) - 16} y={PY(D) - 16} width={16} height={D * ps + 16} fill="url(#ms-hatch-p)" />}
+              {a.niche.walls.back && <line x1={PX(W) - 16} y1={PY(D)} x2={PX(0) + 16} y2={PY(D)} stroke={INK} strokeWidth="2" />}
+              {a.niche.walls.left && <line x1={PX(0)} y1={PY(D) - 16} x2={PX(0)} y2={PY(0)} stroke={INK} strokeWidth="2" />}
+              {a.niche.walls.right && <line x1={PX(W)} y1={PY(D) - 16} x2={PX(W)} y2={PY(0)} stroke={INK} strokeWidth="2" />}
+              {doorArcs.map((d, i) => {
+                const P = [PX(d.p[0]), PY(d.p[1])], Q = [PX(d.q[0]), PY(d.q[1])], O = [PX(d.o[0]), PY(d.o[1])]
+                const sweep = (Q[0] - P[0]) * (O[1] - P[1]) - (Q[1] - P[1]) * (O[0] - P[0]) > 0 ? 1 : 0
+                return (
+                  <g key={i} fill="none" stroke="#e8553a" strokeWidth="1.5" strokeDasharray="7 5">
+                    <line x1={P[0]} y1={P[1]} x2={O[0]} y2={O[1]} strokeDasharray="none" strokeWidth="3" opacity="0.35" />
+                    <path d={`M ${Q[0]} ${Q[1]} A ${d.len * ps} ${d.len * ps} 0 0 ${sweep} ${O[0]} ${O[1]}`} />
+                  </g>
+                )
+              })}
+              {segs.map((sg, i) => (
+                <g key={i}>
+                  <line x1={PX(sg.a[0])} y1={PY(sg.a[1])} x2={PX(sg.b[0])} y2={PY(sg.b[1])} stroke={INK} strokeWidth={GT + 2.4} />
+                  <line x1={PX(sg.a[0])} y1={PY(sg.a[1])} x2={PX(sg.b[0])} y2={PY(sg.b[1])} stroke="#d6ebea" strokeWidth={GT} />
+                </g>
+              ))}
+            </svg>
+            <div className="absolute inset-0">
+              <SchemeOrtho assembly={a3} finishId={fid} finishHex={finishHex} frame={topFrame} onReady={() => setTopReady(true)} />
+            </div>
+            <svg viewBox={`0 0 ${PW} ${PH}`} className="absolute inset-0 w-full h-full" role="img" aria-label="План сверху с открыванием двери">
+              <defs><marker id="ms-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e8553a" /></marker></defs>
+              {!topReady && doorArcs.map((d, i) => <circle key={`hp-${i}`} cx={PX(d.p[0])} cy={PY(d.p[1])} r="6" fill={hw} stroke={INK} strokeWidth="1.2" />)}
+              {segs.map((sg, i) => {
+                const mx = (sg.a[0] + sg.b[0]) / 2, mz = (sg.a[1] + sg.b[1]) / 2
+                // номер — внутрь кабины от стекла, на листе (X зеркален)
+                const sx = PX(mx), sy = PY(mz), cxp = PX(W / 2), cyp = PY(D / 2)
+                const dx = cxp - sx, dy = cyp - sy, dl = Math.hypot(dx, dy) || 1
+                return <Badge key={i} x={sx + dx / dl * 30} y={sy + dy / dl * 30} n={sg.n} small />
+              })}
+              {slides.map((sl, i) => (
+                <line key={i} x1={PX(sl.from[0] + sl.in[0])} y1={PY(sl.from[1] + sl.in[1])} x2={PX(sl.to[0] + sl.in[0])} y2={PY(sl.to[1] + sl.in[1])}
+                  stroke="#e8553a" strokeWidth="1.8" strokeDasharray="7 5" markerEnd="url(#ms-arr)" />
+              ))}
+              <Dim x1={PX(W)} x2={PX(0)} y={PY(D) - 44} t={`${r(W)}`} />
+              <VDim x={PX(x1) - 40} y1={PY(0)} y2={PY(D)} t={`${r(D)}`} />
+            </svg>
+          </div>
           <figcaption className="px-3 pb-2 text-[12px] text-[#6b6b66]">План сверху{doorArcs.length ? ' · дуга — открывание двери' : slides.length ? ' · стрелка — куда отъезжает дверь' : ''}</figcaption>
         </figure>
       </div>
+      {details.length > 0 && (
+        <div>
+          <p className="text-[13px] font-medium text-[#3d3d39] mb-2">Узлы — как в 3D-модели</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {details.map(d => (
+              <figure key={d.key} className="rounded-lg bg-[#fbfbfa] border border-[#efefeb] overflow-hidden">
+                <div className="aspect-square bg-gradient-to-b from-[#f7f7f5] to-[#ecebe7]">
+                  <SchemeDetail assembly={a3} finishId={fid} finishHex={finishHex} at={d.at} dist={d.dist} />
+                </div>
+                <figcaption className="px-2 py-1.5 text-[12px] text-[#3d3d39]">{d.label}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 text-[13px] text-[#3d3d39]">
         <ul className="space-y-1.5">
           {glassLegend.map(l => {
@@ -282,13 +346,6 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex, cho
       </div>
     </div>
   )
-}
-
-// Направление дуги от закрытого края двери к открытому: по знаку векторного произведения в SVG.
-function arcSweep(d: { p: [number, number]; q: [number, number]; o: [number, number] }): 0 | 1 {
-  const ax = d.q[0] - d.p[0], az = -(d.q[1] - d.p[1])
-  const bx = d.o[0] - d.p[0], bz = -(d.o[1] - d.p[1])
-  return ax * bz - az * bx > 0 ? 1 : 0
 }
 
 function Dim({ x1, x2, y, t, bold }: { x1: number; x2: number; y: number; t: string; bold?: boolean }) {
