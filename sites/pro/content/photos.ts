@@ -14,6 +14,8 @@ export const HERO: { img: StaticImageData; alt: string; caption: string; place: 
 // «готово», без людей, документов и адресов в кадре). Отобраны 08.12.2026 по слову владельца
 // «можно взять с Яндекс.Диска». EXIF снят, полоса с маркой телефона обрезана. Подпись — по
 // видимому в кадре; подпись из Telegram на сайт не идёт — в ней адреса и телефоны клиентов.
+// 15920, 10455, 13534, 15651, 12880 обработаны 09.12.2026 по правилу владельца: убраны полотенца, флаконы,
+// швабра, провод, стекло почищено; изделие не тронуто, сверено картой различий (docs/sites/STRUCTURE_PRO_PEREGORODKI.md, §1).
 import w6943 from "@/assets/photos/dushevaya-6943.jpg";
 import w11608 from "@/assets/photos/dushevaya-11608.jpg";
 import w15432 from "@/assets/photos/dushevaya-15432.jpg";
