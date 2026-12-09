@@ -97,6 +97,9 @@ export class SmetaInputError extends Error {}
 
 const roundTen = (n: number) => Math.round(n / 10) * 10
 const DEFECT_LABEL = /^брак(\s|$)/i
+// Изделие, купленное у ООО (factory_cost: «Изделие у ООО (B2B −20%)»): брак уже в цене ООО.
+// По названию строки, а не только по флагу: прогон 4 — модель флаг не передала, брак лёг дважды.
+const boughtFromOoo = (l: SmetaLineInput) => l.defectIncluded === true || /изделие у ООО/i.test(String(l.label ?? ''))
 
 export function priceDealLines(
   input: SmetaLineInput[],
@@ -114,7 +117,7 @@ export function priceDealLines(
 
   const targetPct = rates.margin.target.product
   const minPct = rates.margin.min
-  const core: CostLine[] = lines.map((l, i) => ({ key: `l${i}`, label: l.label, group: l.group ?? 'product', amount: l.amount, own: l.own, defectIncluded: l.defectIncluded, how: l.how }))
+  const core: CostLine[] = lines.map((l, i) => ({ key: `l${i}`, label: l.label, group: l.group ?? 'product', amount: l.amount, own: l.own, defectIncluded: boughtFromOoo(l), how: l.how }))
   const est = estimate({
     entity: 'ip', tax: rates.tax, lines: core, percents: rates.percents, defectPct: rates.defectPct,
     margin: { target: { product: targetPct, install: targetPct, delivery: targetPct }, min: minPct, floor: rates.margin.floor },
@@ -123,7 +126,7 @@ export function priceDealLines(
   // Брак — доля переменных изделий; раскладываем на позиции-изделия пропорционально.
   const defect = est.lines.find(l => l.key === 'defect')?.amount ?? 0
   const variable = lines.filter(l => !l.own)
-  const takesDefect = (l: SmetaLineInput) => (l.group ?? 'product') === 'product' && !l.defectIncluded
+  const takesDefect = (l: SmetaLineInput) => (l.group ?? 'product') === 'product' && !boughtFromOoo(l)
   const productTotal = variable.filter(takesDefect).reduce((s, l) => s + l.amount, 0)
 
   // Позиции в порядке первого упоминания. У ИП входного НДС нет: costNet = сумме строк.

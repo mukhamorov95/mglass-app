@@ -85,6 +85,10 @@ describe('смета сметчика по сделке — цену счита�
     const mixed = priceDealLines([...ooo, { item: 'Зеркало 800×1000', label: 'Кронштейн', amount: 1000 }], IP_RATES)
     expect(mixed.estimate.lines.find(l => l.key === 'defect')?.amount).toBe(Math.round(1000 * IP_RATES.defectPct! / 100))
   })
+  it('строка «… изделие у ООО …» без флага — брак тоже не удваивается', () => {
+    const a = priceDealLines([{ item: 'Зеркало', label: 'Металлическая рама — изделие у ООО (B2B −20%)', amount: 11972 }], IP_RATES)
+    expect(a.estimate.lines.some(l => l.key === 'defect')).toBe(false)
+  })
   it('строка «Брак и переделки» из shower_quote не удваивает брак', () => {
     const withDefect = priceDealLines([...lines, { item: SHOWER, label: 'Брак и переделки', amount: 399 }], IP_RATES)
     expect(withDefect.priceTarget).toBe(s.priceTarget)
