@@ -43,7 +43,7 @@ export const SENSITIVE_TABLES = new Set([
   'users', 'b2b_clients', 'b2b_client_legal_entities', 'b2b_orders', 'b2b_materials', 'b2b_inquiries',
   'materials', 'hardware_items', 'services', 'b2b_services', 'b2b_hole_prices', 'financial_settings',
   'supplier_price_rows', 'glass_price_matrix', 'purchase_orders', 'calculations',
-  'commercial_proposals', 'deals', 'deal_payments', 'payments', 'manager_stats_daily',
+  'commercial_proposals', 'configurator_projects', 'deals', 'deal_payments', 'payments', 'manager_stats_daily',
   'manager_stats_monthly', 'manager_day_stats', 'manager_month_plans', 'margin_edits', 'coefficients', 'process_cost_inputs', 'production_settings',
   'security_audit_runs',   // сам отчёт прогона — список дыр
   'upd_registry',          // реестр выданных УПД: номера, даты, покупатели, суммы
