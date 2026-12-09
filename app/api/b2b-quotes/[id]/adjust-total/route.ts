@@ -11,6 +11,8 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { writeFailure } from '@/lib/rlsWrite'
 import { appendTo, parseOrderNotes, type Notes } from '@/lib/b2b/orderNotes'
 import { syncInvoicesForOrders } from '@/lib/money/invoiceSync'
+import { isOwnerRole } from '@/lib/getRole'
+import { b2bOrderMargin, gateMessage, loadSmetaRates } from '@/lib/smeta'
 
 // Ручная корректировка итоговой суммы ПРОСЧЁТА (до запуска в работу).
 // POST { newTotal } — раскидать сумму по позициям и зафиксировать скидку.
@@ -75,7 +77,7 @@ async function loadContext(id: string) {
     actorName = (prof?.name as string | null) ?? user.email ?? null
   }
 
-  return { sb, orderId, order, notes, userId: user?.id ?? null, actorName }
+  return { sb, orderId, order, notes, userId: user?.id ?? null, actorName, isOwner: isOwnerRole(guard) }
 }
 
 async function patchNotes(orderId: number, build: (fresh: Notes) => Notes): Promise<{ notes: string | null } | { error: string }> {
@@ -111,7 +113,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   const ctx = await loadContext(id)
   if ('error' in ctx) return ctx.error
-  const { sb, orderId, order, userId, actorName } = ctx
+  const { sb, orderId, order, userId, actorName, isOwner } = ctx
 
   const body = await req.json().catch(() => ({}))
   const target = Math.round(Number(body?.newTotal))
@@ -145,9 +147,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // горит бейдж. Ушли выше порога — заявка снимается сама.
   // Порог — справочник b2b_rates (тот же, что красит маржу на экранах).
   const { rates } = await loadB2BRates(sb)
-  const approval: PriceApproval | undefined = marginPercent < rates.marginMin
+  // Защита от минуса (09.12.2026): маржа по ядру сметчика — после брака, процентов чека
+  // и входного НДС только там, где он есть. Ниже переменных цену ставит только владелец;
+  // ниже минимума сметчика — согласование, как и по старому порогу.
+  const smeta = b2bOrderMargin(res.items, res.appliedTotal, (await loadSmetaRates(sb, 'ooo')).rates)
+  if (smeta?.level === 'below_cost' && !isOwner) {
+    return NextResponse.json({ error: gateMessage('Сумма', smeta), smeta }, { status: 403 })
+  }
+  const approval: PriceApproval | undefined = marginPercent < rates.marginMin || (smeta != null && smeta.level !== 'ok')
     ? {
-        needed: true, margin: marginPercent, total: res.appliedTotal,
+        needed: true, margin: smeta ? Math.min(marginPercent, Math.round(smeta.marginPct)) : marginPercent, total: res.appliedTotal,
         by: userId, by_name: actorName, at: override.at, resolution: null,
       }
     : undefined

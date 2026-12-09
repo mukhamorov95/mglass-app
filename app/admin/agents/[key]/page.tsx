@@ -10,6 +10,7 @@ import { FORMULA_LABEL, type AgentFormula } from '@/lib/agents/registry'
 import type { AgentDetail } from '@/lib/agents/load'
 import { STATE_STYLE } from '../stateStyle'
 import RecommendationsDesk from '@/components/admin/RecommendationsDesk'
+import SmetchikProgress from '@/components/admin/SmetchikProgress'
 
 const RUNNABLE = new Set(['ceo', 'revenue', 'production', 'catalog'])
 
@@ -134,6 +135,8 @@ export default function AgentDetailPage() {
           {a.def.writesOutside && <p className="text-[11px] text-amber-700 mt-1">Пишет наружу — только по правилам владельца.</p>}
           {a.def.absorbed && <p className="text-[11px] text-[#6b6b66] mt-1">Забрал функции: {a.def.absorbed}.</p>}
         </Section>
+
+        {a.def.key === 'smetchik' && <SmetchikProgress />}
 
         <Section title={`Сделано сегодня${a.today.length ? ` · ${a.today.length}` : ''}`}>
           {a.ivanToday && (

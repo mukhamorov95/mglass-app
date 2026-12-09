@@ -75,7 +75,8 @@ async function showerQuote(a: Record<string, unknown>) {
     model, dims, thickness,
     tier: a.tier === 'premium' ? 'premium' : 'budget',
     glassType: typeof a.glass_type === 'string' ? a.glass_type : undefined,
-    withDelivery: a.with_delivery === true,
+    // Доставка — переменная (выплата монтажникам 3 500 ₽ Москва / 5 000 ₽ область): по умолчанию в смете (P0, 09.12.2026).
+    withDelivery: a.with_delivery !== false,
     floors: num(a.floors),
     km: num(a.km),
     orderItems: num(a.order_items),
@@ -101,7 +102,7 @@ export const CALC_TOOLS: ToolDef[] = [
         thickness: { type: 'number', enum: [8, 10], description: 'Толщина стекла, по умолчанию 8' },
         tier: { type: 'string', enum: ['budget', 'premium'], description: 'Линейка фурнитуры, по умолчанию budget' },
         glass_type: { type: 'string', description: 'Тип стекла (прозрачное, осветлённое, тонированное…), если не стандарт' },
-        with_delivery: { type: 'boolean' },
+        with_delivery: { type: 'boolean', description: 'С доставкой, по умолчанию да. false — только если клиент забирает сам' },
         floors: { type: 'number', description: 'Этаж (для подъёма без лифта)' },
         km: { type: 'number', description: 'Км за МКАД' },
         order_items: { type: 'number', description: 'Сколько изделий в заказе (делят замер и доставку)' },
@@ -126,7 +127,7 @@ export const CALC_TOOLS: ToolDef[] = [
   {
     name: 'quick_calc',
     title: 'Быстрый расчёт',
-    description: 'Быстрая цена изделия по формулам калькулятора приложения: mirror (зеркало), loft (лофт-перегородка), shower (душевая по старой схеме). Размеры в мм. Для душевых точнее shower_quote.',
+    description: 'Быстрая цена изделия по формулам калькулятора приложения: mirror (зеркало), shower (душевая по старой схеме). Размеры в мм. Для душевых точнее shower_quote. Лофт (loft) отключён: быстрый расчёт перегородки занижал цену в разы — считать полной сметой. Если ok=false из‑за неполной себестоимости — цену клиенту не называть.',
     inputSchema: {
       type: 'object',
       properties: {

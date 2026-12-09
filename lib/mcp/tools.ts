@@ -66,6 +66,10 @@ const INSTALL_KINDS: TripKind[] = ['install', 'claim', 'rework', 'stage']
 const FAULT_CAUSE_KEYS = ['measure', 'production', 'install', 'other']
 const AGENT_KEYS = ['revenue', 'analyst', 'production', 'catalog'] as const
 
+// Источник суммы себестоимости в smeta_estimate (P0 аудита сметчика, 09.12.2026).
+export const SMETA_SOURCES = ['calc', 'pricelist', 'fact', 'estimate'] as const
+type SmetaSource = typeof SMETA_SOURCES[number]
+
 export const TOOLS: ToolDef[] = [
   {
     name: 'get_overview',
@@ -547,7 +551,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'smeta_estimate',
     title: 'Смета по сделке → черновик КП',
-    description: 'Сметчик отдаёт себестоимость по строкам, цену считает приложение формулой сметчика от ИП (розница): цена = себестоимость / (1 − маржа − налог − проценты чека), цель 40%, минимум 30%, брак по ставке. Цену не называй сам — бери из ответа. lines: позиция КП (item) + статья (label) + сумма как платим (amount) + группа (product | install | delivery). Монтаж и доставка — отдельные позиции с названиями «Монтаж…» и «Доставка…»: договор делит сумму по названиям. own: true — своя операция цеха на окладе (видна, в цену не идёт). items_meta: описание, размеры, количество для позиций КП. make_kp: true — создать черновик КП в сделке на менеджера сделки; менеджер проверяет и отправляет.',
+    description: 'Сметчик отдаёт себестоимость по строкам, цену считает приложение формулой сметчика от ИП (розница): цена = себестоимость / (1 − маржа − налог − проценты чека), цель 40%, минимум 30%, брак по ставке. Цену не называй сам — бери из ответа. lines: позиция КП (item) + статья (label) + сумма как платим (amount) + группа (product | install | delivery) + источник суммы (source: calc | pricelist | fact | estimate). Суммы бери из калькулятора (shower_quote) или прайса, не придумывай; estimate — только когда источника нет, такие строки уходят менеджеру на проверку. Не забывай доставку и монтаж (4 500 ₽ за стекло + 3 500 ₽ доставка). Правила себестоимости — smeta_rules. Монтаж и доставка — отдельные позиции с названиями «Монтаж…» и «Доставка…»: договор делит сумму по названиям. own: true — своя операция цеха на окладе (видна, в цену не идёт). items_meta: описание, размеры, количество для позиций КП. make_kp: true — создать черновик КП в сделке на менеджера сделки; менеджер проверяет и отправляет.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -559,8 +563,9 @@ export const TOOLS: ToolDef[] = [
             properties: {
               item: { type: 'string' }, label: { type: 'string' }, amount: { type: 'number' },
               group: { type: 'string', enum: ['product', 'install', 'delivery'] }, own: { type: 'boolean' }, how: { type: 'string' },
+              source: { type: 'string', enum: [...SMETA_SOURCES], description: 'откуда сумма: calc — калькулятор приложения (shower_quote и др.), pricelist — прайс/справочник с датой, fact — факт закупки, estimate — оценка сметчика (помечается в смете и КП на проверку)' },
             },
-            required: ['item', 'label', 'amount'],
+            required: ['item', 'label', 'amount', 'source'],
           },
         },
         items_meta: { type: 'object', description: '{ "<позиция>": { desc, dimensions, qty } }' },
@@ -574,18 +579,30 @@ export const TOOLS: ToolDef[] = [
       const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
       if (!dealId) throw new ToolInputError('Нужен deal_id')
       if (!Array.isArray(a.lines) || a.lines.length === 0 || a.lines.length > 200) throw new ToolInputError('lines: от 1 до 200 строк')
-      const lines: SmetaLineInput[] = (a.lines as Record<string, unknown>[]).map(l => ({
-        item: String(l.item ?? ''), label: String(l.label ?? ''), amount: Number(l.amount),
-        group: (['product', 'install', 'delivery'] as const).find(g => g === l.group),
-        own: l.own === true, how: str(l.how, 300) ?? undefined,
-      }))
+      // Каждая сумма — с источником (P0 аудита сметчика, 09.12.2026): сумму не выдумываем.
+      // Оценка допустима, но видна: в «как посчитано» и в допущениях сметы.
+      const raw = a.lines as Record<string, unknown>[]
+      const noSource = raw.filter(l => !SMETA_SOURCES.includes(l.source as SmetaSource)).map(l => String(l.label ?? l.item ?? '?'))
+      if (noSource.length) throw new ToolInputError(`У каждой строки нужен source (${SMETA_SOURCES.join(' | ')}). Без источника: ${noSource.slice(0, 5).join(', ')}`)
+      const lines: SmetaLineInput[] = raw.map(l => {
+        const how = str(l.how, 300) ?? undefined
+        const est = l.source === 'estimate'
+        return {
+          item: String(l.item ?? ''), label: String(l.label ?? ''), amount: Number(l.amount),
+          group: (['product', 'install', 'delivery'] as const).find(g => g === l.group),
+          own: l.own === true, how: est ? `[оценка] ${how ?? ''}`.trim() : how,
+        }
+      })
+      const estimated = raw.filter(l => l.source === 'estimate' && l.own !== true).map(l => `${String(l.label)} — ${Math.round(Number(l.amount))} ₽`)
       const meta = (a.items_meta && typeof a.items_meta === 'object' ? a.items_meta : {}) as ItemMeta
       try {
         const r = await saveDealSmeta(svc(who.userId), dealId, {
-          lines, meta, note: str(a.note, 2000), makeKp: a.make_kp === true, by: who.name ? `${who.name} (Claude)` : 'Claude',
+          lines, meta,
+          note: [str(a.note, 2000), estimated.length ? `Оценочные строки (проверить по прайсу или факту): ${estimated.join('; ')}` : null].filter(Boolean).join('\n') || null,
+          makeKp: a.make_kp === true, by: who.name ? `${who.name} (Claude)` : 'Claude',
         })
         await reportSmeta(`Смета по сделке #${dealId}: цена для цели ${Math.round(r.smeta.priceTarget).toLocaleString('ru-RU')} ₽${r.kp ? `, черновик КП №${r.kp.number}` : ''}`)
-        return { ok: true, estimate_id: (r.estimate as { id: number }).id, smeta: r.smeta, kp: r.kp ? { ...r.kp, url: `/kp?edit=${r.kp.id}` } : null }
+        return { ok: true, estimate_id: (r.estimate as { id: number }).id, smeta: r.smeta, estimated_lines: estimated, kp: r.kp ? { ...r.kp, url: `/kp?edit=${r.kp.id}` } : null }
       } catch (e) {
         if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
         throw e

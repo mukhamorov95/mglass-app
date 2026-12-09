@@ -54,7 +54,7 @@ export function computeStatus(def: AgentDef, input: StatusInput, now: Date): Age
 
   if (!lastActivityAt) {
     if (def.kind === 'background') return { state: 'unknown', reason: 'Ещё ни разу не отчитался о работе', lastActivityAt }
-    return { state: 'idle', reason: 'Ждёт вызова — ещё не отчитывался', lastActivityAt }
+    return { state: 'idle', reason: def.howToCall ? `Ждёт вызова: ${def.howToCall}` : 'Ждёт вызова — ещё не отчитывался', lastActivityAt }
   }
 
   if (settings?.is_running) return { state: 'ok', reason: 'Работает прямо сейчас', lastActivityAt }
