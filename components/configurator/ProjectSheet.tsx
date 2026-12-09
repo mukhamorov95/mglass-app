@@ -35,7 +35,7 @@ export function ProjectSheet({ config, priceProduct, priceTurnkey, createdAt }: 
           <p>{new Date(createdAt).toLocaleDateString('ru-RU')}</p>
         </div>
       </div>
-      <MountingScheme model={model} dims={d} thickness={8} variant={config.variant} finishHex={finish.hex} />
+      <MountingScheme model={model} dims={d} thickness={8} variant={config.variant} finishHex={finish.hex} finishId={finish.id} />
       <div className="grid grid-cols-2 gap-4 mt-4 text-[13px] break-inside-avoid">
         <div className="space-y-1">
           <p><span className="text-[#6b6b66]">Стекло:</span> {GLASS_LABEL[config.glassType ?? 'clear'] ?? 'Прозрачное'}, закалённое 8 мм</p>
