@@ -121,7 +121,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
   const startModel = initial?.model ?? initialModel ?? 'М7'
   const [code, setCode] = useState<string>(startModel)
   const [dims, setDims] = useState<MDims>(() => initial?.dims ?? defaultsFor(getModel(startModel)))
-  const [tier, setTier] = useState<Tier>('budget')
+  const [tier, setTier] = useState<Tier>(initial?.tier ?? 'budget')
   const [finishId, setFinishId] = useState<FinishId>((initial?.finishId as FinishId | undefined) ?? 'chrome')
   const [glassId, setGlassId] = useState<string>(initial?.glassType ?? 'clear')
   const [modelOpen, setModelOpen] = useState(true)
