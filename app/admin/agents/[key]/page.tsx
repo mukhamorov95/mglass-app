@@ -155,6 +155,24 @@ export default function AgentDetailPage() {
           </div>
         </Section>
 
+        <Section title={`История запусков · 14 дней${a.history.length ? ` · ${a.history.length}` : ''}`}>
+          {a.history.length === 0 && <p className="text-[11px] text-[#9a9a95] italic">Раньше сегодняшнего дня отчётов не было</p>}
+          <div className="space-y-0.5">
+            {a.history.map((l, i) => (
+              <div key={i}>
+                {(i === 0 || a.history[i - 1].day !== l.day) && (
+                  <p className="text-[10px] text-[#6b6b66] font-medium mt-2 first:mt-0">{l.day}</p>
+                )}
+                <div className="flex items-start gap-2 py-0.5">
+                  <span className="text-[10px] text-[#b8b8b4] w-9 font-mono flex-shrink-0 mt-px">{l.time}</span>
+                  <span className="text-[11px] flex-shrink-0">{l.icon}</span>
+                  <span className={`text-[11px] leading-snug whitespace-pre-line ${levelColor(l.level)}`}>{l.message}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+
         <Section title="Запланировано">
           <ul className="space-y-1">
             {a.planned.map((p, i) => <li key={i} className="text-[12px] text-[#111110] leading-snug">• {p}</li>)}
