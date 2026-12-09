@@ -27,8 +27,15 @@
   <div class="note">
     <p><b>Это демо.</b> Номер, оставленный здесь, никуда не уходит. На сайте заявка «Перезвоните мне» станет сделкой во «Входящих» с задачей «Перезвонить» и придёт в Telegram.</p>
     <p>На телефоне круглой кнопки нет: у сайта уже есть полоса снизу, форму открывает её кнопка «Перезвоните».</p>
+    <p><b>Всплывающее окно</b> на сайте появится само: не раньше 30 секунд на сайте и после прокрутки или второй страницы, на компьютере — ещё при попытке уйти. Не чаще раза в 7 дней и никогда тому, кто уже оставил номер. В демо — через 8 секунд, один раз; можно открыть и кнопкой ниже.</p>
   </div>
-  <p><a class="btn" href="#mg-callback">Перезвоните мне</a></p>
+  <p style="display:flex;flex-wrap:wrap;gap:10px">
+    <a class="btn" href="#mg-callback">Перезвоните мне</a>
+    <a class="btn" href="#" onclick="mgContact.open('invite');return false" style="background:#fff;color:#111110;border:1px solid #e4e4e0">Показать всплывающее окно</a>
+  </p>
+  <p style="font-size:14px">Что увидит клиент после заявки:
+    <a href="#" onclick="mgContact.demoResponse={callback:{status:'calling'}};mgContact.open('callback');return false">в рабочее время (АТС звонит)</a> ·
+    <a href="#" onclick="mgContact.demoResponse={callback:{status:'closed',label:'завтра с 09:00'}};mgContact.open('callback');return false">вечером и в выходной</a></p>
 </main>
 <nav class="bar" aria-label="Связь">
   <a href="tel:+79311097535">Позвонить</a>
@@ -43,6 +50,10 @@
   data-whatsapp="https://wa.me/79257885837"
   data-telegram="https://t.me/+79257885837"
   data-max="https://max.ru/u/f9LHodD0cOLhvxTCrUAc3aqv83meYNV8k8tDdiBAKW-zArzb_5sa9OsfwvU"
-  data-policy="https://www.mglass-zerkala.ru/politika-konfidencialnosti"></script>
+  data-policy="https://www.mglass-zerkala.ru/politika-konfidencialnosti"
+  data-invite="on"
+  data-invite-delay="8"
+  data-invite-title="Нужно зеркало по вашим размерам?"
+  data-invite-text="Посчитаем стоимость: оставьте телефон — менеджер перезвонит, уточнит размеры и назовёт цену."></script>
 </body>
 </html>
