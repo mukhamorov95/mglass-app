@@ -604,7 +604,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
                     className={`px-2.5 py-2 rounded-lg border text-left text-[12px] ${
                       choice[v.role] === o.itemId ? 'border-[#111110] bg-[#fafafa]' : 'border-[#e4e4e0] hover:border-[#c4c4be]'
                     }`}>
-                    <span className="text-[#4b4b47] leading-tight">{o.name}{o.primary ? ' · ★' : ''}</span>
+                    <span className="text-[#4b4b47] leading-tight">{o.name}{o.primary && !embed ? ' · ★' : ''}</span>
                   </button>
                 ))}
               </div>
@@ -624,7 +624,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
             </Section>
           ))}
 
-          <Section title="Спецификация">
+          {!embed && <Section title="Спецификация">
             <Row label="Секции (полотна)" value={`${quantities.sections}`} />
             <Row label="Стекло 8 мм" value={`${quantities.glassM2} м²`} />
             {(quantities.profilePieces.length + quantities.tubePieces.length) > 0 && (
@@ -633,7 +633,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
             {Object.entries(quantities.hardware).map(([m, qty]) => (
               <Row key={m} label={HARDWARE_LABEL[m] ?? m} value={`${qty} шт`} />
             ))}
-          </Section>
+          </Section>}
 
           {/* Подсказки: что конструкции нужно при этих размерах и почему (клиент сам решает о доплате). */}
           {advice.length > 0 && (
