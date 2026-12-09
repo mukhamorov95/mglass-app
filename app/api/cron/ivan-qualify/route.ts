@@ -33,14 +33,18 @@ export async function GET(req: NextRequest) {
   const lastIn = new Map<number, string>()
   for (const r of (recent ?? []) as { contact_id: number; occurred_at: string }[]) if (!lastIn.has(r.contact_id)) lastIn.set(r.contact_id, r.occurred_at)
 
-  // Новые — у кого нет ни одного события раньше окна.
+  // Новые — у кого нет ни одного события раньше окна. По одному запросу на клиента:
+  // общий запрос по списку упирался в лимит строк (у одного клиента сотни событий),
+  // и старые клиенты проходили как новые (первый прогон 09.12).
   const ids = [...lastIn.keys()]
   const old = new Set<number>()
-  for (let i = 0; i < ids.length; i += 50) {
-    const part = ids.slice(i, i + 50)
-    const { data, error: e } = await svc.from('activities').select('contact_id').in('contact_id', part).lt('occurred_at', since).limit(1000)
-    if (e) return NextResponse.json({ error: e.message }, { status: 500 })
-    for (const r of (data ?? []) as { contact_id: number }[]) old.add(r.contact_id)
+  for (let i = 0; i < ids.length; i += 20) {
+    const part = ids.slice(i, i + 20)
+    const res = await Promise.all(part.map(id => svc.from('activities').select('id').eq('contact_id', id).lt('occurred_at', since).limit(1)))
+    for (let j = 0; j < part.length; j++) {
+      if (res[j].error) return NextResponse.json({ error: res[j].error!.message }, { status: 500 })
+      if ((res[j].data ?? []).length) old.add(part[j])
+    }
   }
   const fresh = ids.filter(id => !old.has(id))
 
