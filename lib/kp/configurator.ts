@@ -14,6 +14,7 @@ export type KpConfig = {
   qtyChoice?: Record<string, number>
   variant?: MVariant
   hingesPerDoor?: number
+  tier?: 'budget' | 'premium'
 }
 
 const num = (v: unknown, min: number, max: number): number | undefined => {
@@ -64,6 +65,7 @@ export function parseKpConfig(raw: unknown): KpConfig | null {
   if (SPANS.includes(v.glassSpan as typeof SPANS[number])) variant.glassSpan = v.glassSpan as MVariant['glassSpan']
   if (Object.keys(variant).length) out.variant = variant
   const hpd = num(r.hingesPerDoor, 2, 4); if (hpd != null) out.hingesPerDoor = hpd
+  if (r.tier === 'premium' || r.tier === 'budget') out.tier = r.tier
   return out
 }
 
