@@ -7,6 +7,8 @@
 import { createServiceClient } from '@/lib/supabase-service'
 import { calcFactoryLoft, loadFactoryData, type FactoryQuote } from '@/lib/b2bFactoryProducts'
 import { loadMirrorPricingData, mirrorCost } from '@/lib/mirror/mirrorCost'
+import { mirrorChain } from '@/lib/mirror/mirrorChain'
+import type { CostLine } from '@/lib/smeta'
 import type { MirrorControl, MirrorFrameKind, MirrorLightMode, MirrorShape } from '@/lib/mirror/mirrorQuote'
 import { prepPricedMaterials } from '@/lib/b2bMaterialPricing'
 import { calcItem, effectiveItemTotal, type B2BOrderItem } from '@/lib/b2bCalculator'
@@ -39,13 +41,15 @@ export function shapeQuote(q: FactoryQuote, quantity: number) {
   }
 }
 
-// Зеркало — розничный «Расчёт» (/calculator/build, lib/mirror/mirrorCost): стекло от ООО
-// по B2B-прайсу со скидкой M-Glass, подсветка и рама из справочников, сборка и комплектующие.
-// Прогон 2 (09.12.2026) показал: расчёт цеха B2B давал на зеркало с подсветкой 9 097 ₽,
-// а «Расчёт» — 5 298 ₽ (накладные цеха и надбавка передачи — не то, что платит ИП).
-// Розничная сделка считается тем же, чем менеджер считает руками.
+// Зеркало — розничный «Расчёт» (/calculator/build, lib/mirror/mirrorCost) и его цепочка
+// цены ООО → ИП → розница (lib/mirror/mirrorChain, владелец 09.12.2026):
+//   производство ООО — только переменные закупки (стекло, подсветка, рама, упаковка) + брак;
+//   сборка, кромка, сварка — цех на окладе (own), в себестоимость не идут;
+//   себестоимость ИП = прайс ООО на цели ООО − скидка M-Glass. Это и есть «как платим» для сметы.
+// Прогон 3 показал: сумма строк вместе с окладом давала 6 056 ₽ вместо цепочки «Расчёта».
 // Фацет и пескоструй «Расчёт» не считает — их строки из справочников (facet_prices,
-// пескоструй B2B) по той же формуле, что у калькулятора B2B: периметр / площадь × ставка.
+// пескоструй B2B) идут в производство ООО той же цепочкой.
+type ChainLine = CostLine
 async function retailMirror(a: Record<string, unknown>, w: number, h: number, qty: number) {
   const db = createServiceClient()
   const data = await loadMirrorPricingData(db)
@@ -64,10 +68,13 @@ async function retailMirror(a: Record<string, unknown>, w: number, h: number, qt
     shape, lightMode, sides, voltage: num(a.voltage) === 24 ? 24 : 12, control, frame,
   })
   const q = r.quote
-  const lines: { name: string; total: number; how: string }[] = [
-    { name: `Зеркало ${r.mirrorSource ?? ''}`.trim(), total: q.glassCost, how: 'стекло от ООО: B2B-прайс − скидка M-Glass' },
-    ...q.lines.map(l => ({ name: l.label, total: l.total, how: `${l.qty} ${l.unit} × ${l.unitPrice}` })),
-    ...q.laborLines.map(l => ({ name: l.label, total: l.total, how: `${l.qty} шт × ${l.unitPrice}` })),
+  // Те же строки, что mirrorCost отдаёт в цепочку.
+  const lines: ChainLine[] = [
+    ...(q.glassCost > 0 ? [{ key: 'mirror', label: `Зеркало ${r.mirrorSource ?? ''}`.trim(), amount: q.glassCost, inputVat: true }] : []),
+    ...[...q.lines, ...q.laborLines].map(l => ({
+      key: l.role, label: l.label, amount: l.total, own: l.own, inputVat: l.role === 'packaging',
+      how: `${l.qty} ${l.unit} × ${l.unitPrice} ₽${l.own ? ' (оклад, не в себестоимости)' : ''}`,
+    })),
   ]
   const missing = q.missing.map(m => m.label)
   const perimeterM = 2 * (w + h) / 1000 * qty
@@ -75,7 +82,7 @@ async function retailMirror(a: Record<string, unknown>, w: number, h: number, qt
   if (facetMm) {
     const { data: f } = await db.from('facet_prices').select('cost_price, transport_cost').eq('active', true).eq('type_mm', facetMm).maybeSingle()
     const per = f ? Number((f as { cost_price: number }).cost_price ?? 0) + Number((f as { transport_cost: number | null }).transport_cost ?? 0) : 0
-    if (per > 0) lines.push({ name: `Фацет ${facetMm} мм`, total: Math.round(per * perimeterM), how: `${perimeterM.toFixed(2)} п.м × ${per} (facet_prices)` })
+    if (per > 0) lines.push({ key: 'facet', label: `Фацет ${facetMm} мм`, amount: Math.round(per * perimeterM), how: `${perimeterM.toFixed(2)} п.м × ${per} (facet_prices)` })
     else missing.push(`Фацет ${facetMm} мм: нет в справочнике фацета`)
   }
   if (a.sandblast === 'stencil' || a.sandblast === 'full') {
@@ -83,18 +90,40 @@ async function retailMirror(a: Record<string, unknown>, w: number, h: number, qt
     const rows = (sb ?? []) as { name: string; cost_price: number | null }[]
     const row = rows.find(x => a.sandblast === 'full' ? /полн|матир/i.test(x.name) : /трафар/i.test(x.name)) ?? rows[0]
     const area = w * h / 1e6 * qty
-    if (row && Number(row.cost_price) > 0) lines.push({ name: row.name, total: Math.round(Number(row.cost_price) * area), how: `${area.toFixed(2)} м² × ${row.cost_price}` })
+    if (row && Number(row.cost_price) > 0) lines.push({ key: 'sandblast', label: row.name, amount: Math.round(Number(row.cost_price) * area), how: `${area.toFixed(2)} м² × ${row.cost_price}` })
     else missing.push('Пескоструй: нет ставки в справочнике услуг B2B')
   }
-  const total = lines.reduce((s, l) => s + l.total, 0)
+  const chainOf = (ls: ChainLine[]) => mirrorChain({
+    lines: ls, quantity: qty, ooo: data.smeta.ooo, ip: data.smeta.ip, mgDiscountPct: data.mgDiscount,
+  })
+  const chain = chainOf(lines)
+  missing.push(...chain.missing)
+  const isFrame = (l: ChainLine) => l.key === 'frame_metal'
+  // Металлическая рама — отдельная позиция КП: своя себестоимость ИП у зеркала и у рамы.
+  const parts = frame === 'metal' && lines.some(l => isFrame(l) && !l.own)
+    ? [
+        { item: `Зеркало ${w}×${h}`, chain: chainOf(lines.filter(l => !isFrame(l))) },
+        { item: `Металлическая рама ${w}×${h}`, chain: chainOf(lines.filter(isFrame)) },
+      ]
+    : [{ item: `Зеркало ${w}×${h}`, chain }]
+  const lineLabel = `Изделие у ООО (B2B −${data.mgDiscount}%)`
   return {
     label: `Зеркало ${w}×${h}`,
     quantity: qty,
-    source: 'Расчёт (lib/mirror/mirrorCost)',
-    cost_for_mglass_total: total,
-    cost_lines: lines,
+    source: 'Расчёт (lib/mirror/mirrorCost) → цепочка ООО → ИП (lib/mirror/mirrorChain)',
+    cost_for_mglass_total: chain.ipCost?.total ?? null,
+    // Готовые строки для smeta_estimate: по одной на позицию КП, брак уже в цене ООО.
+    smeta_lines: parts.map(p => ({
+      item: p.item, label: lineLabel, amount: p.chain.ipCost?.total ?? 0, group: 'product', defect_included: true,
+      how: `производство ООО ${p.chain.production.total} ₽ → прайс ООО ${p.chain.oooPrice?.total ?? '—'} ₽ − ${data.mgDiscount}%`,
+    })),
+    production_ooo: chain.production.total,
+    ooo_price: chain.oooPrice?.total ?? null,
+    calculator_retail_target: chain.retailTarget?.total ?? null,
+    calculator_retail_min: chain.retailMin?.total ?? null,
+    production_lines: lines.map(l => ({ name: l.label, total: l.amount, ...(l.own ? { own: true } : {}), how: l.how })),
     missing,
-    complete: missing.length === 0,
+    complete: missing.length === 0 && chain.ipCost != null,
   }
 }
 
@@ -138,7 +167,7 @@ export const FACTORY_COST_TOOLS: ToolDef[] = [
   {
     name: 'factory_cost',
     title: 'Себестоимость изделия цеха',
-    description: 'Себестоимость зеркала, лофт-каркаса или стекла по расчётам приложения. mirror — розничный «Расчёт» (как менеджер считает на /calculator/build): стекло от ООО, подсветка (light_mode aura/front/both, стороны), кнопка, рама (metal_frame), сборка, комплектующие; фацет и пескоструй — по справочникам. Каждую строку cost_lines можно перенести в смету как есть. glass: стекло от ООО по B2B-прайсу со скидкой M-Glass (закалка, отход — калькулятором B2B), как стекло душевой и зеркала в «Расчёте». loft: каркас по конструктиву (профиль 40×20, штапик, уплотнитель, сварка, покраска), БЕЗ стекла — стекло отдельно: factory_cost product=glass по размеру каждого стекла. Строка сметы «как платим» = cost_for_mglass_total. missing — чего нет в справочниках (только об этом спрашивай менеджера). Монтаж и доставка сюда не входят — их бери из smeta_prices.',
+    description: 'Себестоимость зеркала, лофт-каркаса или стекла по расчётам приложения. mirror — розничный «Расчёт» (/calculator/build) и его цепочка ООО → ИП: производство ООО (стекло, подсветка, рама, упаковка; сборка и кромка — оклад, не считаются) → прайс ООО → минус скидка M-Glass = себестоимость ИП. В смету переноси smeta_lines как есть (с defect_included: true — брак уже в цене ООО); металлическая рама — отдельной позицией КП, как в smeta_lines. calculator_retail_target — цена «Расчёта» для сверки. glass: стекло от ООО по B2B-прайсу со скидкой M-Glass (закалка, отход — калькулятором B2B), как стекло душевой и зеркала в «Расчёте». loft: каркас по конструктиву (профиль 40×20, штапик, уплотнитель, сварка, покраска), БЕЗ стекла — стекло отдельно: factory_cost product=glass по размеру каждого стекла. Для loft и glass строка сметы «как платим» = cost_for_mglass_total. missing — чего нет в справочниках (только об этом спрашивай менеджера). Монтаж и доставка сюда не входят — их бери из smeta_prices.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -27,6 +27,7 @@ export type CostLine = {
   amount: number           // ₽ как платим (с НДС поставщика, если он есть)
   inputVat?: boolean       // поставщик выставляет НДС по ставке юрлица и его можно вычесть
   own?: boolean            // своя операция цеха на окладе: показать, но не считать переменной
+  defectIncluded?: boolean // брак уже заложен (изделие у ООО по B2B-прайсу): второй раз не считаем
   how?: string
 }
 
@@ -123,7 +124,7 @@ export function estimate(input: EstimateInput): Estimate {
   const base = input.lines.filter(l => !l.own && l.amount > 0)
   // Брак и переделки — доля переменных изделий, без входного НДС: переделка — это повтор закупки,
   // но вычет по ней не гарантирован, считаем осторожно.
-  const productCost = base.filter(l => (l.group ?? 'product') === 'product').reduce((s, l) => s + l.amount, 0)
+  const productCost = base.filter(l => (l.group ?? 'product') === 'product' && !l.defectIncluded).reduce((s, l) => s + l.amount, 0)
   const defect = Number(input.defectPct) > 0 ? r(productCost * Number(input.defectPct) / 100) : 0
   const variable = defect > 0
     ? [...base, { key: 'defect', label: 'Брак и переделки', amount: defect, how: `${input.defectPct}% от переменных изделий` }]
