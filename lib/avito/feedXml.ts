@@ -30,6 +30,11 @@ export type FeedAd = {
    * постепенно списывается всё, что на нём есть.
    */
   promo?: { mode: 'Manual' | 'Auto_1' | 'Auto_7' | 'Auto_30'; options: string }
+  /**
+   * Способ размещения. `Single` — разовое платное размещение: оплата с кошелька Авито,
+   * а не из тарифа. Нужно, когда тариф не покрывает категорию объявления.
+   */
+  listingFee?: 'Single'
 }
 
 const MAX_IMAGES = 10
@@ -104,6 +109,7 @@ function adXml(ad: FeedAd): string {
     lines.push(`      <Image url="${escAttr(url)}" />`)
   }
   lines.push('    </Images>')
+  if (ad.listingFee) lines.push(`    <ListingFee>${ad.listingFee}</ListingFee>`)
   if (ad.promo) {
     lines.push(`    <Promo>${ad.promo.mode}</Promo>`)
     const tag = ad.promo.mode === 'Manual' ? 'PromoManualOptions' : 'PromoAutoOptions'
