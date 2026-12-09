@@ -25,6 +25,7 @@ import { confirmDialog, promptDialog } from '@/lib/dialog'
 import { readPaged } from '@/lib/money/paged'
 import { queueCounts, queueTotal, type Count, type QueueSnapshot } from '@/lib/accounting/queue'
 import { ACCOUNTING_GROUPS, groupOfTab, tabItem } from '@/lib/accounting/sections'
+import { MEM_KEYS, safeMonth, safeTab, safeUnit } from '@/lib/accounting/screenMemory'
 import { fundPlan, parsePlan } from '@/lib/accounting/fundPlan'
 import { writeFailure } from '@/lib/rlsWrite'
 import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
@@ -101,13 +102,17 @@ export default function AccountingPage() {
   // Фильтры списка операций месяца (пожелание Алёны 09.12.2026).
   const [entryFilters, setEntryFilters] = useState<Filters>(EMPTY_FILTERS)
 
+  // У5: возвращаем человека туда, где он был. Вкладка и юнит живут долго, месяц —
+  // только в этом окне: иначе 1 января кабинет открылся бы на декабре.
   useEffect(() => {
     const d = new Date()
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
+    setMonth(safeMonth(sessionStorage.getItem(MEM_KEYS.month), today))
     setFDate(d.toISOString().slice(0, 10))
-    const savedUnit = localStorage.getItem('acc_unit')
-    if (savedUnit === 'ooo') setUnit('ooo')
+    setUnit(safeUnit(localStorage.getItem(MEM_KEYS.unit)))
+    const savedTab = safeTab(localStorage.getItem(MEM_KEYS.tab))
+    if (savedTab !== 'queue') setTab(savedTab)
     sb.auth.getUser().then(({ data: { user } }) => {
       if (!user) return
       sb.from('users').select('role,name').eq('id', user.id).maybeSingle().then(({ data }) => {
@@ -119,6 +124,7 @@ export default function AccountingPage() {
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
 
   const reloadData = () => setDataTick(t => t + 1)
   const reloadPeriod = () => setPeriodTick(t => t + 1)
@@ -184,6 +190,11 @@ export default function AccountingPage() {
 
   const isFin = ['accountant', 'cfo', 'admin', 'ceo'].includes(myRole)
   const isBuyer = myRole === 'buyer'
+
+  // Пишем то, что человек выбрал сам. Закупщику вкладку не запоминаем: у него она одна.
+  useEffect(() => { if (!isBuyer) localStorage.setItem(MEM_KEYS.tab, tab) }, [tab, isBuyer])
+  useEffect(() => { localStorage.setItem(MEM_KEYS.unit, unit) }, [unit])
+  useEffect(() => { if (month) sessionStorage.setItem(MEM_KEYS.month, month) }, [month])
 
   // Очередь «ждут действия» и счётчики вкладок — один запрос; закупщику не нужен.
   useEffect(() => {
@@ -319,7 +330,6 @@ export default function AccountingPage() {
     })
     setSaving(false)
     if (error) { toast.error('Операция не записана', { detail: error.message }); return }
-    localStorage.setItem('acc_unit', unit)
     setFAmount(''); setFCp(''); setFComment(''); setFFund(0); setFSub(0)
     toast.success('Операция записана')
     reloadData()
@@ -407,10 +417,10 @@ export default function AccountingPage() {
 
   return (
     <div className="min-h-screen bg-[#f5f5f3] pb-16">
-      <div className="bg-white border-b border-[#e4e4e0] px-4 pt-6 pb-0 sticky top-0 z-40">
+      <div className="bg-white border-b border-[#e4e4e0] px-4 pt-3 sm:pt-6 pb-0 sticky top-0 z-40">
         <div className="max-w-[760px] mx-auto">
           <div className="flex items-center justify-between">
-            <h1 className="text-[20px] font-bold text-[#111110] tracking-tight">🧾 Бухгалтерия</h1>
+            <h1 className="text-[17px] sm:text-[20px] font-bold text-[#111110] tracking-tight">🧾 Бухгалтерия</h1>
             <div className="flex bg-[#f0f0ec] rounded-[10px] p-[3px]">
               {(['ip', 'ooo'] as const).map(u => (
                 <button key={u} onClick={() => setUnit(u)}
@@ -473,7 +483,7 @@ export default function AccountingPage() {
                   </Fragment>
                 ))}
               </div>
-              <p className="text-[12px] text-[#9a9a95] mt-1.5 mb-2">{tabItem(tab)?.hint ?? ''}</p>
+              <p className="hidden sm:block text-[12px] text-[#9a9a95] mt-1.5 mb-2">{tabItem(tab)?.hint ?? ''}</p>
             </>
           )}
         </div>

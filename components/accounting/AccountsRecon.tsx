@@ -153,7 +153,7 @@ export function AccountsRecon({ unit, isFin, myName, today }: { unit: 'ip' | 'oo
             <input type="date" value={f.date || today} onChange={e => setF({ ...f, date: e.target.value })} className="border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px]" />
             <input value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} inputMode="decimal"
               placeholder={form === 'balance' ? 'остаток на конец дня' : 'сумма'}
-              className="w-[150px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] font-mono" />
+              className="w-full sm:w-[150px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] font-mono" />
           </div>
           {form === 'transfer' && (
             <input value={f.comment} onChange={e => setF({ ...f, comment: e.target.value })} placeholder="комментарий"

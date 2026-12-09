@@ -83,7 +83,45 @@ export function CounterpartiesTab({ unit, from }: { unit: 'ip' | 'ooo'; from: st
         shown={list.length} total={items.length} unknown={shown.unknown}
         unknownLabel="нет последнего платежа" />
 
-      <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-x-auto">
+      {/* У4: на телефоне таблица из шести колонок уезжала вбок — там тот же список карточками. */}
+      <div className="sm:hidden space-y-2">
+        {list.length === 0 && (
+          <div className="bg-white rounded-xl border border-[#e4e4e0] px-4 py-8 text-center text-[13px] text-[#9a9a95]">Ничего не найдено</div>
+        )}
+        {list.slice(0, 200).map(r => {
+          const mismatch = Math.abs(r.paidPurchase - r.paidCash) > 1 && r.ordered > 0 && r.paidCash > 0
+          return (
+            <div key={r.name} className="bg-white rounded-xl border border-[#e4e4e0] px-4 py-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[14px] text-[#111110] font-medium">{r.name}</span>
+                <span className={`text-[14px] font-mono font-semibold whitespace-nowrap ${
+                  r.balance > 1 ? 'text-amber-700' : r.balance < -1 ? 'text-emerald-700' : 'text-[#9a9a95]'}`}>
+                  {Math.abs(r.balance) < 1 ? '0' : RUB(r.balance)}
+                </span>
+              </div>
+              {r.lastOp && <p className="text-[11px] text-[#9a9a95] mt-0.5">последний платёж {DD(r.lastOp)}</p>}
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-2 text-[12px]">
+                <span className="text-[#9a9a95]">Заказано</span>
+                <span className="text-right font-mono text-[#6b6b66]">{r.ordered ? RUB(r.ordered) : '—'}</span>
+                <span className="text-[#9a9a95]">Оплачено</span>
+                <span className="text-right font-mono text-[#6b6b66]">{r.paidPurchase ? RUB(r.paidPurchase) : '—'}</span>
+                <span className="text-[#9a9a95]">Деньгами</span>
+                <span className={`text-right font-mono ${mismatch ? 'text-amber-700' : 'text-[#6b6b66]'}`}>
+                  {r.paidCash ? RUB(r.paidCash) : '—'}
+                </span>
+                {r.openRequests > 0 && (
+                  <>
+                    <span className="text-[#9a9a95]">Заявки</span>
+                    <span className="text-right font-mono text-[#6b6b66]">{RUB(r.openRequests)}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="hidden sm:block bg-white rounded-xl border border-[#e4e4e0] overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead>
             <tr className="text-[11px] uppercase tracking-widest text-[#9a9a95]">
