@@ -28,6 +28,8 @@ export type AgentDetail = AgentCard & {
   isRunning: boolean
   totalRuns: number
   today: { time: string; icon: string; level: string; message: string }[]
+  /** Прошлые запуски (до сегодняшнего дня, 14 дней): что агент нашёл и чем закончил. */
+  history: { day: string; time: string; icon: string; level: string; message: string }[]
   planned: string[]
   memory: Record<string, unknown>
   ivanToday?: { replies: number; handovers: number; errors: number }
@@ -123,7 +125,20 @@ export async function loadAgentDetail(key: string, now = new Date()): Promise<Ag
   const today = raw.logs.filter(l => l.agent_key === key).map(l => ({
     time: toTime(l.ran_at), icon: l.icon || LEVEL_ICON[l.level] || 'ℹ️', level: l.level, message: l.message,
   }))
+  const dayStart = mskDayStart(now)
+  const { data: past } = await createServiceClient().from('agent_logs').select('level, icon, message, ran_at')
+    .eq('agent_key', key).lt('ran_at', dayStart.toISOString())
+    .gte('ran_at', new Date(dayStart.getTime() - 14 * 86_400_000).toISOString())
+    .order('ran_at', { ascending: false }).limit(80)
+  const toDay = (iso: string) => {
+    const d = new Date(Date.parse(iso) + 3 * 3_600_000)
+    return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+  }
+  const history = ((past ?? []) as { level: string; icon: string | null; message: string; ran_at: string }[]).map(l => ({
+    day: toDay(l.ran_at), time: toTime(l.ran_at), icon: l.icon || LEVEL_ICON[l.level] || 'ℹ️', level: l.level, message: l.message,
+  }))
   const planned: string[] = []
+  if (def.schedule) planned.push(def.schedule)
   if (def.crons) for (const d of nextRuns(def.crons, now, 3)) planned.push(`Запуск по расписанию — ${mskLabel(d, now)} (МСК)`)
   if (c.plan) planned.push(c.plan)
   if (def.kind === 'on-demand' && !planned.length) planned.push('Работает, когда его вызывают — своего расписания нет')
@@ -134,7 +149,7 @@ export async function loadAgentDetail(key: string, now = new Date()): Promise<Ag
     enabled: def.kind === 'background' && def.status === 'agent_settings' ? (s?.enabled ?? null) : null,
     isRunning: !!s?.is_running,
     totalRuns: s?.total_runs ?? 0,
-    today, planned, memory,
+    today, history, planned, memory,
     ivanToday: def.status === 'ivan' && raw.ivan
       ? { replies: raw.ivan.replies, handovers: raw.ivan.handovers, errors: raw.ivan.errors } : undefined,
     pendingApprovals: key === 'catalog' && Array.isArray(s?.memory?.pending_approvals)

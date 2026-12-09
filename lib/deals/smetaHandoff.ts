@@ -34,24 +34,33 @@ export type DealBrief = {
 
 export type MissingItem = { key: string; label: string; blocking: boolean }
 
+// Габариты текстом: «1200×800», «1450 x 2200», «120*80». Менеджер часто пишет их
+// в заметке к заявке или в изделии — это такие же размеры, как итог замера.
+const SIZE_RE = /\d{2,4}(?:[.,]\d)?\s*(?:мм|см)?\s*[×xх*]\s*\d{2,4}/i
+export const textHasSizes = (t: string | null | undefined) => SIZE_RE.test(t ?? '')
+
 // Проверка агента продаж: что нужно сметчику, чтобы смета была сметой.
 // blocking — без этого не считать; остальное — посчитать можно, но с оговоркой.
-export function briefMissing(b: DealBrief): MissingItem[] {
+// requestNote — заметка менеджера к заявке «Передать сметчику».
+// Когда для сметы всего хватает, список пуст: лишних предупреждений менеджеру не показываем.
+export function briefMissing(b: DealBrief, requestNote?: string | null): MissingItem[] {
   const out: MissingItem[] = []
   const done = b.measures.filter(m => m.status === 'done')
   const hasSizes = done.some(m => (m.result_note ?? '').trim() || m.photos.length)
     || b.calculations.some(c => c.input && Object.keys(c.input).length > 0)
     || b.site_configs.length > 0
+    || textHasSizes(requestNote) || textHasSizes(b.deal.product)
+    || b.notes.some(n => textHasSizes(n.text))
   if (!(b.deal.address ?? '').trim()) out.push({ key: 'address', label: 'Адрес объекта (доставка, замер, монтаж)', blocking: true })
   // Фото или эскиз с габаритами — размеры снимет сметчик по картинке и спросит, что неясно.
   const hasPicture = b.files.length > 0 || b.measures.some(m => m.photos.length > 0)
   if (!hasSizes && hasPicture) out.push({ key: 'sizes', label: 'Размеры — по фото: сметчик снимет их с картинки и задаст вопросы', blocking: false })
   else if (!hasSizes) out.push({ key: 'sizes', label: 'Размеры: фото или эскиз с габаритами, замер, расчёт в калькуляторе или конфигурация с сайта', blocking: true })
-  if (!(b.deal.product ?? '').trim() && b.calculations.length === 0 && b.site_configs.length === 0 && !hasPicture) {
+  if (!(b.deal.product ?? '').trim() && b.calculations.length === 0 && b.site_configs.length === 0 && !hasPicture && !textHasSizes(requestNote)) {
     out.push({ key: 'product', label: 'Что делаем: изделие, стекло, фурнитура', blocking: true })
   }
-  if (done.length === 0) out.push({ key: 'measure', label: 'Замер не проведён — смета по размерам клиента', blocking: false })
-  if (b.files.length === 0) out.push({ key: 'drawing', label: 'Нет чертежа или фото проёма', blocking: false })
+  // «Замер не проведён» и «нет чертежа» раньше показывались всегда. Если размеры есть —
+  // смете они не мешают, и менеджеру это лишний шум; оговорку сметчик пишет в смете сам.
   return out
 }
 

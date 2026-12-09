@@ -12,7 +12,7 @@ export const SMETCHIK_RUN_TOOLS: ToolDef[] = [
   {
     name: 'smeta_take',
     title: 'Взять заявку сметчика',
-    description: `Взять в работу заявку на смету, чтобы её не считали дважды. deal_id — конкретная сделка (из запуска по кнопке); без него — самая старая заявка из очереди. Возвращает { deal_id, estimate_id } или taken: null, если брать нечего (уже взята другим запуском, посчитана или ждёт ответа менеджера). Захват действует ${TAKE_STALE_MIN} минут. Дальше: deal_brief → deal_images → smeta_ask или smeta_estimate (make_kp: true).`,
+    description: `Взять в работу заявку на смету, чтобы её не считали дважды. deal_id — конкретная сделка (из запуска по кнопке); без него — самая старая заявка из очереди. Возвращает { deal_id, estimate_id } или taken: null, если брать нечего (уже взята другим запуском, посчитана или ждёт ответа менеджера). Захват действует ${TAKE_STALE_MIN} минут. Дальше: deal_brief → deal_images → smeta_prices → smeta_ask (только чего нет в справочниках) или smeta_estimate (make_kp: true).`,
     inputSchema: { type: 'object', properties: { deal_id: { type: 'number' } } },
     readOnly: false,
     async run(a) {
