@@ -9,7 +9,8 @@ import { loadJson, sendOrToast, toast } from '@/lib/toast'
 
 type Group = { fund_id: number; subfund_id: number | null; fund: string; subfund: string | null; rows: number; amount: number; counterparties: string[] }
 type Ask = { reason: string; label: string; count: number }
-type Plan = { total: number; take: number; groups: Group[]; ask: Ask[] }
+type Last = { id: number; created_at: string; created_by_name: string | null; rows_count: number; amount_in: number; amount_out: number }
+type Plan = { total: number; take: number; groups: Group[]; ask: Ask[]; last: Last | null }
 
 const RUB = (n: number) => Math.round(n).toLocaleString('ru-RU') + ' ₽'
 
@@ -20,7 +21,9 @@ export default function BatchPost({ unit, onDone, onRules }: {
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [lastBatch, setLastBatch] = useState<{ id: number; done: number } | null>(null)
+  // Что разнесено пачкой за сутки — хоть человеком, хоть агентом ночью. Отменить
+  // должно быть можно и утром, а не только в ту же минуту.
+  const [justDone, setJustDone] = useState<number | null>(null)
 
   const load = useCallback(() => {
     loadJson<Plan>(`/api/accounting/bank/batch?unit=${unit}`).then(r => {
@@ -40,7 +43,8 @@ export default function BatchPost({ unit, onDone, onRules }: {
       </div>
     )
   }
-  if (!plan || plan.total === 0) return null
+  if (!plan || (plan.total === 0 && !plan.last)) return null
+  const last = plan.last
 
   const apply = async () => {
     setBusy(true)
@@ -52,7 +56,7 @@ export default function BatchPost({ unit, onDone, onRules }: {
     if (!res) { load(); return }
     const data = await res.json().catch(() => null) as { batch_id: number; done: number; failed?: { error: string }[] } | null
     if (!data) { toast.error('Пачка записана, но ответ не прочитан', { detail: 'Обновите список, прежде чем разносить ещё раз' }); return }
-    setLastBatch({ id: data.batch_id, done: data.done })
+    setJustDone(data.batch_id)
     const failed = data.failed ?? []
     if (failed.length) {
       toast.error(`Разнесено ${data.done}, не вышло ${failed.length}`, { detail: failed.slice(0, 3).map(f => f.error).join('; ') })
@@ -73,7 +77,7 @@ export default function BatchPost({ unit, onDone, onRules }: {
     setBusy(false)
     if (!res) return
     const data = await res.json().catch(() => null) as { removed: number; rows_back: number; kept: number } | null
-    setLastBatch(null)
+    setJustDone(null)
     if (data) {
       toast.success(`Отменено ${data.removed} операций, строк вернулось в работу ${data.rows_back}`,
         data.kept ? { detail: `${data.kept} операций оставлены: к ним привязан платёж` } : undefined)
@@ -84,15 +88,22 @@ export default function BatchPost({ unit, onDone, onRules }: {
 
   return (
     <div className="bg-white rounded-xl border border-[#e4e4e0] p-4">
-      {lastBatch && (
-        <div className="mb-3 px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 text-[13px] flex items-center justify-between gap-3">
-          <span>Пачка записана: {lastBatch.done} строк ушли в ОДДС.</span>
-          <button onClick={() => void revert(lastBatch.id)} disabled={busy}
+      {last && (
+        <div className="mb-3 px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 text-[13px] flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {justDone === last.id ? 'Пачка записана' : `Разнёс${last.created_by_name === 'Агент бухгалтерии' ? ' агент бухгалтерии' : last.created_by_name ? ` ${last.created_by_name}` : ''}`}
+            : {last.rows_count} строк в ОДДС
+            {last.amount_in > 0 ? ` · приход ${RUB(Number(last.amount_in))}` : ''}
+            {last.amount_out > 0 ? ` · расход ${RUB(Number(last.amount_out))}` : ''}
+          </span>
+          <button onClick={() => void revert(last.id)} disabled={busy}
             className="underline flex-shrink-0 disabled:opacity-50">отменить пачку</button>
         </div>
       )}
 
-      {plan.take === 0 ? (
+      {plan.total === 0 ? (
+        <p className="text-[13px] text-[#9a9a95]">Неразнесённых строк нет.</p>
+      ) : plan.take === 0 ? (
         <>
           <p className="text-[14px] text-[#111110] font-medium">Разнести пачкой пока нечего</p>
           <p className="text-[12px] text-[#9a9a95] mt-1">
