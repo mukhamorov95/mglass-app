@@ -512,9 +512,10 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
         </div>
 
         {/* Телефон: виджет растянут рамкой на всю высоту, прилипающая полоса внутри рамки не
-            прилипнет к экрану — поэтому обе цены и заявка сразу под схемой, до параметров. */}
+            прилипнет к экрану — поэтому обе цены и заявка первыми, над схемой (она на телефоне
+            выше экрана). */}
         {embed && (
-          <div className="order-2 lg:hidden bg-white border border-[#e4e4e0] rounded-xl p-3">
+          <div className="order-first lg:hidden bg-white border border-[#e4e4e0] rounded-xl p-3">
             {quote?.complete === false ? (
               <p className="text-[13px] text-[#111110]">Цена — по запросу: такую комплектацию посчитает менеджер.</p>
             ) : (
@@ -537,7 +538,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
                 Оставить заявку
               </button>
             )}
-            <p className="text-[11px] text-[#9a9a95] mt-1.5">Ниже — размеры, стекло и фурнитура; цена пересчитается.</p>
+            <p className="text-[11px] text-[#9a9a95] mt-1.5">Ниже — схема, размеры, стекло и фурнитура; цена пересчитается.</p>
           </div>
         )}
 
