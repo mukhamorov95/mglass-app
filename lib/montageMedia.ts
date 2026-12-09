@@ -13,6 +13,9 @@ export type TgMessage = {
   chat: { id: number; type: string; title?: string }
   from?: { first_name?: string; last_name?: string; username?: string }
   caption?: string
+  // Бригадир сначала пишет сообщение с номером заказа и адресом, а кадры шлёт ответом на него.
+  // Номер в этом случае — в тексте исходного сообщения, а не в подписи кадра.
+  reply_to_message?: { message_id: number; text?: string; caption?: string }
   photo?: TgPhoto[]
   video?: TgVideo
   document?: TgVideo & { file_name?: string }
@@ -31,6 +34,12 @@ export function parseOrderNumber(caption?: string): string | null {
   if (!caption) return null
   const m = caption.match(/[#№]\s*(\d{3,6}(?:-\d{1,2})?)/)
   return m ? m[1] : null
+}
+
+/** Номер заказа кадра: своя подпись, иначе сообщение, на которое кадр прислан ответом. */
+export function orderNumberOf(msg: Pick<TgMessage, 'caption' | 'reply_to_message'>): string | null {
+  const r = msg.reply_to_message
+  return parseOrderNumber(msg.caption) ?? parseOrderNumber(r?.text) ?? parseOrderNumber(r?.caption)
 }
 
 export function senderName(from?: TgMessage['from']): string | null {
@@ -74,7 +83,7 @@ export async function captureMontageMedia(msg: TgMessage): Promise<'saved' | 'du
     kind:           media.kind,
     sender,
     caption_raw:    msg.caption ?? null,
-    order_number:   parseOrderNumber(msg.caption),
+    order_number:   orderNumberOf(msg),
     taken_at:       new Date(takenAt * 1000).toISOString(),
     width:          media.file.width ?? null,
     height:         media.file.height ?? null,
@@ -88,5 +97,16 @@ export async function captureMontageMedia(msg: TgMessage): Promise<'saved' | 'du
     console.error('[montage] insert failed:', error.message)
     return 'error'
   }
+  // Альбом: номер мог прийти только с одним кадром — раздаём его остальным кадрам группы.
+  if (msg.media_group_id) await shareGroupOrderNumber(sb, msg.chat.id, msg.media_group_id)
   return 'saved'
+}
+
+async function shareGroupOrderNumber(sb: ReturnType<typeof createServiceClient>, chatId: number, group: string) {
+  const { data } = await sb.from('montage_media').select('order_number')
+    .eq('tg_chat_id', chatId).eq('tg_media_group', group).not('order_number', 'is', null).limit(1)
+  const num = data?.[0]?.order_number
+  if (!num) return
+  await sb.from('montage_media').update({ order_number: num })
+    .eq('tg_chat_id', chatId).eq('tg_media_group', group).is('order_number', null)
 }
