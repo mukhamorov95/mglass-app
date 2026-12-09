@@ -12,6 +12,7 @@ import type { KitPriceResult, KitChoices } from '@/lib/configurator/kit'
 import type { SmetaQuote } from '@/lib/configurator/smetaQuote'
 import type { QuoteAdvice } from '@/lib/configurator/quoteContract'
 import type { KpConfig } from '@/lib/kp/configurator'
+import { postToParent } from '@/lib/configurator/embedParent'
 
 type Quote = { full: boolean; price?: KitPriceResult; smeta?: SmetaQuote; advice?: QuoteAdvice[]; total?: number; clientFrom?: number; turnkeyFrom?: number; complete?: boolean }
 
@@ -291,7 +292,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
     if (!embed || typeof window === 'undefined') return
     const post = () => {
       const h = Math.ceil(document.documentElement.scrollHeight)
-      try { window.parent?.postMessage({ type: 'mglass-embed-height', height: h }, '*') } catch { /* не во фрейме */ }
+      postToParent({ type: 'mglass-embed-height', height: h })
     }
     post()
     const ro = new ResizeObserver(post)
@@ -324,8 +325,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
       setLeadForm(f => ({ ...f, sending: false, error: 'Не отправилось — проверьте интернет' })); return
     }
     // Сообщение родительскому окну — для аналитики Tilda; доставка заявки — запрос выше.
-    const origin = process.env.NEXT_PUBLIC_EMBED_PARENT_ORIGIN || '*'
-    try { window.parent?.postMessage({ type: 'mglass-shower-config' as const, config }, origin) } catch { /* not embedded */ }
+    postToParent({ type: 'mglass-shower-config' as const, config })
     setSent(true)
   }
 
