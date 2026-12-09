@@ -39,7 +39,7 @@ export async function GET() {
   if ('error' in p) return p.error
   const { svc, client } = p
   const { data: rows, error } = await svc.from('invoices')
-    .select('id, invoice_no, order_ids, amount, status, issued_at, created_by_name, payment_doc_path, payment_doc_name, payment_doc_at')
+    .select('id, invoice_no, order_ids, amount, status, issued_at, created_by_name, payment_doc_path, payment_doc_name, payment_doc_at, payment_doc_no, payment_doc_date, payment_doc_amount')
     .eq('payer_client_id', client.id).neq('status', 'cancelled').order('id', { ascending: false }).limit(200)
   if (error) return NextResponse.json({ error: `Счета не прочитаны: ${error.message}` }, { status: 500 })
   const multi = (rows ?? []).filter(r => Array.isArray(r.order_ids) && r.order_ids.length > 1)
@@ -72,6 +72,11 @@ export async function GET() {
         : { paid: r.paid, remainder: r.remainder, status: r.derivedStatus }),
       orders: (r.order_ids ?? []).map(id => ({ id, no: partnerOrderNo({ id, custom_number: (ownMap.get(id)?.custom_number as string | null) ?? null }) })),
       paymentDoc: r.payment_doc_path ? { name: (r.payment_doc_name as string | null) ?? 'платёжное поручение', at: r.payment_doc_at as string | null } : null,
+      claim: {
+        no: (r.payment_doc_no as string | null) ?? null,
+        date: (r.payment_doc_date as string | null) ?? null,
+        amount: r.payment_doc_amount == null ? null : Number(r.payment_doc_amount),
+      },
     })),
   })
 }
