@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { Cards, Faq, KindCards, PriceFrom, PriceTable, Proof, QuizSection, Steps, Works, YandexReviews } from "@/components/blocks";
 import { MessengerRow } from "@/components/Messengers";
+import Link from "next/link";
 import { ButtonLink, Container, JsonLd, SectionTitle } from "@/components/ui";
 import { HERO } from "@/content/photos";
 import { KIND_LINKS } from "@/content/landings";
@@ -117,7 +118,11 @@ export default function HomePage() {
               </div>
             </div>
             <MessengerRow className="mt-4" />
-            <p className="mt-3 text-sm text-muted">Сделаем по вашим размерам с точностью до 1 мм. {SITE.free3dProject[0].toUpperCase() + SITE.free3dProject.slice(1)}.</p>
+            <p className="mt-3 text-sm text-muted">Сделаем по вашим размерам с точностью до 1 мм.{" "}
+              <Link href="/3d-proekt" className="font-semibold text-ink underline underline-offset-4 hover:text-brass">
+                {SITE.free3dProject[0].toUpperCase() + SITE.free3dProject.slice(1)}
+              </Link>
+              .</p>
           </div>
           <div className="relative aspect-[4/5] overflow-hidden rounded-3xl lg:aspect-auto lg:h-[min(640px,calc(100svh-9rem))]">
             <Image src={HERO.img} alt={HERO.alt} fill priority sizes="(max-width: 1024px) 100vw, 45vw" className="object-cover" placeholder="blur" />

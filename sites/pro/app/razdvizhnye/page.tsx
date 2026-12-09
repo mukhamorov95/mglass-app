@@ -58,6 +58,9 @@ export default function SlidingPage() {
             <PriceFrom kinds={["niche", "corner"]} opening="sliding" className="mt-5" />
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink href="#zayavka">Рассчитать стоимость</ButtonLink>
+              <ButtonLink href={`/3d-proekt?model=${encodeURIComponent("М10")}`} variant="light">
+                Собрать в 3D
+              </ButtonLink>
             </div>
             <MessengerRow className="mt-4" />
           </div>
