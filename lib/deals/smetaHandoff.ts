@@ -96,17 +96,21 @@ export type DealSmeta = {
 export class SmetaInputError extends Error {}
 
 const roundTen = (n: number) => Math.round(n / 10) * 10
+const DEFECT_LABEL = /^брак(\s|$)/i
 
 export function priceDealLines(
   input: SmetaLineInput[],
   rates: SmetaRates,
   meta: Record<string, { desc?: string; dimensions?: string; qty?: number }> = {},
 ): DealSmeta & { estimate: Estimate } {
+  // Брак считает приложение (rates.defectPct). Строка «Брак и переделки», перенесённая из
+  // shower_quote (прогон 4, 09.12.2026), начислила бы его второй раз — её не берём.
   const lines = input
+    .filter(l => !DEFECT_LABEL.test(String(l.label ?? '').trim()))
     .map(l => ({ ...l, item: String(l.item ?? '').trim(), label: String(l.label ?? '').trim(), amount: Math.round(Number(l.amount)) }))
     .filter(l => l.item && l.label && Number.isFinite(l.amount) && l.amount > 0)
   if (lines.length === 0) throw new SmetaInputError('Нет строк себестоимости: нужны item, label и amount > 0')
-  if (lines.length !== input.length) throw new SmetaInputError('Есть строки без позиции, названия или с суммой ≤ 0 — проверьте смету')
+  if (lines.length !== input.filter(l => !DEFECT_LABEL.test(String(l.label ?? '').trim())).length) throw new SmetaInputError('Есть строки без позиции, названия или с суммой ≤ 0 — проверьте смету')
 
   const targetPct = rates.margin.target.product
   const minPct = rates.margin.min
