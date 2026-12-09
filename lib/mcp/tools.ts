@@ -19,6 +19,7 @@ import { ToolInputError } from './errors'
 import { isWorkerAlive, loadWorkerStatus } from '@/lib/ownerTasks/worker'
 import { CALC_TOOLS } from './calcTools'
 import { OWNER_TASK_TOOLS } from './ownerTaskTools'
+import { B2B_TOOLS } from './b2bTools'
 
 type Args = Record<string, unknown>
 export type ToolDef = {
@@ -608,7 +609,7 @@ export const TOOLS: ToolDef[] = [
   },
 ]
 
-TOOLS.splice(TOOLS.findIndex(t => !t.readOnly), 0, ...CALC_TOOLS)
+TOOLS.splice(TOOLS.findIndex(t => !t.readOnly), 0, ...CALC_TOOLS, ...B2B_TOOLS)
 TOOLS.push(...OWNER_TASK_TOOLS)
 
 export const TOOL_BY_NAME = new Map(TOOLS.map(t => [t.name, t]))
