@@ -104,3 +104,22 @@ describe('правило из повторов (У9)', () => {
     expect(ruleCandidates('ooo', [h({ inn: null }), h({ inn: null }), h({ inn: null })], new Map())).toHaveLength(0)
   })
 })
+
+describe('приход, похожий на оплату счёта (У8, защита)', () => {
+  const rules = indexRules([rule({ direction: 'in' })])
+  const income = (p: Partial<RuleRow> = {}) => row({ direction: 'in', ...p })
+
+  it('узнанный счёт убирается из пачки: иначе деньги в фонде, а счёт висит неоплаченным', async () => {
+    const { holdInvoiceLike, planBatch: plan } = await import('@/lib/accounting/postingRules')
+    const held = holdInvoiceLike(plan([income()], rules, 'ooo'), () => true)
+    expect(held.take).toHaveLength(0)
+    expect(held.skip[0].reason).toBe('looks_like_invoice')
+  })
+
+  it('расход по тому же правилу остаётся в пачке', async () => {
+    const { holdInvoiceLike, planBatch: plan } = await import('@/lib/accounting/postingRules')
+    const both = indexRules([rule({ direction: 'in' }), rule({ id: 2, direction: 'out' })])
+    const held = holdInvoiceLike(plan([income({ id: 1 }), row({ id: 2 })], both, 'ooo'), () => true)
+    expect(held.take.map(t => t.row.id)).toEqual([2])
+  })
+})
