@@ -291,5 +291,6 @@ export const config = {
   // sw.js тоже: браузер запрещает регистрацию, если скрипт за редиректом, а /sw.js нет
   // ни в одном ROLE_ALLOWED — всех, кроме владельца, уводило на /access-denied, и цех
   // с партнёрами service worker не получали. Секретов в нём нет.
-  matcher: ['/((?!supabase/|_next/static|_next/image|favicon.ico|manifest.json|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)'],
+  // /w/ — виджет связи для публичных сайтов (public/w/contact.js): чужой домен грузит его без кук.
+  matcher: ['/((?!supabase/|w/|_next/static|_next/image|favicon.ico|manifest.json|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)'],
 }

@@ -57,6 +57,16 @@ describe('dealForLead — заявка с сайта в CRM приложения
     expect(note.text.startsWith('Повторная заявка')).toBe(true)
   })
 
+  it('«Перезвоните мне» из виджета: сделка и задача говорят, что ждут звонка', async () => {
+    const { calls, svc } = fakeDb()
+    await dealForLead(svc, { name: '', phone: '+7 (999) 123-45-67', source: 'widget-zerkala' })
+    const deal = calls.find(c => c.table === 'deals' && c.op === 'insert')!.payload as Record<string, unknown>
+    expect(deal.title).toBe('Просят перезвонить — заявка с сайта')
+    expect(deal.created_by_name).toBe('Сайт зеркал · «Перезвоните мне»')
+    const task = calls.find(c => c.table === 'deal_tasks' && c.op === 'insert')!.payload as { title: string }
+    expect(task.title).toBe('Перезвонить: клиент оставил номер на сайте')
+  })
+
   it('подписи источников', () => {
     expect(sourceLabel('configurator-3d')).toBe('Сайт · 3D-конструктор')
     expect(sourceLabel('zerkala')).toBe('Сайт · zerkala')
