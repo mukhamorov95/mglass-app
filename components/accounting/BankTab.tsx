@@ -8,6 +8,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
 import { rowEffect, searchInvoices, type OpenInvoice } from '@/lib/accounting/bankMatch'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 
 type Fund = { id: number; unit: string; fund_class: string; name: string }
 type Subfund = { id: number; fund_id: number; name: string }
@@ -59,6 +61,7 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
   const [chosen, setChosen] = useState<Record<number, OpenInvoice | null>>({})
   const [picker, setPicker] = useState<{ row: number; q: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
 
   useEffect(() => {
     let alive = true
@@ -177,6 +180,15 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
     return r.invoice ? { ...r.invoice, manual: false } : null
   }
 
+  // Фильтр по строкам выписки: контрагент/назначение/номер документа, сумма, дата операции,
+  // приход-расход. Табы «Новые / Проведённые / Пропущенные» остаются выбором набора.
+  const shownRows = applyFilters(rows, filters, r => ({
+    text: [r.counterparty, r.purpose, r.doc_no, r.invoice?.no, r.order?.no],
+    amount: r.amount,
+    status: r.direction,
+    date: r.op_date,
+  }))
+
   const pick = (r: Row) => draft[r.id] ?? {
     fund: r.suggest?.fund_id ?? 0,
     sub: r.suggest?.subfund_id ?? 0,
@@ -225,6 +237,13 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
         </p>
       )}
 
+      {!loading && !loadError && rows.length > 0 && (
+        <ListFilters value={filters} onChange={setFilters}
+          statuses={[{ value: 'in', label: 'приход' }, { value: 'out', label: 'расход' }]}
+          placeholder="Контрагент, назначение, № документа, № счёта"
+          shown={shownRows.rows.length} total={rows.length} unknown={shownRows.unknown} />
+      )}
+
       {loading && <p className="text-[13px] text-[#9a9a95] py-6 text-center">Загрузка…</p>}
       {!loading && !loadError && rows.length === 0 && (
         <div className="bg-white rounded-xl border border-[#e4e4e0] px-4 py-8 text-center text-[13px] text-[#9a9a95]">
@@ -232,7 +251,13 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
         </div>
       )}
 
-      {rows.map(r => {
+      {!loading && filtersActive(filters) && shownRows.rows.length === 0 && rows.length > 0 && (
+        <div className="bg-white rounded-xl border border-[#e4e4e0] px-4 py-8 text-center text-[13px] text-[#9a9a95]">
+          Под фильтр не подошла ни одна строка выписки
+        </div>
+      )}
+
+      {shownRows.rows.map(r => {
         const d = pick(r)
         const unitFunds = funds.filter(f => f.unit === unit && (r.direction === 'in' ? f.fund_class === 'income' : f.fund_class !== 'income'))
         const inv = r.direction === 'in' ? invoiceOf(r) : null

@@ -3,7 +3,10 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { loadJson } from '@/lib/toast'
+import { ORDER_STATE_OPTIONS, orderStateKey, periodTotals, recountShipment } from '@/lib/accounting/shipmentsView'
 import type { ViewOrder, ViewShipment } from '@/lib/accounting/shipmentsView'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from '@/components/accounting/ListFilters'
 
 // «Бухгалтерия → Отгрузки» (Б3 docs/accounting/ACCOUNTING_FLOW_ROUTE.md). Вопрос бухгалтера
 // 07.12.2026: где видно, что заказ отгружен, какие позиции уехали и на какую сумму.
@@ -105,6 +108,7 @@ export default function ShipmentsClient() {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
 
   useEffect(() => {
     let alive = true
@@ -119,7 +123,24 @@ export default function ShipmentsClient() {
   // Пока не пришёл ответ за выбранный период, старый список под новым заголовком не показываем.
   const loading = !error && (data?.from !== from || data?.to !== to)
 
-  const t = data?.totals
+  // Фильтр работает по заказам внутри отгрузок: отгрузка остаётся, если в ней остался
+  // хотя бы один заказ, а её шапка и итог периода пересчитываются по видимому.
+  const active = filtersActive(filters)
+  const shipments = (data?.shipments ?? []).map(s => {
+    const r = applyFilters(s.orders, filters, o => ({
+      text: [o.orderNo, o.clientName, o.clientOrderNo, o.invoiceNo, o.upd ? `УПД ${o.upd.number}` : null],
+      amount: o.amount,
+      status: orderStateKey(o),
+      date: s.date,
+    }))
+    return { ship: recountShipment(s, r.rows), unknown: r.unknown }
+  }).filter(x => x.ship.orders.length > 0 || x.unknown > 0)
+  const visible = shipments.map(x => x.ship).filter(s => s.orders.length > 0)
+  const hiddenUnknown = shipments.reduce((n, x) => n + x.unknown, 0)
+  const ordersTotal = (data?.shipments ?? []).reduce((n, s) => n + s.ordersCount, 0)
+  const ordersShown = visible.reduce((n, s) => n + s.ordersCount, 0)
+
+  const t = active ? periodTotals(visible) : data?.totals
   return (
     <div className="min-h-screen bg-[#f5f5f3] pb-16">
       <div className="bg-white border-b border-[#e4e4e0] px-4 py-5">
@@ -165,6 +186,12 @@ export default function ShipmentsClient() {
           </div>
         </section>
 
+        {!loading && data && (
+          <ListFilters value={filters} onChange={setFilters} statuses={ORDER_STATE_OPTIONS} dates={false}
+            placeholder="Клиент, № заказа, № счёта, № УПД"
+            shown={ordersShown} total={ordersTotal} unknown={hiddenUnknown} unknownLabel="сумма отгрузки неизвестна" />
+        )}
+
         {error && (
           <div className="px-4 py-3 rounded-xl border border-red-200 bg-red-50 text-[13px] text-red-700">
             {error} <button onClick={load} className="underline ml-1">Повторить</button>
@@ -172,6 +199,14 @@ export default function ShipmentsClient() {
         )}
 
         {loading && !data && <div className="text-[13px] text-[#9a9a95] px-1">Загружаю…</div>}
+
+        {data && !loading && visible.length === 0 && data.shipments.length > 0 && !error && (
+          <div className={card}>
+            <p className="text-[13px] text-[#6b6b66]">
+              Под фильтр не подошёл ни один заказ. Уберите часть условий или нажмите «Сбросить».
+            </p>
+          </div>
+        )}
 
         {data && !loading && data.shipments.length === 0 && !error && (
           <div className={card}>
@@ -183,7 +218,7 @@ export default function ShipmentsClient() {
           </div>
         )}
 
-        {!loading && data?.shipments.map(s => (
+        {!loading && visible.map(s => (
           <section key={s.id} className={card}>
             <div className="flex flex-wrap items-baseline gap-x-2">
               <h2 className="text-[15px] font-semibold text-[#111110]">{fmtDay(s.date)}</h2>

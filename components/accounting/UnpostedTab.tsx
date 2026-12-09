@@ -9,6 +9,8 @@ import { loadJson, sendOrToast, toast } from '@/lib/toast'
 import { promptDialog } from '@/lib/dialog'
 import { mskDayKey } from '@/lib/time'
 import { unpostedFrom } from '@/lib/accounting/queue'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 
 type Fund = { id: number; unit: string; fund_class: string; name: string }
 type Subfund = { id: number; fund_id: number; name: string }
@@ -35,6 +37,7 @@ export function UnpostedTab({ unit, funds, subfunds, month, onPosted }: {
   const [busy, setBusy] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [draft, setDraft] = useState<Record<number, { fund: number; sub: number; unit: 'ip' | 'ooo' }>>({})
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
 
   const incomeFunds = useMemo(
     () => funds.filter(f => f.fund_class === 'income'),
@@ -99,7 +102,16 @@ export function UnpostedTab({ unit, funds, subfunds, month, onPosted }: {
     send(it.id, { action: 'skip', reason: reason.trim() }, 'Оплата не пропущена', 'Оплата в пропущенных')
   }
 
-  const visible = items.filter(i => i.skipped === showSkipped)
+  const base = items.filter(i => i.skipped === showSkipped)
+  // Способ оплаты — это и есть «статус» строки: наличные ищут отдельно (УПД по ним не выписывают).
+  const methods = [...new Set(base.map(i => i.method).filter(Boolean))].map(m => ({ value: m, label: m }))
+  const shown = applyFilters(base, filters, i => ({
+    text: [i.doc.client, i.doc.number, i.method, i.kind_label, i.note],
+    amount: Number(i.amount),
+    status: i.method,
+    date: i.paid_at,
+  }))
+  const visible = shown.rows
   const monthName = month ? new Date(`${month}-15T00:00:00Z`).toLocaleString('ru-RU', { month: 'long', timeZone: 'UTC' }) : ''
   const periodLabel = period === 'half' ? 'за полгода' : `за ${monthName}`
   const choose = (p: 'half' | 'month') => { if (p === period) return; setLoading(true); setPeriod(p) }
@@ -136,7 +148,19 @@ export function UnpostedTab({ unit, funds, subfunds, month, onPosted }: {
         </button>
       </div>
 
-      {!err && visible.length === 0 && (
+      {!err && base.length > 0 && (
+        <ListFilters value={filters} onChange={setFilters} statuses={methods}
+          placeholder="Клиент, № заказа, комментарий"
+          shown={visible.length} total={base.length} unknown={shown.unknown} />
+      )}
+
+      {!err && visible.length === 0 && filtersActive(filters) && base.length > 0 && (
+        <div className="bg-white rounded-xl border border-[#e4e4e0] px-4 py-8 text-center text-[13px] text-[#9a9a95]">
+          Под фильтр не подошла ни одна оплата
+        </div>
+      )}
+
+      {!err && base.length === 0 && (
         <div className="bg-white rounded-xl border border-[#e4e4e0] px-4 py-8 text-center text-[13px] text-[#9a9a95]">
           {showSkipped ? `Пропущенных ${periodLabel} нет` : `Всё проведено — новых оплат ${periodLabel} нет`}
         </div>

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  buildShipmentsView, invoiceOfOrder, periodTotals,
+  buildShipmentsView, invoiceOfOrder, periodTotals, recountShipment, orderStateKey,
   type ShipHead, type ShipInvoice, type ShipItem, type ShipOrderRow,
+  type ViewOrder, type ViewShipment,
 } from '@/lib/accounting/shipmentsView'
 
 // Фикстура — настоящая форма прода: отгрузка Шовер Гласс 01.12.2026 (позиции поштучно) и
@@ -134,5 +135,42 @@ describe('отгрузки для бухгалтерии', () => {
 
   it('отгрузки идут новыми сверху', () => {
     expect(build().map(s => s.id)).toEqual([23, 17])
+  })
+})
+
+describe('фильтры экрана: пересчёт отгрузки и ключ состояния', () => {
+  const order = (p: Partial<ViewOrder>): ViewOrder => ({
+    orderId: 1, orderNo: '05858', clientName: 'Шовер Гласс', clientOrderNo: null,
+    linesKnown: true, lines: [], pieces: 2, weightKg: null, amount: 1000, orderTotal: 1000,
+    invoiceNo: null, invoiceDate: null, paid: 1000, cash: false, upd: null, ...p,
+  })
+
+  it('шапка отгрузки пересчитывается по оставшимся заказам', () => {
+    const base: ViewShipment = {
+      id: 1, date: '2026-12-01', title: 'Шовер Гласс', region: 'МО',
+      orders: [order({ orderId: 1 }), order({ orderId: 2, amount: null })],
+      ordersCount: 2, pieces: 4, piecesKnown: true, weightKg: null, amount: 1000, ordersWithoutAmount: 1,
+    }
+    const r = recountShipment(base, [base.orders[0]])
+    expect(r.ordersCount).toBe(1)
+    expect(r.amount).toBe(1000)
+    expect(r.ordersWithoutAmount).toBe(0)
+    expect(r.pieces).toBe(2)
+  })
+
+  it('пустое подмножество не превращает неизвестную сумму в ноль', () => {
+    const base: ViewShipment = {
+      id: 1, date: null, title: 'т', region: '—', orders: [], ordersCount: 0,
+      pieces: 0, piecesKnown: false, weightKg: null, amount: null, ordersWithoutAmount: 0,
+    }
+    expect(recountShipment(base, []).amount).toBe(null)
+  })
+
+  it('ключ состояния заказа: наличные важнее оплаты и УПД', () => {
+    expect(orderStateKey(order({ cash: true, paid: 1000, upd: null }))).toBe('cash')
+    expect(orderStateKey(order({ paid: null }))).toBe('unpaid')
+    expect(orderStateKey(order({ paid: 400 }))).toBe('partial')
+    expect(orderStateKey(order({ paid: 1000 }))).toBe('paid_no_upd')
+    expect(orderStateKey(order({ paid: 1000, upd: { number: 1, year: 2026, date: '2026-12-01' } }))).toBe('paid_upd')
   })
 })

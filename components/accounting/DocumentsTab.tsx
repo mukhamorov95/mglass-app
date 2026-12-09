@@ -10,6 +10,8 @@ import { loadJson } from '@/lib/toast'
 import { INVOICE_STATE_LABEL, type InvoicePayState } from '@/lib/money/invoiceStatus'
 import { askAndPayInvoice, askAndUnpayInvoice } from './invoicePayActions'
 import type { InvoiceUpd } from '@/lib/accounting/invoiceUpd'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 
 type Invoice = {
   id: number; no: string; payer: string | null; amount: number; vat: number
@@ -48,6 +50,7 @@ export function DocumentsTab() {
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<number | null>(null)
   const [reload, setReload] = useState(0)
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
 
   useEffect(() => {
     let alive = true
@@ -68,9 +71,24 @@ export function DocumentsTab() {
   if (loading) return <p className="text-[13px] text-[#9a9a95] py-6 text-center">Загрузка…</p>
   if (loadErr) return <p className="px-3 py-2 rounded-lg bg-red-50 text-red-700 text-[13px]">Документы не загрузились: {loadErr}</p>
 
-  const inv = onlyOpen ? invoices.filter(isOpen) : invoices
-  const con = onlyOpen ? contracts.filter(c => c.status !== 'signed') : contracts
-  const unpaid = invoices.filter(isOpen).reduce((s, i) => s + i.remainder, 0)
+  const invBase = onlyOpen ? invoices.filter(isOpen) : invoices
+  const conBase = onlyOpen ? contracts.filter(c => c.status !== 'signed') : contracts
+  const invF = applyFilters(invBase, filters, i => ({
+    text: [i.no, i.payer, i.author, i.upd?.issued.map(u => `УПД ${u.number}`).join(' ')],
+    amount: i.amount,
+    status: stateOf(i),
+    date: i.issued_at,
+  }))
+  const conF = applyFilters(conBase, filters, c => ({
+    text: [c.no, c.client, c.manager],
+    amount: c.amount,
+    status: c.status,
+    date: c.date,
+  }))
+  const inv = invF.rows
+  const con = conF.rows
+  // «Ждут оплаты» — по видимым счетам: иначе цифра сверху не сходится со списком под ней.
+  const unpaid = inv.filter(isOpen).reduce((s, i) => s + i.remainder, 0)
 
   return (
     <div className="space-y-3">
@@ -89,6 +107,15 @@ export function DocumentsTab() {
         </label>
       </div>
 
+      <ListFilters value={filters} onChange={setFilters}
+        statuses={kind === 'invoices'
+          ? [{ value: 'unpaid', label: 'не оплачен' }, { value: 'partial', label: 'оплачен частично' }, { value: 'paid', label: 'оплачен' }, { value: 'cancelled', label: 'отменён' }]
+          : [{ value: 'draft', label: 'черновик' }, { value: 'sent', label: 'отправлен' }, { value: 'signed', label: 'подписан' }]}
+        placeholder={kind === 'invoices' ? 'Плательщик, № счёта, № УПД' : 'Клиент, № договора'}
+        shown={kind === 'invoices' ? inv.length : con.length}
+        total={kind === 'invoices' ? invBase.length : conBase.length}
+        unknown={kind === 'invoices' ? invF.unknown : conF.unknown} />
+
       {kind === 'invoices' && unpaid > 0 && (
         <div className="px-3 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[13px] text-amber-900">
           Ждут оплаты: <span className="font-mono font-semibold">{RUB(unpaid)}</span>
@@ -97,7 +124,11 @@ export function DocumentsTab() {
 
       {kind === 'invoices' && (
         <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-hidden">
-          {inv.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">Пусто</p>}
+          {inv.length === 0 && (
+            <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">
+              {filtersActive(filters) && invBase.length > 0 ? 'Под фильтр не подошёл ни один счёт' : 'Пусто'}
+            </p>
+          )}
           {inv.map(i => {
             const st = stateOf(i)
             return (
@@ -142,7 +173,11 @@ export function DocumentsTab() {
 
       {kind === 'contracts' && (
         <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-hidden">
-          {con.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">Пусто</p>}
+          {con.length === 0 && (
+            <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">
+              {filtersActive(filters) && conBase.length > 0 ? 'Под фильтр не подошёл ни один договор' : 'Пусто'}
+            </p>
+          )}
           {con.map(c => {
             const st = CON_META[c.status] ?? CON_META.draft
             return (
