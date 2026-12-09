@@ -5,11 +5,12 @@
 // Строка становится операцией ДДС только после «Провести». Оплату заказа по уверенному
 // совпадению (номер счёта и сумма) система проставляет сама сразу после загрузки.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
 import { rowEffect, searchInvoices, type OpenInvoice } from '@/lib/accounting/bankMatch'
 import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
 import { ListFilters } from './ListFilters'
+import StatementUpload from './StatementUpload'
 
 type Fund = { id: number; unit: string; fund_class: string; name: string }
 type Subfund = { id: number; fund_id: number; name: string }
@@ -54,13 +55,10 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
   const [busy, setBusy] = useState<number | null>(null)
-  const [msg, setMsg] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
   const [draft, setDraft] = useState<Record<number, { fund: number; sub: number }>>({})
   // Ручной выбор счёта: undefined — как подобрал сервер, null — «без счёта»
   const [chosen, setChosen] = useState<Record<number, OpenInvoice | null>>({})
   const [picker, setPicker] = useState<{ row: number; q: string } | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
 
   useEffect(() => {
@@ -83,55 +81,6 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
   const reload = () => { setLoading(true); setTick(t => t + 1) }
   const switchStatus = (k: typeof status) => { if (k !== status) { setLoading(true); setStatus(k) } }
 
-  // Оплаты заказов по уверенным совпадениям — пачками, пока сервер говорит «ещё».
-  async function autoPay(): Promise<string> {
-    let applied = 0, failed = 0
-    for (let i = 0; i < 10; i++) {
-      const r = await fetch('/api/accounting/bank/auto', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unit }),
-      }).catch(() => null)
-      const j = r ? await r.json().catch(() => ({})) : {}
-      if (!r?.ok) return ` · ⚠️ оплаты не проставлены: ${j.error ?? (r ? `ошибка ${r.status}` : 'сервер не ответил')}`
-      applied += j.applied?.length ?? 0
-      failed += j.failed?.length ?? 0
-      if (!j.more) break
-    }
-    return applied || failed
-      ? ` · оплата заказа проставлена по ${applied} строкам${failed ? `, не вышло по ${failed}` : ''}`
-      : ''
-  }
-
-  async function upload(file: File) {
-    setErr(null); setMsg('Читаю выписку…')
-    const body = new FormData()
-    body.append('file', file)
-    body.append('unit', unit)
-    // Канал до сервера после простоя просыпается секунды (прокси в РФ): 504 или обрыв —
-    // повторяем один раз. Повторная загрузка дублей не создаёт.
-    let r = await fetch('/api/accounting/bank', { method: 'POST', body }).catch(() => null)
-    if (!r || r.status === 504 || r.status === 502) {
-      setMsg('Сервер отвечает медленно — повторяю…')
-      r = await fetch('/api/accounting/bank', { method: 'POST', body }).catch(() => null)
-    }
-    const j = r ? await r.json().catch(() => ({})) : {}
-    if (!r || !r.ok) { setErr(r ? (j.error ?? `Не разобралось (${r.status})`) : 'Сервер не ответил — проверьте связь'); setMsg(null); return }
-    const fmt = j.format === '1c' ? '1С-обмен' : /\.xlsx?$/i.test(file.name) ? 'Лист Excel' : 'CSV'
-    if (j.empty) {
-      const rec = j.reconcile
-      setMsg(`${fmt}: движений за день нет${rec?.closing != null ? ` · остаток на счёте ${RUB(rec.closing)}` : ''}`)
-    } else {
-      let m = `${fmt}: строк ${j.parsed}, новых ${j.added}, уже было ${j.duplicates}`
-      const rec = j.reconcile
-      if (rec) {
-        m += rec.ok
-          ? ` · сошлось с итогами банка (приход ${RUB(rec.bankIn)}, расход ${RUB(rec.bankOut)})`
-          : ` · ⚠️ расходится с банком: у нас приход ${RUB(rec.parsedIn)}/расход ${RUB(rec.parsedOut)}, банк ${RUB(rec.bankIn)}/${RUB(rec.bankOut)}`
-      }
-      setMsg(m + ' · проставляю оплаты…')
-      setMsg(m + await autoPay())
-    }
-    reload()
-  }
 
   async function act(id: number, body: Record<string, unknown>, failTitle: string) {
     setBusy(id)
@@ -196,20 +145,7 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
 
   return (
     <div className="space-y-3">
-      <div className="bg-white rounded-xl border border-[#e4e4e0] p-4">
-        <p className="text-[13px] text-[#111110] font-medium">Загрузить выписку · {unit === 'ip' ? 'ИП' : 'ООО'}</p>
-        <p className="text-[12px] text-[#9a9a95] mt-0.5">
-          Файл из банка: лист Excel (.xlsx), 1С-обмен (.txt) или выгрузка CSV. Повторная загрузка того же периода дубли не создаст.
-        </p>
-        <input ref={fileRef} type="file" accept=".xlsx,.xls,.txt,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv" className="hidden"
-          onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
-        <button onClick={() => fileRef.current?.click()}
-          className="mt-3 px-4 py-2 rounded-lg bg-[#111110] text-white text-[13px] font-semibold">
-          Выбрать файл
-        </button>
-        {msg && <p className="text-[12px] text-[#6b6b66] mt-2">{msg}</p>}
-        {err && <p className="text-[12px] text-red-600 mt-2">{err}</p>}
-      </div>
+      <StatementUpload onLoaded={() => reload()} />
 
       <div className="flex bg-[#f0f0ec] rounded-[10px] p-[3px] w-fit">
         {([['new', 'Новые'], ['posted', 'Проведённые'], ['skipped', 'Пропущенные']] as const).map(([k, label]) => (

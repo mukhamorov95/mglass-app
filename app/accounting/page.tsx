@@ -19,6 +19,7 @@ import { TaxesTab } from '@/components/accounting/TaxesTab'
 import { CounterpartiesTab } from '@/components/accounting/CounterpartiesTab'
 import { AuditTab } from '@/components/accounting/AuditTab'
 import { QueueTab } from '@/components/accounting/QueueTab'
+import StatementUpload from '@/components/accounting/StatementUpload'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
 import { confirmDialog, promptDialog } from '@/lib/dialog'
 import { readPaged } from '@/lib/money/paged'
@@ -457,7 +458,14 @@ export default function AccountingPage() {
           </div>
         )}
         {tab === 'queue' && !isBuyer && (
-          <QueueTab data={queue} error={queueErr} loading={queueLoading} onGo={setTab} onReload={reloadQueue} />
+          <div className="space-y-3">
+            {/* Б10: выписка — первое, с чего начинается день бухгалтера, поэтому окно загрузки
+                стоит выше очереди, а не внутри вкладки «Выписка». */}
+            <StatementUpload
+              onLoaded={() => reloadQueue()}
+              onGo={(t, u) => { setUnit(u); setTab(t) }} />
+            <QueueTab data={queue} error={queueErr} loading={queueLoading} onGo={setTab} onReload={reloadQueue} />
+          </div>
         )}
 
         {tab === 'odds' && !loadErr && (
