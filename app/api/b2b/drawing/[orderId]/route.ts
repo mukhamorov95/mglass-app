@@ -5,6 +5,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { parseNotes } from '@/lib/orderFlags'
 import { getRole } from '@/lib/getRole'
 import { getPartnerClientId } from '@/lib/partnerScope'
+import { signedFileLink } from '@/lib/storage/movedFiles'
 
 // Чертёж заказа лежит в приватном bucket b2b-attachments (order-drawings/<id>),
 // прямой publicUrl отдаёт 404 «Bucket not found» — редиректим на короткоживущую
@@ -41,7 +42,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orderId
   const noQuery = drawing.split('?')[0]
   const path = noQuery.includes(marker) ? noQuery.slice(noQuery.indexOf(marker) + marker.length) : noQuery
 
-  const { data: signed, error } = await svc.storage.from('b2b-attachments').createSignedUrl(path, 3600)
-  if (error || !signed?.signedUrl) return NextResponse.json({ error: 'Sign failed' }, { status: 500 })
-  return redirectToStorage(signed.signedUrl)
+  const link = await signedFileLink(svc, 'b2b-attachments', path, 3600)
+  if (!link) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  // Облако Яндекса доступно из РФ напрямую — прокси /supabase ему не нужен.
+  return link.where === 'yos'
+    ? new NextResponse(null, { status: 307, headers: { Location: link.url } })
+    : redirectToStorage(link.url)
 }

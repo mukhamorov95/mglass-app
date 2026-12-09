@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { isTicket } from '@/lib/marketing/photoJobs'
 import { diskDownloadHref, diskToken } from '@/lib/yandexDisk'
+import { signedFileLink } from '@/lib/storage/movedFiles'
 
 // Исходник кадра для фоторедактора по билету из photo_editor_take() (миграция
 // 20261221_content_pipeline). Логина нет: доступ даёт одноразовый билет, а выдать билет
@@ -31,9 +32,9 @@ export async function GET(req: Request) {
   const info = { product: c.product ?? null, seen: c.note ?? null, width: m.width, height: m.height }
 
   if (m.storage_path) {
-    const { data, error } = await sb.storage.from('montage-media').createSignedUrl(m.storage_path, 600)
-    if (error || !data) return NextResponse.json({ error: `хранилище: ${error?.message ?? 'нет ссылки'}` }, { status: 502 })
-    return NextResponse.json({ url: data.signedUrl, ...info })
+    const link = await signedFileLink(sb, 'montage-media', m.storage_path, 600)
+    if (!link) return NextResponse.json({ error: 'хранилище: файла нет ни в Supabase, ни в Облаке' }, { status: 502 })
+    return NextResponse.json({ url: link.url, ...info })
   }
   if (!diskToken()) {
     return NextResponse.json({ error: 'кадр только на Яндекс Диске, а YANDEX_DISK_TOKEN на сервере не задан', ...info }, { status: 409 })
