@@ -29,6 +29,14 @@ describe('виджет связи public/w/contact.js', () => {
     expect(cfg.color).toBe('#111110')
   })
 
+  it('фото приглашения: свой путь с точкой или https, без выхода из каталога и чужих схем', () => {
+    expect(widget.readConfig({ inviteImage: '/w/img/zerkala-invite.jpg' }).inviteImage).toBe('/w/img/zerkala-invite.jpg')
+    expect(widget.readConfig({ inviteImage: 'https://app.mglass.pro/w/img/a.jpg' }).inviteImage).toBe('https://app.mglass.pro/w/img/a.jpg')
+    expect(widget.readConfig({ inviteImage: '/w/../secret.jpg' }).inviteImage).toBe('')
+    expect(widget.readConfig({ inviteImage: 'javascript:alert(1)' }).inviteImage).toBe('')
+    expect(widget.readConfig({ inviteImage: '/w/img/a.jpg" onerror="x' }).inviteImage).toBe('')
+  })
+
   it('телефон: от 10 до 15 цифр', () => {
     expect(widget.phoneOk('8 900 123-45-67')).toBe(true)
     expect(widget.phoneOk('123-45-67')).toBe(false)
