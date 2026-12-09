@@ -559,6 +559,7 @@ export default function InboxClient() {
         )}
 
         <SummaryPanel key={selected} id={selected} st={summary?.id === selected ? summary : null} onWritten={j => setSummary({ ...j, id: selected })} />
+        <IvanPanel key={`ivan-${selected}`} id={selected} />
       </aside>
 
       <section className={`${pane === 'chat' ? 'flex' : 'hidden'} min-w-0 flex-1 flex-col bg-[var(--mg-fill2)] md:flex`}>
@@ -1048,6 +1049,60 @@ function SummaryPanel({ id, st, onWritten }: { id: number; st: SummaryState | nu
           <dt className="text-[var(--mg-label3)]">Дальше</dt><dd className="font-medium">{s.nextStep || '—'}</dd>
           {s.risks.length > 0 && <><dt className="text-[var(--mg-label3)]">Риски</dt><dd className="text-[var(--mg-orange)]">{s.risks.join(' · ')}</dd></>}
         </dl>
+      )}
+    </div>
+  )
+}
+
+type IvanQual = {
+  based_on_at: string; messages_used: number; product: string | null; sizes: string | null; city: string | null; phone: string | null
+  heat: 'cold' | 'warm' | 'hot' | null; readiness: number | null; core_done: number | null; core_total: number | null; reason: string | null
+  missing: string[]; draft: string | null; needs_human: boolean; disqualified: boolean; updated_at: string
+}
+const HEAT: Record<string, { label: string; cls: string }> = {
+  hot: { label: 'горячий', cls: 'text-[var(--mg-red)]' },
+  warm: { label: 'тёплый', cls: 'text-[var(--mg-orange)]' },
+  cold: { label: 'холодный', cls: 'text-[var(--mg-label2)]' },
+}
+
+// Квалификация нового обращения Иваном в тени (решение владельца 09.12.2026). Пишет крон
+// раз в 10 минут; клиенту ничего не уходит. У текущих клиентов карточки нет — Иван их не ведёт.
+function IvanPanel({ id }: { id: number }) {
+  const [q, setQ] = useState<IvanQual | null>(null)
+  const [open, setOpen] = useState(true)
+  useEffect(() => {
+    let live = true
+    getJson<{ qual: IvanQual | null }>(`/api/crm/inbox/${id}/ivan`).then(j => { if (live) setQ(j.qual) }, () => { if (live) setQ(null) })
+    return () => { live = false }
+  }, [id])
+  if (!q) return null
+  const heat = q.disqualified ? { label: 'не наш клиент', cls: 'text-[var(--mg-label3)]' } : HEAT[q.heat ?? 'cold']
+  return (
+    <div className="border-b border-[var(--mg-separator)] px-3.5 py-3 text-[12.5px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => setOpen(o => !o)} className="text-[11px] font-semibold uppercase tracking-[.4px] text-[var(--mg-label3)]">
+          {open ? '▾' : '▸'} Иван · квалификация
+        </button>
+        <span className={`text-[12px] font-medium ${heat.cls}`}>{heat.label}</span>
+        <span className="ml-auto text-[11px] text-[var(--mg-label3)]">тень · клиенту не отправлено · {fmtShort(q.updated_at)}</span>
+      </div>
+      {open && (
+        <>
+          <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
+            <dt className="text-[var(--mg-label3)]">Изделие</dt><dd>{q.product || 'не сказано'}</dd>
+            <dt className="text-[var(--mg-label3)]">Размеры</dt><dd>{q.sizes || 'не сказано'}</dd>
+            <dt className="text-[var(--mg-label3)]">Где</dt><dd>{q.city || 'не сказано'}</dd>
+            <dt className="text-[var(--mg-label3)]">Собрано</dt><dd>{q.core_done ?? 0} из {q.core_total ?? 6}{q.needs_human ? ' · просит человека' : ''}</dd>
+            {q.missing.length > 0 && <><dt className="text-[var(--mg-label3)]">Не хватает</dt><dd className="text-[var(--mg-orange)]">{q.missing.join(' · ')}</dd></>}
+          </dl>
+          {q.draft && (
+            <div className="mt-2 rounded-[10px] border border-dashed border-[var(--mg-separator)] bg-[var(--mg-fill2)] px-2.5 py-2 text-[13px]">
+              <p className="mb-0.5 text-[11px] text-[var(--mg-label3)]">Иван ответил бы (не отправлено):</p>
+              {q.draft}
+            </div>
+          )}
+          <p className="mt-1 text-[11px] text-[var(--mg-label3)]">по {q.messages_used} сообщениям переписки</p>
+        </>
       )}
     </div>
   )
