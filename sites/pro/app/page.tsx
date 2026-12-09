@@ -12,7 +12,7 @@ import { lowPrice, lowTurnkey } from "@/components/blocks";
 // отдельно и по одному, глядя на позиции. В description «гарантия 3 года» заменена на
 // 18 месяцев по слову владельца 08.12.2026; остальное как было.
 const TITLE = "Стеклянные душевые перегородки на заказ в Москве — MGLASS";
-const DESCRIPTION = `Производство и монтаж стеклянных душевых перегородок под ключ в Москве. Закалённое стекло 8 мм, гарантия ${SITE.warrantyMonths} месяцев, бесплатный 3D-проект, срок 15 дней. Замер и расчёт — звоните!`;
+const DESCRIPTION = `Производство и монтаж стеклянных душевых перегородок под ключ в Москве. Закалённое стекло 8 мм, гарантия ${SITE.warrantyMonths} месяцев, ${SITE.free3dProject}, срок 15 дней. Замер и расчёт — звоните!`;
 
 export const metadata = pageMetadata({ path: "/", title: TITLE, description: DESCRIPTION, image: HERO.img });
 
@@ -38,7 +38,7 @@ const FEATURES = [
 const WHY = [
   { title: `${SITE.orders} заказов`, text: "Опытные специалисты и свои монтажные бригады." },
   { title: "Качество и безопасность", text: "Всё по ГОСТу, качественные материалы. Фурнитура — нержавеющая сталь, алюминий и латунь, никогда не цинк." },
-  { title: "Собственный цех", text: "Сами собираем перегородки — без посредников." },
+  { title: SITE.ownShop, text: "Сами собираем перегородки — без посредников." },
   { title: "Любой размер и дизайн", text: "Сделаем по вашим размерам с точностью до 1 мм — перегородка впишется в вашу душевую." },
 ];
 
@@ -117,7 +117,7 @@ export default function HomePage() {
               </div>
             </div>
             <MessengerRow className="mt-4" />
-            <p className="mt-3 text-sm text-muted">Сделаем по вашим размерам с точностью до 1 мм. Бесплатный 3D-проект.</p>
+            <p className="mt-3 text-sm text-muted">Сделаем по вашим размерам с точностью до 1 мм. {SITE.free3dProject[0].toUpperCase() + SITE.free3dProject.slice(1)}.</p>
           </div>
           <div className="relative aspect-[4/5] overflow-hidden rounded-3xl lg:aspect-auto lg:h-[min(640px,calc(100svh-9rem))]">
             <Image src={HERO.img} alt={HERO.alt} fill priority sizes="(max-width: 1024px) 100vw, 45vw" className="object-cover" placeholder="blur" />

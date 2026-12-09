@@ -52,6 +52,16 @@ export const FACTS = {
     source: "слова владельца 08.12.2026: «Замер вычитается из стоимости заказа при заказе под ключ с монтажом»",
     confirmed: true,
   },
+  ownShop: {
+    value: "Собственный цех",
+    source: "слова владельца 09.12.2026: «Не надо убирать с главной собственный цех»; производство в Мытищах — слова владельца 01.10.2026",
+    confirmed: true,
+  },
+  free3dProject: {
+    value: "бесплатный 3D-проект",
+    source: "слова владельца 09.12.2026: оставить на главной; клиентский 3D-конструктор доводит вкладка приложения — docs/configurator/SITE_CONFIGURATOR_TASK.md",
+    confirmed: true,
+  },
   leadTime: {
     value: "15 рабочих дней",
     source: "mglass.pro (Tilda, 08.12.2026): «Срок производства 15 рабочих дней» — перенесено без изменений",
@@ -105,6 +115,8 @@ export const SITE = {
   warrantySelfMonths: FACTS.warrantySelfMonths.value,
   leadTime: FACTS.leadTime.value,
   measureCredited: FACTS.measureCredited.value,
+  ownShop: FACTS.ownShop.value,
+  free3dProject: FACTS.free3dProject.value,
   glass: FACTS.glass.value,
   legalName: FACTS.legalName.value,
   inn: FACTS.inn.value,
