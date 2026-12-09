@@ -54,6 +54,7 @@ export function ruleFor(rules: Map<string, PostingRule>, unit: string, row: Rule
 export type PlanItem = { row: RuleRow; rule: PostingRule }
 export type SkipReason =
   | 'no_inn' | 'no_rule' | 'rule_manual' | 'not_new' | 'has_invoice' | 'zero_amount'
+  | 'looks_like_invoice'
 
 export type Plan = {
   take: PlanItem[]
@@ -83,12 +84,29 @@ export function planBatch(rows: RuleRow[], rules: Map<string, PostingRule>, unit
 }
 
 export const SKIP_LABEL: Record<SkipReason, string> = {
+  looks_like_invoice: 'похоже на оплату счёта — разносить надо вместе со счётом',
   no_inn: 'без ИНН — правило не к чему привязать',
   no_rule: 'правила ещё нет',
   rule_manual: 'правило есть, но помечено «решать каждый раз»',
   not_new: 'строка уже разобрана',
   has_invoice: 'это оплата счёта — разносится вместе со счётом',
   zero_amount: 'нулевая сумма',
+}
+
+/**
+ * Приход, в котором узнаётся оплата счёта, пачка не трогает — даже если правило по
+ * контрагенту есть. Иначе деньги лягут в фонд, а счёт останется висеть неоплаченным,
+ * и человек этого не увидит: в ОДДС всё сошлось.
+ */
+export function holdInvoiceLike(plan: Plan, looksLikeInvoice: (row: RuleRow) => boolean): Plan {
+  const take: PlanItem[] = []
+  const skip = [...plan.skip]
+  for (const item of plan.take) {
+    if (item.row.direction === 'in' && looksLikeInvoice(item.row)) {
+      skip.push({ row: item.row, reason: 'looks_like_invoice' })
+    } else take.push(item)
+  }
+  return { take, skip }
 }
 
 // ——— У9: правило рождается из повторов, а не из головы ———

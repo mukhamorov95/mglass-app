@@ -4,10 +4,11 @@ import { FIN_ROLES } from '@/lib/accounting/roles'
 import { createServiceClient } from '@/lib/supabase-service'
 import { whoAmI } from '@/lib/accounting/whoAmI'
 import { readPaged } from '@/lib/money/paged'
-import { postBankRow, type BankRow } from '@/lib/accounting/bankPost'
+import { loadOpenInvoices, postBankRow, type BankRow } from '@/lib/accounting/bankPost'
+import { matchInvoice } from '@/lib/accounting/bankMatch'
 import {
-  indexRules, planBatch, SKIP_LABEL,
-  type PostingRule, type RuleRow,
+  holdInvoiceLike, indexRules, planBatch, SKIP_LABEL,
+  type Plan, type PostingRule, type RuleRow,
 } from '@/lib/accounting/postingRules'
 
 // У8: «вот это точно вот это» — одно подтверждение на всё, что закрыто правилами.
@@ -18,7 +19,26 @@ export const maxDuration = 120
 
 const unitOf = (v: string | null): 'ip' | 'ooo' => (v === 'ooo' ? 'ooo' : 'ip')
 
-type Loaded = { rows: RuleRow[]; raw: Map<number, BankRow>; rules: Map<string, PostingRule> }
+type Row = BankRow & { inn?: string | null; purpose?: string | null }
+type Loaded = { rows: RuleRow[]; raw: Map<number, Row>; rules: Map<string, PostingRule> }
+
+// Один и тот же план для предпросмотра и записи: иначе человек подтвердит одно, а
+// запишется другое. Приход, похожий на оплату счёта, из пачки убираем здесь же.
+async function buildPlan(svc: ReturnType<typeof createServiceClient>, loaded: Loaded, unit: 'ip' | 'ooo'): Promise<Plan> {
+  const plan = planBatch(loaded.rows, loaded.rules, unit)
+  if (!plan.take.some(t => t.row.direction === 'in')) return plan
+  let open: Awaited<ReturnType<typeof loadOpenInvoices>> = []
+  try { open = await loadOpenInvoices(svc) } catch {
+    // Счета не прочитались — весь приход придерживаем: лучше разнести руками,
+    // чем закрыть деньгами фонд и оставить счёт висеть.
+    return holdInvoiceLike(plan, () => true)
+  }
+  return holdInvoiceLike(plan, row => {
+    const raw = loaded.raw.get(row.id)
+    if (!raw) return true
+    return !!matchInvoice({ amount: Number(raw.amount), inn: raw.inn ?? null, purpose: raw.purpose ?? null }, open)
+  })
+}
 
 async function load(svc: ReturnType<typeof createServiceClient>, unit: 'ip' | 'ooo'): Promise<Loaded> {
   const [bank, ruleRows] = await Promise.all([
@@ -26,11 +46,11 @@ async function load(svc: ReturnType<typeof createServiceClient>, unit: 'ip' | 'o
     svc.from('accounting_posting_rules')
       .select('id,unit,direction,inn,counterparty_sample,fund_id,subfund_id,account,auto').eq('unit', unit),
   ])
-  const raw = new Map<number, BankRow>()
+  const raw = new Map<number, Row>()
   const rows: RuleRow[] = []
   for (const b of bank) {
     const id = Number(b.id)
-    raw.set(id, b as BankRow)
+    raw.set(id, b as Row)
     rows.push({
       id, direction: String(b.direction), inn: (b.inn as string | null) ?? null,
       counterparty: (b.counterparty as string | null) ?? null, amount: Number(b.amount),
@@ -47,8 +67,9 @@ export async function GET(req: NextRequest) {
 
   const unit = unitOf(req.nextUrl.searchParams.get('unit'))
   const svc = createServiceClient()
-  const { rows, rules } = await load(svc, unit)
-  const plan = planBatch(rows, rules, unit)
+  const loaded = await load(svc, unit)
+  const { rows } = loaded
+  const plan = await buildPlan(svc, loaded, unit)
 
   const [funds, subfunds] = await Promise.all([
     svc.from('cashflow_funds').select('id,name').order('id'),
@@ -103,8 +124,9 @@ export async function POST(req: NextRequest) {
   const expected = Number(body.expected) || 0
 
   const svc = createServiceClient()
-  const { rows, raw, rules } = await load(svc, unit)
-  const plan = planBatch(rows, rules, unit)
+  const loaded = await load(svc, unit)
+  const { raw } = loaded
+  const plan = await buildPlan(svc, loaded, unit)
   if (plan.take.length === 0) return NextResponse.json({ error: 'Разносить нечего' }, { status: 400 })
   // Человек подтверждал конкретное число строк. Изменилось — показываем заново,
   // а не записываем то, чего он не видел.
