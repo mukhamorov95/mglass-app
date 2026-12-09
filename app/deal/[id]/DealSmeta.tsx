@@ -16,6 +16,8 @@ type Est = {
   items: ClientItem[] | null; cost?: number | null; price_target: number | null; price_min: number | null
   margin_target: number | null; margin_min: number | null; estimate_note: string | null
   estimated_by: string | null; estimated_at: string | null; kp_id: number | null; created_at: string
+  // Сметчик считает сам на подписке Claude (lib/deals/smetchikFire.ts): когда запущен, когда взял, сбой запуска.
+  agent_fired_at?: string | null; agent_run_at?: string | null; agent_error?: string | null
 }
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
@@ -41,6 +43,13 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
   }, [dealId])
   // eslint-disable-next-line react-hooks/set-state-in-effect -- загрузка при открытии карточки
   useEffect(() => { load() }, [load])
+  // Пока заявка ждёт сметы — проверяем раз в 20 с: смета и вопросы появятся без перезагрузки.
+  const waiting = list?.[0]?.status === 'requested'
+  useEffect(() => {
+    if (!waiting) return
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 20_000)
+    return () => clearInterval(t)
+  }, [waiting, load])
 
   async function request() {
     setBusy(true)
@@ -52,7 +61,7 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
         const j = await r.json().catch(() => ({})) as { missing?: MissingItem[] }
         const blocking = (j.missing ?? []).filter(m => m.blocking)
         if (blocking.length) toast.error('Передано, но сметчику не хватает данных', { detail: blocking.map(m => m.label).join('; ') })
-        else toast.success('Передано сметчику', { detail: 'Смета и черновик КП появятся здесь.' })
+        else toast.success('Передано сметчику', { detail: 'Он считает сам — смета и черновик КП появятся здесь, обычно за 3–7 минут.' })
         setOpen(false); setNote(''); await load(); onKp()
       }
     } finally { setBusy(false) }
@@ -74,7 +83,7 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
       const r = await sendOrToast('Ответы не сохранены', `/api/deals/${dealId}/smeta`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }),
       }, 'Ответы остались в полях — нажмите «Ответить» ещё раз')
-      if (r) { setAnswers({}); toast.success('Ответы у сметчика'); await load() }
+      if (r) { setAnswers({}); toast.success('Ответы у сметчика', { detail: 'Если ответили на всё — он сразу считает дальше.' }); await load() }
     } finally { setBusy(false) }
   }
 
@@ -124,6 +133,12 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
             {last.estimated_at ? ` · смета ${when(last.estimated_at)}${last.estimated_by ? ` · ${last.estimated_by}` : ''}` : ''}
           </p>
           {last.request_note && <p className="text-[12.5px] text-[#4b4b47]">«{last.request_note}»</p>}
+          {last.status === 'requested' && (
+            last.agent_error ? <p className="text-[12.5px] text-[#a15c07]">{last.agent_error}</p>
+            : last.agent_run_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик считает · взял в {when(last.agent_run_at).slice(-5)}. Обычно 3–7 минут.</p>
+            : last.agent_fired_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик запущен в {when(last.agent_fired_at).slice(-5)} — начнёт через 1–2 минуты.</p>
+            : <p className="text-[12.5px] text-[#6b6b66]">В очереди — сметчик возьмёт при ближайшей проверке (раз в час, 8–22).</p>
+          )}
 
           {(last.status === 'requested' || last.status === 'questions') && last.missing.length > 0 && (
             <ul className="text-[12.5px] space-y-0.5">
