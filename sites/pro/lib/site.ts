@@ -141,7 +141,7 @@ export const SITE = {
   // Цены «от» считает движок душевых приложения (content/prices.generated.ts).
   // «Да» владельца на цены квиза и тексты — 08.12.2026 вечером, вместе с переключением домена.
   pricesApproved: true,
-  contentUpdated: "2026-12-08",
+  contentUpdated: "2026-12-09",
 };
 
 export function unconfirmedFacts(): string[] {
