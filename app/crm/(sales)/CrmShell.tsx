@@ -140,6 +140,9 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
           </>
         )}
         <div className="flex-1" />
+        <Link href="/" title={rail ? 'В приложение' : undefined} className={`mb-2 flex h-8 items-center gap-2 rounded-[8px] border border-[var(--mg-separator)] px-2 font-medium text-[var(--mg-label)] hover:bg-[var(--mg-fill2)] ${rail ? 'w-9 justify-center px-0' : ''}`}>
+          <span className="grid w-4 place-items-center text-[15px] leading-none">←</span><span className={hide}>В приложение</span>
+        </Link>
         {!rail && <div className="px-2 pb-2 text-[11px] text-[var(--mg-label3)] first-letter:uppercase">{when}</div>}
         <div className={`flex items-center gap-2 rounded-[10px] px-2 py-1.5 ${rail ? 'flex-col px-0' : ''}`}>
           <span title={userName} className="grid h-6 w-6 flex-none place-items-center rounded-full bg-[var(--mg-fill)] text-[11px] font-semibold text-[var(--mg-label2)]">{initial}</span>

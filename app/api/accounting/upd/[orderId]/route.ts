@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireRole } from '@/lib/apiAuth'
 import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
+import { claimView, type ClaimBankRow } from '@/lib/accounting/paymentClaim'
 import { stageDayKey } from '@/lib/production/dayLists'
 import { mskDayKey } from '@/lib/time'
 import { parseNotes } from '@/lib/b2b/publicQuote'
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ orde
     const notes = parseNotes(order.notes)
     const today = moscowDate()
 
-    const [entRes, invRes, state, series] = await Promise.all([
+    const [entRes, invRes, state, series, claimRes] = await Promise.all([
       order.client_id != null
         ? svc.from('b2b_client_legal_entities').select('id, full_name, inn, kpp, is_default')
           .eq('client_id', order.client_id).eq('active', true)
@@ -64,6 +65,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ orde
         .order('created_at', { ascending: false }).limit(1).maybeSingle(),
       updOrderState(svc, order),
       loadUpdSeries(svc),
+      // Б4: платёжка со слов клиента по счетам заказа — подсказка для поиска платежа в выписке.
+      // В поле 5 документа не идёт: туда попадает только то, что подтвердил банк.
+      svc.from('invoices').select('id, invoice_no, payment_doc_no, payment_doc_date, payment_doc_amount')
+        .contains('order_ids', [order.id]),
     ])
     if (entRes.error) throw new Error(entRes.error.message)
     const entities = (entRes.data ?? []) as { id: number; full_name: string | null; inn: string | null; kpp: string | null; is_default: boolean }[]
@@ -80,6 +85,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ orde
     const dd = updDocDate(notes, order.created_at)
     const docDate = askedDate && DAY.test(askedDate) ? askedDate
       : dd.source === 'shipped' && moscowDate(dd.date) <= today ? moscowDate(dd.date) : today
+
+    const claimInvoices = (claimRes.data ?? []).filter(r => String(r.payment_doc_no ?? '').trim() !== '')
+    let claims: { invoiceNo: string; view: ReturnType<typeof claimView> }[] = []
+    if (claimInvoices.length) {
+      const { data: bankRows } = await svc.from('bank_statement_rows')
+        .select('invoice_id, doc_no, op_date, amount').in('invoice_id', claimInvoices.map(r => Number(r.id)))
+      claims = claimInvoices.map(r => ({
+        invoiceNo: String(r.invoice_no ?? r.id),
+        view: claimView(
+          { no: r.payment_doc_no as string | null, date: r.payment_doc_date as string | null, amount: r.payment_doc_amount as number | null },
+          (bankRows ?? []).filter(b => Number(b.invoice_id) === Number(r.id)) as ClaimBankRow[],
+        ),
+      }))
+    }
 
     const built = await buildUpdForOrder(svc, order, entityId, docDate)
     const body = built.ok ? built.body : null
@@ -103,6 +122,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ orde
         launched: state.launched,
         archived: state.archived,
         shippedDay,
+        claims,
         // Отгрузку до включения серии УПД оформляла программа — второй документ на неё не нужен.
         shippedBeforeSwitch: !!(shippedDay && switchDay && shippedDay < switchDay),
         series: {

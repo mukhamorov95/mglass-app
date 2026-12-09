@@ -9,6 +9,7 @@ import { confirmDialog } from '@/lib/dialog'
 import { entityTitle } from '@/lib/b2bLegalEntities'
 import { saveUpdPdf } from '@/lib/b2b/updPdf'
 import { issuedUpdView, type UpdBody, type UpdIssued, type UpdView } from '@/lib/b2b/updView'
+import { claimLabel, type ClaimView } from '@/lib/accounting/paymentClaim'
 
 // УПД заказа у бухгалтера (этапы 8 и 8б docs/b2b/ORDER_PANEL_ROUTE.md). Выданный печатается
 // из закреплённой копии. Невыданный — черновик с водяным знаком: его собирает сервер, здесь
@@ -28,6 +29,7 @@ type Draft = {
   launched: boolean
   archived: boolean
   shippedDay: string | null
+  claims?: { invoiceNo: string; view: ClaimView }[]
   shippedBeforeSwitch: boolean
   series: { pendingSql: boolean; year: number; set: boolean; switchDay: string | null; nextNumber: number | null; lastNumber: number | null; lastDate: string | null }
 }
@@ -193,6 +195,16 @@ export default function UpdOrderClient({ orderId }: { orderId: string }) {
                 уже выписан в программе: проверьте там, прежде чем выдавать второй.
               </div>
             )}
+            {(draft.claims ?? []).map((c, k) => {
+              const text = claimLabel(c.view)
+              if (!text) return null
+              const ok = c.view.state === 'confirmed'
+              return (
+                <div key={k} className={`px-4 py-2 rounded-lg border text-[12px] ${ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-[#e4e4e0] bg-[#faf9f7] text-[#6b6b66]'}`}>
+                  Счёт № {c.invoiceNo}: {text}. В поле 5 документа идёт только платёжка из выписки.
+                </div>
+              )
+            })}
             {draft.body && !draft.body.buyer.inn && (
               <div className={warn}>Нет ИНН покупателя — реквизиты заполняет менеджер на странице счёта заказа.</div>
             )}

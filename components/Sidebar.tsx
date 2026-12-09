@@ -15,6 +15,9 @@ import {
 } from '@/lib/nav/managerMenu'
 import { CONTOUR_LABEL, CONTOUR_ROWS, CONTOURS, RARE, contourFor, groupBlocks, groupOf, isContour, openGroups, type Contour } from '@/lib/nav/contours'
 
+// Роли, которым ROLE_ALLOWED в lib/getRole.ts открывает /crm (getRole — серверный модуль, сюда не импортируется)
+const CRM_ROLES: Role[] = ['admin', 'ceo', 'manager', 'commercial', 'office']
+
 type Props = { userEmail: string; role: Role | null; permissions?: UserPermissions; canViewMoney?: boolean; referralRate?: number | null }
 type SyncState = 'idle' | 'loading' | 'ok' | 'error'
 type ViewMode = 'manager' | 'admin' | 'ceo' | 'cfo' | 'production' | 'measurer'
@@ -1063,6 +1066,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
               )}
             </div>
           </Link>
+          {role && CRM_ROLES.includes(role) && (
+            <Link href="/crm/pipeline" onClick={() => setMobileOpen(false)} title="Открыть CRM"
+              className="mr-3 flex-shrink-0 rounded-[8px] bg-[#007aff] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#0062cc] transition-colors">
+              CRM
+            </Link>
+          )}
           </div>
 
           {isAdmin && (

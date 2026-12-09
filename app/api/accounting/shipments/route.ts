@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
 
   const { data: invRows, error: invErr } = await svc
     .from('invoices')
-    .select('id, invoice_no, issued_at, order_ids, amount')
+    .select('id, invoice_no, issued_at, order_ids, amount, payment_doc_no, payment_doc_date')
     .overlaps('order_ids', orderIds)
   if (invErr) return NextResponse.json({ error: `Счета: ${invErr.message}` }, { status: 500 })
   const invoices = (invRows ?? []) as ShipInvoice[]
