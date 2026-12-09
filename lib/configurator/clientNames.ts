@@ -14,10 +14,18 @@ const SHAPE_NAME: Record<string, string> = {
 
 export function clientItemName(role: RoleId, shape: string | undefined, raw: string): string {
   const t = raw.toLowerCase()
-  const base = (shape && SHAPE_NAME[shape] && /^(hinge|handle|roller)/.test(role)) ? SHAPE_NAME[shape] : (ROLE_META[role]?.label ?? 'Деталь')
-  const angle = role === 'hinge' ? raw.match(/(\d{2,3})\s*°/)?.[1] : undefined
+  let base = (shape && SHAPE_NAME[shape] && /^(hinge|handle|roller)/.test(role)) ? SHAPE_NAME[shape] : (ROLE_META[role]?.label ?? 'Деталь')
+  if (role === 'hinge') base = /стен/.test(t) ? SHAPE_NAME['hinge-wall'] : /стекло-?стекло/.test(t) || !shape ? SHAPE_NAME['hinge-glass'] : base
+  if (role === 'hinge' && base === ROLE_META.hinge.label) base = SHAPE_NAME['hinge-glass']
+  const angles = [...raw.matchAll(/(\d{2,3})\s*°/g)].map(m => `${m[1]}°`)
+  const angle = angles.length ? angles.join('–') : null
   const color = /прозрач|crystal/.test(t) ? 'прозрачный' : /ч[её]рн|black/.test(t) ? 'чёрный' : /gold|золот/.test(t) ? 'золото' : null
-  return [base + (angle ? ` ${angle}°` : ''), role.startsWith('seal') ? color : null].filter(Boolean).join(', ')
+  const kind = /торцев/.test(t) ? 'торцевой' : /сквозн/.test(t) ? 'сквозной' : /углов/.test(t) ? 'угловой' : /к стекл/.test(t) ? 'к стеклу' : null
+  const cover = role === 'hinge' ? (/без крыш/.test(t) ? 'без крышки' : /с крыш/.test(t) ? 'с крышкой' : null) : null
+  return [
+    base + (angle && !role.startsWith('seal') ? ` ${angle}` : ''),
+    kind, cover, role.startsWith('seal') ? color : null,
+  ].filter(Boolean).join(', ')
 }
 
 // Публичный ответ /api/configurator/options: имена — клиентские, одинаковые внутри роли
