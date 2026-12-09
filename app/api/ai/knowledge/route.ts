@@ -44,7 +44,8 @@ export async function POST(req: NextRequest) {
   const by = await editorEmail()
   const { data, error } = await service.from('ai_knowledge').insert({
     category: body.category, title, content,
-    for_bot: body.for_bot !== false,
+    // «Сметы» — себестоимость и кухня цены: Ивану (клиентам) не показываем никогда.
+    for_bot: body.category === 'smeta' ? false : body.for_bot !== false,
     sort_order: Number.isFinite(body.sort_order) ? Number(body.sort_order) : 100,
     updated_by: by,
   }).select().single()
@@ -83,6 +84,11 @@ export async function PATCH(req: NextRequest) {
     patch.content = c
   }
   if (typeof body.for_bot === 'boolean') patch.for_bot = body.for_bot
+  if (patch.category === 'smeta') patch.for_bot = false
+  if (patch.for_bot === true) {
+    const { data: cur } = await createServiceClient().from('ai_knowledge').select('category').eq('id', id).maybeSingle()
+    if ((cur as { category?: string } | null)?.category === 'smeta' && patch.category === undefined) patch.for_bot = false
+  }
   if (typeof body.for_assistant === 'boolean') patch.for_assistant = body.for_assistant
   if (!Object.keys(patch).length) return NextResponse.json({ error: 'Нечего сохранять' }, { status: 400 })
 

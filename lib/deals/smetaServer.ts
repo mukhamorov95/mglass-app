@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadSmetaRates } from '@/lib/smeta'
+import { answerLesson, GAP_SOURCE_ANSWER, GAP_SOURCE_KP, kpCorrections, kpLesson, kpLessonPrefix, proposeSmetaRule } from '@/lib/smeta/knowledge'
 import { briefMissing, kpContentFromSmeta, priceDealLines, SmetaInputError, type DealBrief, type SmetaLineInput } from './smetaHandoff'
 
 // Серверная часть передачи сделки сметчику. Только сервис-клиент; кто что видит —
@@ -175,7 +176,8 @@ export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, 
   const { data: open } = await svc.from('deal_estimates').select('id, questions').eq('deal_id', dealId).eq('status', 'questions')
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (!open) throw new SmetaInputError('Вопросов от сметчика нет')
-  const qs = applyAnswers(((open as { questions?: SmetaQuestion[] }).questions ?? []), answers, who, new Date().toISOString())
+  const prev = (open as { questions?: SmetaQuestion[] }).questions ?? []
+  const qs = applyAnswers(prev, answers, who, new Date().toISOString())
   const allAnswered = qs.every(x => x.answer)
   // Пакет обновляем: менеджер мог приложить фото или поправить адрес вместе с ответами.
   const brief = await loadDealBrief(svc, dealId)
@@ -184,7 +186,31 @@ export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, 
     ...(brief ? { brief, missing: briefMissing(brief) } : {}), updated_at: new Date().toISOString(),
   }).eq('id', (open as { id: number }).id).select(ESTIMATE_COLS).single()
   if (error) throw new Error(error.message)
+  // Автообучение: каждый новый ответ менеджера — предложение правила владельцу.
+  const product = brief?.deal.product ?? null
+  for (const [i, x] of qs.entries()) {
+    if (x.answer && !prev[i]?.answer) await proposeSmetaRule(svc, answerLesson(x.q, x.answer, product), GAP_SOURCE_ANSWER)
+  }
   return data
+}
+
+// Автообучение: менеджер поправил черновик КП, который собрал сметчик. Разница
+// (позиция убрана/добавлена, сумма сдвинулась >3%) уходит владельцу предложением
+// правила. Повторные сохранения того же КП заменяют прежнее предложение.
+export async function learnFromKpEdit(svc: SupabaseClient, kpId: number, editedItems: unknown[], kpNumber: string | null) {
+  try {
+    const { data: est } = await svc.from('deal_estimates').select('items, brief').eq('kp_id', kpId)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (!est) return
+    const e = est as { items: unknown[] | null; brief: Partial<DealBrief> | null }
+    const changes = kpCorrections((e.items ?? []) as never[], editedItems as never[])
+    const kpNo = kpNumber ?? String(kpId)
+    if (!changes.length) {
+      await svc.from('ai_knowledge_gaps').delete().eq('status', 'open').eq('source', GAP_SOURCE_KP).like('question', `${kpLessonPrefix(kpNo)}%`)
+      return
+    }
+    await proposeSmetaRule(svc, kpLesson(kpNo, e.brief?.deal?.product ?? null, changes), GAP_SOURCE_KP, { replacePrefix: kpLessonPrefix(kpNo) })
+  } catch { /* обучение не должно ломать сохранение КП */ }
 }
 
 // ── Картинки сделки для сметчика ─────────────────────────────────────────────

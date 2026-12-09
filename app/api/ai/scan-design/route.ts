@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { markAgentRun } from '@/lib/agentMemory'
+import { createServiceClient } from '@/lib/supabase-service'
+import { formatSmetaRules, loadSmetaRules, smetaRulesBlock } from '@/lib/smeta/knowledge'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { requirePageAccess } from '@/lib/apiAuth'
@@ -98,6 +100,9 @@ export async function POST(req: Request) {
         [...new Set(lessons.map(l => l.lesson))].map(l => `— ${l}`).join('\n')
     }
   } catch { /* уроки не блокируют скан */ }
+  // Опыт сметчика (раздел «Сметы» базы знаний) — общий для всей программы.
+  const smetaBlock = smetaRulesBlock(formatSmetaRules(await loadSmetaRules(createServiceClient())),
+    'учитывай при разборе позиций и размеров')
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const content: any[] = []
@@ -117,7 +122,7 @@ export async function POST(req: Request) {
     const msg = await anthropic.messages.create({
       model: AI_MODELS.smart,
       max_tokens: 4000,
-      system: SYSTEM + lessonsBlock,
+      system: SYSTEM + lessonsBlock + smetaBlock,
       tools: [{ name: 'items', description: 'Найденные изделия', input_schema: SCAN_SCHEMA }],
       tool_choice: { type: 'tool', name: 'items' },
       messages: [{ role: 'user', content }],
