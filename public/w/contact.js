@@ -2,7 +2,8 @@
    приложения (/api/configurator/lead, источник widget-<сайт>). Маршрут и решения владельца —
    docs/sites/CONTACT_WIDGET_ROUTE.md. Подключение одной строкой:
    <script src="https://app.mglass.pro/w/contact.js" data-site="zerkala" data-phone="+7…" async></script>
-   Без data-endpoint заявка уходит в приложение; data-endpoint="" — демо, заявка никуда не уходит. */
+   Без data-endpoint заявка уходит в приложение; data-endpoint="" — демо, заявка никуда не уходит.
+   data-invite="on" — всплывающее приглашение по поведению (этап В3), текст — data-invite-title/-text. */
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -43,7 +44,37 @@
       // bar — на телефоне круглой кнопки нет: у сайта своя полоса снизу, форму открывает её кнопка
       mobile: ds.mobile === 'button' ? 'button' : 'bar',
       color: /^#[0-9a-f]{3,8}$/i.test(ds.color || '') ? ds.color : '#111110',
+      invite: ds.invite === 'on',
+      inviteDelay: Math.min(600, Math.max(3, parseInt(ds.inviteDelay, 10) || 30)),
+      inviteTitle: clean(ds.inviteTitle, 80) || 'Посчитаем стоимость по вашим размерам',
+      inviteText: clean(ds.inviteText, 200) || 'Оставьте телефон — менеджер перезвонит, уточнит задачу и назовёт цену.',
+      inviteSkip: clean(ds.inviteSkip, 300).split(',').map(function (s) { return s.trim(); }).filter(function (s) { return /^\/[\w\-/]*$/.test(s); }),
     };
+  }
+
+  var WEEK = 7 * 86400000;
+
+  // Когда показать приглашение. Логика как у ловца заявок Envybox на mglass.pro (09.12): не раньше
+  // N секунд на сайте и после интереса (прокрутка или вторая страница), не чаще раза в 7 дней,
+  // и не тому, кто уже оставил номер, печатает в форме сайта или сам открыл виджет.
+  function inviteDue(o) {
+    for (var i = 0; i < (o.skip || []).length; i++) if (o.path.indexOf(o.skip[i]) === 0) return false;
+    if (o.typing || o.panelOpen) return false;
+    if (o.leadAt && o.now - o.leadAt < 30 * 86400000) return false;
+    if (o.shownAt && o.now - o.shownAt < WEEK) return false;
+    if (o.exit) return o.now - o.firstSeen >= 10000;
+    if (o.now - o.firstSeen < o.delaySec * 1000) return false;
+    return o.pages >= 2 || o.scrollRatio >= 0.4 || !o.scrollable;
+  }
+
+  function doneText(resp) {
+    var cb = resp && resp.callback;
+    if (cb && cb.status === 'calling') return { title: 'Соединяем', text: 'Сейчас вам позвонят — ответьте на звонок.' };
+    if (cb && cb.status === 'closed') {
+      var label = clean(cb.label, 40);
+      return { title: 'Заявка принята', text: label ? 'Сейчас мы не на связи. Перезвоним ' + label + '.' : 'Перезвоним в рабочее время.' };
+    }
+    return { title: 'Заявка принята', text: 'Менеджер перезвонит на этот номер.' };
   }
 
   function pickUtm(search) {
@@ -57,7 +88,8 @@
   }
 
   function buildPayload(o) {
-    var comment = ['Перезвоните мне — виджет связи на сайте', o.clientId ? 'ClientID Метрики: ' + o.clientId : '']
+    var comment = [o.via === 'invite' ? 'Перезвоните мне — всплывающее окно на сайте' : 'Перезвоните мне — виджет связи на сайте',
+      o.clientId ? 'ClientID Метрики: ' + o.clientId : '']
       .filter(Boolean).join('\n');
     return {
       phone: clean(o.phone, 32),
@@ -120,6 +152,9 @@
     '.send{width:100%;height:52px;border:0;border-radius:14px;background:var(--c);color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer}',
     '.send[disabled]{opacity:.6;cursor:wait}',
     '.back{display:block;margin:8px auto 0;border:0;background:none;color:#6b6b66;font:inherit;font-size:13px;cursor:pointer;padding:6px}',
+    '.alt{display:flex;align-items:center;justify-content:center;gap:10px;margin:10px 0 0;font-size:13px;color:#6b6b66}',
+    '.alt a{display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center;border:1px solid #e4e4e0;border-radius:50%}',
+    '.alt .i{width:20px;height:20px}',
     '.done{text-align:center;padding:10px 6px 6px}',
     '.done b{display:block;font-size:18px;margin:0 0 6px}',
     '.done p{margin:0;color:#3a3a37;font-size:15px}',
@@ -149,7 +184,15 @@
     var script = doc.currentScript || doc.querySelector('script[src*="/w/contact.js"]');
     var cfg = readConfig(script ? script.dataset : {});
     var utm = rememberUtm(win);
-    var host, sr, fab, panel, views = {}, last = null;
+    var host, sr, fab, panel, views = {}, last = null, via = 'widget', opening = false;
+    var store = {
+      get: function (k, s) { try { return (s ? win.sessionStorage : win.localStorage).getItem(k); } catch (e) { return null; } },
+      set: function (k, v, s) { try { (s ? win.sessionStorage : win.localStorage).setItem(k, v); } catch (e) { /* хранилище закрыто — приглашение просто покажется ещё раз */ } },
+    };
+    var firstSeen = Number(store.get('mg-t0', true)) || Date.now();
+    var pages = (Number(store.get('mg-pages', true)) || 0) + 1;
+    store.set('mg-t0', String(firstSeen), true);
+    store.set('mg-pages', String(pages), true);
 
     function goal(name, params) {
       if (!cfg.metrika || typeof win.ym !== 'function') return;
@@ -164,6 +207,14 @@
       });
       if (cfg.policy) out += '<button type="button" class="row cb" data-to="callback">' + ICON.ring + '<span><b>Перезвоните мне</b><small>Оставьте номер — перезвоним</small></span></button>';
       return out;
+    }
+
+    function altRow() {
+      var out = '';
+      [['whatsapp', 'WhatsApp'], ['telegram', 'Telegram'], ['max', 'MAX']].forEach(function (m) {
+        if (cfg[m[0]]) out += '<a href="' + esc(cfg[m[0]]) + '" target="_blank" rel="noopener" data-goal="' + m[0] + '" aria-label="Написать в ' + m[1] + '">' + ICON[m[0]] + '</a>';
+      });
+      return out ? '<div class="alt"><span>или напишите</span>' + out + '</div>' : '';
     }
 
     function mount() {
@@ -186,9 +237,10 @@
             '<label class="ok"><input type="checkbox" name="consent"><span>Согласен на обработку персональных данных по <a href="' + esc(cfg.policy) + '" target="_blank" rel="noopener">политике конфиденциальности</a></span></label>' +
             '<p class="err" role="alert" hidden></p>' +
             '<button class="send" type="submit">Жду звонка</button>' +
+            altRow() +
             '<button type="button" class="back" data-to="menu">Другие способы связи</button>' +
           '</form>' +
-          '<div class="done" data-view="done" role="status" hidden><b>Спасибо!</b><p>Менеджер перезвонит на этот номер.</p>' +
+          '<div class="done" data-view="done" role="status" hidden><b class="dt">Спасибо!</b><p class="dp">Менеджер перезвонит на этот номер.</p>' +
             (cfg.endpoint ? '' : '<p class="demo">Демо: заявка никуда не отправлена.</p>') + '</div>' +
         '</div>';
       doc.body.appendChild(host);
@@ -210,7 +262,7 @@
       views.callback.addEventListener('submit', submit);
       doc.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !panel.hidden) close(); });
       doc.addEventListener('click', function (e) {
-        if (panel.hidden || !host) return;
+        if (panel.hidden || !host || opening) return;
         var path = e.composedPath ? e.composedPath() : [];
         if (path.indexOf(host) === -1 && !(e.target.closest && e.target.closest('[data-mg-callback],[data-mg-contact],a[href="#mg-callback"]'))) close();
       });
@@ -218,7 +270,9 @@
 
     function show(view) {
       for (var k in views) views[k].hidden = k !== view;
-      sr.querySelector('.title').textContent = view === 'callback' ? 'Перезвоним вам' : view === 'done' ? 'Заявка принята' : 'Связаться с нами';
+      var invite = via === 'invite' && view === 'callback';
+      sr.querySelector('.title').textContent = invite ? cfg.inviteTitle : view === 'callback' ? 'Перезвоним вам' : view === 'done' ? 'Заявка принята' : 'Связаться с нами';
+      sr.querySelector('.lead').textContent = invite ? cfg.inviteText : 'Оставьте номер — менеджер перезвонит и ответит на вопросы.';
       var first = views[view].querySelector(view === 'callback' ? 'input[name=phone]' : 'a,button');
       if (first) first.focus();
     }
@@ -226,9 +280,14 @@
     function open(view) {
       mount();
       last = doc.activeElement;
+      via = view === 'invite' ? 'invite' : 'widget';
+      // Сайт может звать open() из своего обработчика клика: тот же клик долетит до документа
+      // и закрыл бы окно как «клик мимо». До конца текущего события закрытие по клику выключено.
+      opening = true;
+      win.setTimeout(function () { opening = false; }, 0);
       panel.hidden = false;
       fab.setAttribute('aria-expanded', 'true');
-      show(view === 'callback' && cfg.policy ? 'callback' : 'menu');
+      show((view === 'callback' || view === 'invite') && cfg.policy ? 'callback' : 'menu');
     }
 
     function close() {
@@ -253,23 +312,59 @@
       if (!form.consent.checked) { fail(form, 'Отметьте согласие на обработку данных — без него мы не можем перезвонить.'); return; }
       var body = buildPayload({
         phone: phone, site: cfg.site, href: win.location.href, utm: utm,
-        clientId: cookie(doc, '_ym_uid'), honeypot: form.website.value,
+        clientId: cookie(doc, '_ym_uid'), honeypot: form.website.value, via: via,
       });
       var btn = form.querySelector('.send');
       btn.disabled = true;
-      function ok() {
+      function ok(resp) {
         btn.disabled = false;
         form.reset();
-        goal('lead_form', { form: 'callback', place: 'widget' });
+        store.set('mg-lead-at', String(Date.now()));
+        goal('lead_form', { form: via === 'invite' ? 'invite' : 'callback', place: 'widget' });
+        var d = doneText(resp);
+        sr.querySelector('.dt').textContent = d.title;
+        sr.querySelector('.dp').textContent = d.text;
         show('done');
       }
-      if (!cfg.endpoint) { win.mgContact.lastPayload = body; ok(); return; }
+      if (!cfg.endpoint) { win.mgContact.lastPayload = body; ok(win.mgContact.demoResponse || {}); return; }
       win.fetch(cfg.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); ok(); })
+        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json().catch(function () { return {}; }); })
+        .then(ok)
         .catch(function () {
           btn.disabled = false;
           fail(form, 'Не получилось отправить.' + (cfg.phone ? ' Позвоните нам: <a href="tel:' + esc(cfg.phone) + '">' + esc(cfg.phoneLabel) + '</a>' : ' Попробуйте ещё раз.'));
         });
+    }
+
+    function scrollRatio() {
+      var el = doc.documentElement;
+      var max = Math.max(el.scrollHeight, doc.body ? doc.body.scrollHeight : 0) - win.innerHeight;
+      return { scrollable: max > win.innerHeight * 0.2, ratio: max > 0 ? (win.scrollY || el.scrollTop) / max : 1 };
+    }
+
+    function tryInvite(exit) {
+      if (!cfg.invite || !cfg.policy) return false;
+      var sc = scrollRatio();
+      var a = doc.activeElement;
+      var due = inviteDue({
+        now: Date.now(), firstSeen: firstSeen, pages: pages, delaySec: cfg.inviteDelay, exit: exit,
+        scrollRatio: sc.ratio, scrollable: sc.scrollable, path: win.location.pathname, skip: cfg.inviteSkip,
+        typing: !!(a && a !== doc.body && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)),
+        panelOpen: !!(panel && !panel.hidden),
+        shownAt: Number(store.get('mg-invite-at')) || 0, leadAt: Number(store.get('mg-lead-at')) || 0,
+      });
+      if (!due) return false;
+      store.set('mg-invite-at', String(Date.now()));
+      open('invite');
+      goal('invite_shown', { place: exit ? 'exit' : 'behavior' });
+      return true;
+    }
+
+    if (cfg.invite) {
+      var timer = win.setInterval(function () { if (tryInvite(false)) win.clearInterval(timer); }, 2000);
+      doc.addEventListener('mouseout', function (e) {
+        if (!e.relatedTarget && e.clientY <= 0 && tryInvite(true)) win.clearInterval(timer);
+      });
     }
 
     win.mgContact = { open: open, close: close, config: cfg };
@@ -282,5 +377,5 @@
     if (doc.body) mount(); else doc.addEventListener('DOMContentLoaded', mount);
   }
 
-  return { readConfig: readConfig, pickUtm: pickUtm, buildPayload: buildPayload, phoneOk: phoneOk, boot: boot };
+  return { readConfig: readConfig, pickUtm: pickUtm, buildPayload: buildPayload, phoneOk: phoneOk, inviteDue: inviteDue, doneText: doneText, boot: boot };
 });

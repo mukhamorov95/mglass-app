@@ -3,7 +3,8 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { sendMessage, type InlineKeyboard } from '@/lib/telegram'
 import { withCors, corsPreflight } from '@/lib/configurator/cors'
 import { parseLead } from '@/lib/configurator/leadPayload'
-import { dealForLead } from '@/lib/configurator/leadDeal'
+import { dealForLead, isCallbackLead } from '@/lib/configurator/leadDeal'
+import { startCallback, type CallbackStatus } from '@/lib/contactWidget/startCallback'
 import { appUrl } from '@/lib/appUrl'
 
 // Заявка с публичного сайта. Путь /api/configurator/ уже открыт в middleware —
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest) {
 
   let leadId: number | null = null
   let deal: { dealId: number; created: boolean } | null = null
+  let callback: CallbackStatus | null = null
   try {
     const svc = createServiceClient()
     // Supabase не бросает исключение на ошибку вставки, а возвращает её —
@@ -66,6 +68,8 @@ export async function POST(req: NextRequest) {
         if (linkErr) console.error('[configurator/lead] site_leads link:', linkErr.message)
       }
     }
+    // «Перезвоните мне» (В2): звоним до уведомления — клиент ждёт звонка, а не сообщения владельцу.
+    if (isCallbackLead(parsed.row.source)) callback = await startCallback(svc, parsed.row.phone, deal?.dealId ?? null)
   } catch {
     // База недоступна — заявку всё равно доставим сообщением, а не потеряем.
   }
@@ -73,9 +77,12 @@ export async function POST(req: NextRequest) {
   const keyboard: InlineKeyboard = []
   if (parsed.config && leadId) keyboard.push([{ text: 'Открыть расчёт', url: appUrl(`/calculator/build?lead=${leadId}`) }])
   if (deal) keyboard.push([{ text: deal.created ? `Сделка №${deal.dealId}` : `Сделка №${deal.dealId} (клиент уже был)`, url: appUrl(`/deal/${deal.dealId}`) }])
-  await notifyOwners(parsed.message, keyboard.length ? keyboard : undefined)
+  const callbackLine = callback?.status === 'calling' ? '\n☎️ АТС уже соединяет менеджера с клиентом'
+    : callback?.status === 'failed' ? '\n⚠️ АТС не смогла позвонить — перезвоните вручную'
+    : callback?.status === 'closed' ? `\n🌙 Вне рабочего времени — клиенту обещано: ${callback.label ?? 'в рабочее время'}` : ''
+  await notifyOwners(parsed.message + callbackLine, keyboard.length ? keyboard : undefined)
 
-  return withCors({ ok: true })
+  return withCors(callback ? { ok: true, callback } : { ok: true })
 }
 
 // Форма живёт на другом домене — браузер шлёт предварительный запрос.
