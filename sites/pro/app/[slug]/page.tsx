@@ -37,9 +37,10 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
   const path = `/${l.slug}`;
   const crumbs = [
     { name: "Душевые перегородки", path: "/" },
-    { name: KIND_LINKS.find((k) => k.href === path)?.label ?? l.h1, path },
+    { name: l.crumb ?? KIND_LINKS.find((k) => k.href === path)?.label ?? l.h1, path },
   ];
-  const works = worksOf(l.workKind);
+  const works = l.works ?? (l.workKind ? worksOf(l.workKind) : []);
+  const isKind = KIND_LINKS.some((k) => k.href === path);
   const others = KIND_LINKS.filter((k) => k.href !== path);
   const from = l.priceKinds ? lowPrice(l.priceKinds) : undefined;
 
@@ -63,7 +64,12 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
             <h1 className="mt-3 text-3xl font-bold leading-[1.08] tracking-tight [text-wrap:balance] sm:text-5xl">{l.h1}</h1>
             <p className="mt-4 max-w-xl text-base leading-relaxed text-ink/80 sm:text-lg">{l.lead}</p>
             <p className="mt-5 text-lg">
-              {from ? (
+              {from && l.heroTurnkey ? (
+                <>
+                  <span className="font-bold tabular-nums">под ключ от {rub(lowTurnkey(l.priceKinds))}</span>{" "}
+                  <span className="text-sm text-muted">изделие без монтажа — от {rub(from)}</span>
+                </>
+              ) : from ? (
                 <>
                   <span className="font-bold tabular-nums">от {rub(from)}</span>{" "}
                   <span className="text-sm text-muted">за изделие, под ключ — от {rub(lowTurnkey(l.priceKinds))}</span>
@@ -96,7 +102,7 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
 
       <section className="py-12 sm:py-16">
         <Container>
-          <SectionTitle sub="Подберём вариант под ваш санузел и бюджет">Какие бывают варианты</SectionTitle>
+          <SectionTitle sub={l.optionsSub ?? "Подберём вариант под ваш санузел и бюджет"}>{l.optionsTitle ?? "Какие бывают варианты"}</SectionTitle>
           <div className={`grid gap-4 sm:grid-cols-2 ${l.options.length % 3 === 0 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
             {l.options.map((o) => (
               <div key={o.title} className="rounded-2xl border border-line bg-card p-5">
@@ -108,7 +114,7 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
         </Container>
       </section>
 
-      {l.priceKinds && <KindPriceTable kinds={l.priceKinds} title="Сколько стоит: примеры размеров" />}
+      {l.priceKinds && !l.noPriceTable && <KindPriceTable kinds={l.priceKinds} title={l.priceTitle ?? "Сколько стоит: примеры размеров"} />}
 
       <QuizSection title="Посчитайте стоимость за минуту" sub="Выберите параметры — покажем цену-ориентир в двух категориях" kind={l.quizKind} opening={l.quizOpening} />
 
@@ -137,7 +143,11 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
       <Steps title="Как мы работаем" items={STEPS} />
       <Faq items={l.faq} />
       <YandexReviews />
-      <KindCards items={others} title="Другие виды душевых" sub="Не тот вариант? Посмотрите соседние — у каждого своя страница с ценами и фото" />
+      {isKind ? (
+        <KindCards items={others} title="Другие виды душевых" sub="Не тот вариант? Посмотрите соседние — у каждого своя страница с ценами и фото" />
+      ) : (
+        <KindCards items={others} title="Виды душевых" sub="У каждого вида своя страница с фото наших работ, ценами и ответами на вопросы" />
+      )}
     </>
   );
 }
