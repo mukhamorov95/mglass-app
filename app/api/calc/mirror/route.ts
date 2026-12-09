@@ -20,11 +20,15 @@ export async function POST(req: NextRequest) {
   if (!b?.width || !b?.height) return NextResponse.json({ full: false, error: 'нужны размеры' }, { status: 400 })
 
   const data = await loadMirrorPricingData(createServiceClient())
-  const { quote, finance, mirrorSource, quantity } = mirrorCost(data, b)
+  const { quote, chain, finance, mirrorSource, quantity } = mirrorCost(data, b)
+  // Наружу — колонки цепочки без разборов estimate: строки себестоимости уже в quote.
+  const { ooo: _ooo, ip: _ip, ...chainCols } = chain
+  void _ooo; void _ip
 
   return NextResponse.json({
     full: true,
     price: { ...quote, mirrorSource, quantity },
+    chain: chainCols,
     finance,
   }, { headers: { 'Cache-Control': 'no-store' } })
 }

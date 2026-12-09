@@ -1,8 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { calcFinancialModel } from '@/lib/pricing/financialModel'
-import { FINANCE_FALLBACK, type Finance } from '@/lib/pricing/pickFinance'
+import { useEffect, useMemo, useState } from 'react'
 import { Mirror3DView } from '@/components/mirror/Mirror3DView'
 import { SINK_MAX_MIRROR_H } from '@/components/mirror/Mirror3D'
 
@@ -21,13 +19,21 @@ export type MirrorCartItem = {
   delivery: number; lift: number; total: number
 }
 
-type Line = { role: string; label: string; qty: number; unit: string; unitPrice: number; total: number; note?: string; contour?: 'aura' | 'front' }
+type Line = { role: string; label: string; qty: number; unit: string; unitPrice: number; total: number; note?: string; contour?: 'aura' | 'front'; own?: boolean }
+type Col = { total: number; perPiece: number }
+// Цепочка цены (lib/mirror/mirrorChain): производство ООО → прайс ООО → себестоимость ИП → розница.
+type Chain = {
+  production: Col; oooPrice: Col | null; ipCost: Col | null; retailTarget: Col | null; retailMin: Col | null
+  retailTargetPct: number; retailMinPct: number; oooTargetPct: number; mgDiscountPct: number
+  at: { price: number; groupMarginPct: number; ipMarginPct: number; groupContribution: number } | null
+}
 type Quote = {
   areaM2: number; perimeterM: number; lightingM: number
   lines: Line[]; hardwareCost: number; glassCost: number; directCost: number
   laborLines?: Line[]; laborCost?: number
   missing: { role: string; label: string; reason: string }[]
   complete: boolean; mirrorSource: string | null; quantity: number
+  chain?: Chain
 }
 
 const RUB = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
@@ -67,18 +73,14 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
   const [lightMode, setLightMode] = useState<'none' | 'aura' | 'front' | 'both'>(model.has_lighting ? 'aura' : 'none')
   const [sides, setSides] = useState({ top: true, bottom: false, left: false, right: false })
   const [voltage, setVoltage] = useState<12 | 24>(24)
-  const [control, setControl] = useState<'none' | 'button' | 'sensor'>('none')
+  const [control, setControl] = useState<'none' | 'button' | 'sensor' | 'wave'>('none')
+  const [substrate, setSubstrate] = useState('')
   const [frame, setFrame] = useState<FrameKind>('none')
 
-  // Маржа и налог по умолчанию приходят с сервера из financial_settings (строка
-  // зеркала). Пока менеджер не правил поле руками, оно следует за настройками.
-  const [margin, setMargin] = useState(String(FINANCE_FALLBACK.marginPct))
-  const [tax, setTax] = useState(String(FINANCE_FALLBACK.taxPct))
-  const [financeSource, setFinanceSource] = useState(FINANCE_FALLBACK.source)
-  // Ref, а не state: ответ может прийти после ручной правки, и замкнутый в эффекте
-  // флаг перезаписал бы число менеджера.
-  const marginTouched = useRef(false)
-  const taxTouched = useRef(false)
+  // Цель маржи розницы (ИП). Пусто — берётся из справочника сметчика (smeta_rates);
+  // налог, менеджер, реализация и партнёр вычитаются сервером явно, отдельного поля нет.
+  const [margin, setMargin] = useState('')
+  const [marginDefault, setMarginDefault] = useState('')
   const [install, setInstall] = useState('0')
   const [delivery, setDelivery] = useState('5000')
   const [lift, setLift] = useState('')
@@ -93,7 +95,9 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
     width: numOr(width), height: numOr(height), quantity: numOr(qty) || 1,
     shape: model.shape, thickness, materialName,
     lightMode, sides, voltage, control, frame,
-  }), [width, height, qty, model.shape, thickness, materialName, lightMode, sides, voltage, control, frame])
+    substratePrice: numOr(substrate) || undefined,
+    retailMarginPct: margin.trim() !== '' ? numOr(margin) : undefined,
+  }), [width, height, qty, model.shape, thickness, materialName, lightMode, sides, voltage, control, frame, substrate, margin])
 
   const paramsKey = JSON.stringify(params)
   const [pricedKey, setPricedKey] = useState('')
@@ -109,14 +113,9 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         signal: ctrl.signal, body: JSON.stringify(params),
       }).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-        .then((res: { full?: boolean; price?: Quote; finance?: Finance }) => {
-          if (res.finance) {
-            const f = res.finance
-            if (!marginTouched.current) setMargin(String(f.marginPct))
-            if (!taxTouched.current) setTax(String(f.taxPct))
-            setFinanceSource(f.source)
-          }
-          if (res.full && res.price) { setQuote(res.price); setPricedKey(key); setState('idle') }
+        .then((res: { full?: boolean; price?: Quote; chain?: Chain }) => {
+          if (res.chain) setMarginDefault(String(res.chain.retailTargetPct))
+          if (res.full && res.price) { setQuote({ ...res.price, chain: res.chain }); setPricedKey(key); setState('idle') }
           else { setQuote(null); setState('error') }
         })
         .catch((e: unknown) => { if ((e as Error)?.name !== 'AbortError') { setQuote(null); setState('error') } })
@@ -124,13 +123,13 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
     return () => { clearTimeout(t); ctrl.abort() }
   }, [params, paramsKey])
 
-  const cost = quote?.directCost ?? 0
-  const m = numOr(margin), tx = numOr(tax)
-  const fin = calcFinancialModel({ directCost: cost, marginPercent: m, taxPercent: tx })
-  const productPrice = fin ? fin.basePrice : 0
+  const chain = quote?.chain
+  // В КП себестоимость продавца — ИП: прайс ООО со скидкой M GLASS.
+  const cost = chain?.ipCost?.total ?? 0
+  const productPrice = chain?.retailTarget?.total ?? 0
   const installN = numOr(install), deliveryN = numOr(delivery), liftN = numOr(lift)
   const discPct = Math.min(100, Math.max(0, numOr(discount)))
-  const usable = !!quote && quote.complete
+  const usable = !!quote && quote.complete && productPrice > 0
   const beforeDisc = (usable ? productPrice : 0) + installN + deliveryN + liftN
   const grand = Math.round(beforeDisc * (1 - discPct / 100))
 
@@ -249,8 +248,8 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
                 </select>
               </div>
               <div><label className={lbl}>Управление</label>
-                <select className={`${fld} font-sans`} value={control} onChange={e => setControl(e.target.value as 'none' | 'button' | 'sensor')}>
-                  <option value="none">Без выключателя</option><option value="button">Кнопка</option><option value="sensor">Сенсор</option>
+                <select className={`${fld} font-sans`} value={control} onChange={e => setControl(e.target.value as 'none' | 'button' | 'sensor' | 'wave')}>
+                  <option value="none">Без выключателя</option><option value="button">Кнопка</option><option value="sensor">Сенсор</option><option value="wave">Взмах руки</option>
                 </select>
               </div>
             </div>
@@ -267,6 +266,10 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
               </button>
             ))}
           </div>
+          {(model.shape === 'circle' || model.shape === 'oval') && (
+            <div className="mt-2"><label className={lbl}>Подложка, ₽ за шт. (пусто — минимум)</label>
+              <input type="number" className={fld} value={substrate} onChange={e => setSubstrate(e.target.value)} placeholder="1500" /></div>
+          )}
           {/* Конструктив, а не пожелание: П-профиль от душевых садится только на 6 мм. */}
           {frame === 'ushape' && thickness !== 6 && (
             <p className="text-[11px] text-[#c2410c] mt-1.5">П-профиль садится только на зеркало 6 мм — выберите 6 мм или другую рамку.</p>
@@ -302,22 +305,47 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
           </div>
           {!!quote?.laborCost && (
             <div className="flex justify-between gap-2">
-              <span className="text-[#6b6b66] min-w-0">Сборка и комплектующие
-                <span className="text-[10.5px] text-[#9a9a95]"> · {quote.laborLines?.map(l => `${l.label}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join(', ')}</span>
+              <span className="text-[#6b6b66] min-w-0">Подложка, комплектующие, упаковка
+                <span className="text-[10.5px] text-[#9a9a95]"> · {quote.laborLines?.filter(l => !l.own).map(l => `${l.label}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join(', ')}</span>
               </span>
               <span className="font-mono whitespace-nowrap">{RUB(quote.laborCost)}</span>
             </div>
           )}
+          {/* Цех на окладе: показываем, чтобы было видно, но в себестоимость заказа не кладём. */}
+          {!!quote && [...quote.lines, ...(quote.laborLines ?? [])].some(l => l.own) && (
+            <div className="text-[10.5px] text-[#9a9a95]">
+              На окладе, не в себестоимости: {[...quote.lines, ...(quote.laborLines ?? [])].filter(l => l.own).map(l => l.label).join(', ')}
+            </div>
+          )}
+
+          {chain && (
+            <div className="mt-1 pt-2 border-t border-[#e4e4e0] space-y-1">
+              {([
+                ['Себестоимость производства (ООО)', chain.production, 'закупка + брак'],
+                ['Цена ООО (B2B)', chain.oooPrice, `маржа ООО ${chain.oooTargetPct}%`],
+                ['Себестоимость ИП M-Glass', chain.ipCost, `B2B −${chain.mgDiscountPct}%`],
+                ['Розница на цели', chain.retailTarget, `маржа ИП ${chain.retailTargetPct}%`],
+                ['Розница на минимуме', chain.retailMin, `маржа ИП ${chain.retailMinPct}%`],
+              ] as const).map(([label, c, hint]) => c && (
+                <div key={label} className="flex justify-between gap-2">
+                  <span className="text-[#6b6b66]">{label} <span className="text-[10.5px] text-[#9a9a95]">· {hint}</span></span>
+                  <span className="font-mono whitespace-nowrap">{RUB(c.total)}{(quote?.quantity ?? 1) > 1 && <span className="text-[10.5px] text-[#9a9a95]"> ({RUB(c.perPiece)}/шт)</span>}</span>
+                </div>
+              ))}
+              {chain.at && (
+                <div className="text-[11px] text-[#6b6b66]">Группе остаётся {RUB(chain.at.groupContribution)} — {chain.at.groupMarginPct}% выручки без НДС (ИП {chain.at.ipMarginPct}%)</div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-2 pt-1">
-            <div><label className={lbl}>Маржа, %</label><input type="number" className={fld} value={margin} onChange={e => { marginTouched.current = true; setMargin(e.target.value) }} /></div>
-            <div><label className={lbl}>Налог, %</label><input type="number" className={fld} value={tax} onChange={e => { taxTouched.current = true; setTax(e.target.value) }} /></div>
+            <div><label className={lbl}>Маржа ИП, %</label><input type="number" className={fld} value={margin} placeholder={marginDefault} onChange={e => setMargin(e.target.value)} /></div>
             <div><label className={lbl}>Монтаж</label><input type="number" className={fld} value={install} onChange={e => setInstall(e.target.value)} /></div>
             <div><label className={lbl}>Доставка</label><input type="number" className={fld} value={delivery} onChange={e => setDelivery(e.target.value)} /></div>
             <div><label className={lbl}>Подъём</label><input type="number" className={fld} value={lift} onChange={e => setLift(e.target.value)} placeholder="0" /></div>
             <div><label className={lbl}>Скидка, %</label><input type="number" className={fld} value={discount} onChange={e => setDiscount(e.target.value)} /></div>
           </div>
-          <div className="text-[11px] text-[#9a9a95]">Маржа и налог по умолчанию: {financeSource}</div>
+          <div className="text-[11px] text-[#9a9a95]">Налог, менеджер, реализация, партнёр и прочие — из ставок сметчика, вычитаются из цены явно.</div>
 
           {usable && <div className="flex justify-between"><span className="text-[#6b6b66]">Цена изделия</span><span className="font-mono font-semibold">{RUB(productPrice)}</span></div>}
           {installN > 0 && <div className="flex justify-between text-[#6b6b66]"><span>Монтаж</span><span className="font-mono">{RUB(installN)}</span></div>}
