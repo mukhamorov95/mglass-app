@@ -31,6 +31,8 @@ export type Landing = {
   priceTitle?: string;
   noPriceTable?: boolean;
   heroTurnkey?: boolean;
+  // Модель 3D-конструктора: кнопка «Собрать в 3D» открывает /3d-proekt сразу на ней.
+  model3d?: string;
   optionsTitle?: string;
   optionsSub?: string;
   quizKind?: KindChoice;
@@ -85,6 +87,7 @@ const sliding = byCaption("Прямая раздвижная, открытый �
 export const LANDINGS: Landing[] = [
   {
     slug: "bez-poddona",
+    model3d: "М1",
     title: "Душевая без поддона со стеклянной перегородкой на заказ в Москве — MGLASS",
     description: `Стеклянная перегородка для душевой без поддона (walk-in) по вашим размерам: закалённое стекло 8 мм, штанга к стене или потолку. От ${rub(lowPrice(["walkin"]))} за изделие, под ключ — от ${rub(lowTurnkey(["walkin"]))}. Москва и область, гарантия ${W} месяцев.`,
     h1: "Душевая без поддона: стеклянная перегородка walk-in на заказ",
@@ -193,6 +196,7 @@ export const LANDINGS: Landing[] = [
   },
   {
     slug: "dver-v-nishu",
+    model3d: "М2",
     title: "Стеклянная душевая дверь в нишу на заказ в Москве — MGLASS",
     description: `Стеклянная дверь для душевой в нише по размеру проёма: распашная или раздвижная, закалённое стекло 8 мм. От ${rub(lowPrice(["niche"]))} за изделие, под ключ — от ${rub(lowTurnkey(["niche"]))}. Москва и область, гарантия ${W} месяцев.`,
     h1: "Стеклянная душевая дверь в нишу по размеру проёма",
@@ -243,6 +247,7 @@ export const LANDINGS: Landing[] = [
   },
   {
     slug: "uglovye",
+    model3d: "М7",
     title: "Угловые душевые ограждения из стекла на заказ в Москве — MGLASS",
     description: `Угловая стеклянная душевая по вашим размерам: распашная или раздвижная дверь, закалённое стекло 8 мм. 900 × 900 мм — от ${rub(lowPrice(["corner"], "swing"))} за изделие, под ключ — от ${rub(lowTurnkey(["corner"]))}. Москва и область, гарантия ${W} месяцев.`,
     h1: "Угловые душевые ограждения из стекла, в том числе 90×90",
@@ -505,6 +510,7 @@ export const getLanding = (slug: string) => LANDINGS.find((l) => l.slug === slug
 // Страницы тем — в меню «Компания» и в подвале.
 export const TOPIC_LINKS = [
   { href: "/ceny", label: "Цены" },
+  { href: "/3d-proekt", label: "3D-проект душевой" },
   { href: "/montazh", label: "Монтаж под ключ" },
   { href: "/steklo-i-profil", label: "Стекло и профиль" },
   { href: "/raboty", label: "Наши работы" },

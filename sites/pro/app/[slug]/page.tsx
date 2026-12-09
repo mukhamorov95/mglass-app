@@ -80,6 +80,11 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <ButtonLink href="#zayavka">Посчитать за минуту</ButtonLink>
+              {l.model3d && (
+                <ButtonLink href={`/3d-proekt?model=${encodeURIComponent(l.model3d)}`} variant="light">
+                  Собрать в 3D
+                </ButtonLink>
+              )}
               <div className="hidden sm:block">
                 <ButtonLink href={SITE.phone.href} variant="light">
                   {SITE.phone.display}
