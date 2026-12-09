@@ -1,3 +1,11 @@
+## Задача (09.12): сметчик B2B/B2C в списке ИИ-агентов + общая база знаний + автообучение
+- Реестр: агент `smetchik` (по вызову, Claude во вкладке через коннектор) — `lib/agents/registry.ts`; отчёты на экран из smeta_estimate/smeta_ask/smeta_learn (`lib/mcp/smetaKnowledgeTools.ts`).
+- База: раздел «Сметы» (`category='smeta'`) в `ai_knowledge`, код `lib/smeta/knowledge.ts`. Миграция `20261218_ai_knowledge_smeta.sql` применена (категория + запрет for_bot для smeta).
+- Где действует: deal_brief (`smeta_rules`), инструмент `smeta_rules`, ассистент менеджера/разбор звонков (for_assistant), сканер дизайн-проектов. Иван и черновик КП для клиента — нет.
+- Автообучение (решение владельца 09.12, вариант A): `smeta_learn` из вкладки — сразу; ответы менеджеров на вопросы сметчика и правки черновика КП сметчика (`learnFromKpEdit` в PATCH /api/kp) → «Чего не знает» на /ai/knowledge, правило после «да».
+- Инструкция: `docs/smetchik/AGENT.md`. Тесты `__tests__/smeta/knowledge.test.ts`; 4666 зелёных, tsc 0.
+Следующий шаг: во вкладке сметчика сказать «перенеси свои правила в программу» (smeta_learn по каждому).
+
 ## Задача (09.12): три сайта рядом и своя надстройка связи «как Envybox»
 - Сравнение зеркал, mglass.pro и перегородки.рф (HTML, карты сайтов, Метрика за 30 дней из `marketing_daily_stats`)
   и маршрут своей надстройки → `docs/sites/CONTACT_WIDGET_ROUTE.md` (В1–В5, решения Р0–Р5).

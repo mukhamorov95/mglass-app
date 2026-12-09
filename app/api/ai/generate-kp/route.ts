@@ -84,7 +84,7 @@ ${context ? `\nКонтекст: ${context}` : ''}
       model: AI_MODELS.smart,
       max_tokens: 2048,
       system: 'Ты — специалист по продажам компании MGlass. Пишешь коммерческие предложения чётко и профессионально.'
-        + salesRulesBlock(await loadAssistantKnowledge(createServiceClient()), 'по ней — состав, условия, формулировки КП; суммы — только из расчёта'),
+        + salesRulesBlock(await loadAssistantKnowledge(createServiceClient(), { exclude: ['smeta'] }), 'по ней — состав, условия, формулировки КП; суммы — только из расчёта'),
       messages: [{ role: 'user', content: prompt }],
     })
 
