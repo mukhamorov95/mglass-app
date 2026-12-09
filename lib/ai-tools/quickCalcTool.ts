@@ -13,7 +13,7 @@
 // Used by: proposal-engineer-agent / create-commercial-proposal skill
 // Declared in: ai/tools/tool-registry.ts (key: 'quickCalc')
 
-import { quickCalc, type CalcType, type CalcOptions } from '../quickCalc'
+import { quickCalc, LOFT_QUICK_DISABLED, type CalcType, type CalcOptions } from '../quickCalc'
 
 // ─── Supported product types ──────────────────────────────────────────────────
 // Mirrors CalcType from lib/quickCalc.ts.
@@ -184,6 +184,13 @@ export async function runQuickCalcTool(
     warnings.push('Размеры менее 200 мм — проверьте минимальный заказ.')
   }
 
+  if (input.product_type === 'loft' && LOFT_QUICK_DISABLED) {
+    return {
+      ...baseResponse, ok: false, calculation: null, missing_data: [], warnings,
+      errors: [{ code: 'LOFT_QUICK_DISABLED', message: 'Быстрый расчёт лофта отключён: он занижал цену в разы. Перегородку — полной сметой (калькулятор лофта или сметчик).' }],
+    }
+  }
+
   // Run calculation
   let raw: Awaited<ReturnType<typeof quickCalc>>
   try {
@@ -216,6 +223,13 @@ export async function runQuickCalcTool(
         code:    'CALC_RETURNED_NULL',
         message: `Расчёт для ${input.product_type} не дал результата. Возможно, отсутствует материал или настройки цен в справочнике.`,
       }],
+    }
+  }
+
+  if (raw.incomplete && raw.incomplete.length > 0) {
+    return {
+      ...baseResponse, ok: false, calculation: null, missing_data: raw.incomplete, warnings,
+      errors: [{ code: 'COST_INCOMPLETE', message: `Себестоимость неполная — цену клиенту не называть: ${raw.incomplete.join('; ')}` }],
     }
   }
 

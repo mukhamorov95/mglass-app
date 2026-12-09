@@ -46,6 +46,8 @@ function toLightingComponent(row: LightingRow): MirrorLightingComponent {
 
 export type CalcType = 'mirror' | 'loft' | 'shower'
 
+export const LOFT_QUICK_DISABLED = true
+
 export type CalcOptions = {
   hasLighting?: boolean
   buttonType?: 'none' | 'sensor' | 'wave'
@@ -73,6 +75,9 @@ export type QuickCalcResult = {
   margin: number
   serviceLines?: Array<{ name: string; total: number }>
   warnings?: string[]
+  // Строки себестоимости, которых нет в справочнике. Непусто — цена занижена: клиенту
+  // её не называют (P0 аудита сметчика, 09.12.2026), инструменты агентов отдают ok=false.
+  incomplete?: string[]
 }
 
 function db() {
@@ -332,6 +337,7 @@ export async function quickCalc(
       margin:       result.margin,
       serviceLines: result.serviceLines,
       warnings:     mirrorWarnings.length > 0 ? mirrorWarnings : undefined,
+      incomplete:   result.missing.length > 0 ? result.missing : undefined,
     }
   }
 
@@ -399,6 +405,10 @@ export async function quickCalc(
   }
 
   if (type === 'loft') {
+    // Отключено 09.12.2026 (P0 аудита сметчика): берёт первое попавшееся стекло, отход 0,
+    // без фурнитуры — перегородку 2000×2700 из 3 секций считал за 2 829 ₽. Пока не
+    // переписан на смету, быстрой цены лофта нет: null = «не посчитано» во всех вызовах.
+    if (LOFT_QUICK_DISABLED) return null
     const cfg = pickSettings(settings)
     if (!cfg) return null
     const glassMat = materials.find(m => m.category === 'стекло') ?? null

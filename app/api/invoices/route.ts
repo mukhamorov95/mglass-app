@@ -7,6 +7,7 @@ import { canonicalOrderIds, orderSetKey } from '@/lib/b2b/invoiceRegistry'
 import { readPaged } from '@/lib/money/paged'
 import { attachInvoicePayments, asInvoiceRows } from '@/lib/money/invoicePayments'
 import { syncInvoiceStatus } from '@/lib/money/invoiceManualPayment'
+import { b2bOrderMargin, gateMessage, loadSmetaRates } from '@/lib/smeta'
 import { invoiceChanges, loadInvoicesWithOrders, overlapMessage, overlappingOpen } from '@/lib/money/invoiceSync'
 
 // Реестр счетов: список / регистрация счёта / смена статуса оплаты.
@@ -167,6 +168,26 @@ export async function POST(req: Request) {
     })
   }
 
+  // Защита от минуса (09.12.2026): новый счёт по заказу ниже переменной себестоимости или
+  // с несогласованной тонкой маржой не выпускается. Исключение — владелец. Уже выпущенный
+  // счёт (ветка выше) не трогаем: он у клиента.
+  if (!isOwnerRole(a.role)) {
+    const { data: priced, error: pErr } = await svc.from('b2b_orders')
+      .select('id, custom_number, items, notes, total_after_discount, total_sale_inc_vat').in('id', order_ids)
+    if (pErr) return NextResponse.json({ error: `Заказы не прочитались: ${pErr.message}` }, { status: 500 })
+    const { rates } = await loadSmetaRates(svc, 'ooo')
+    for (const o of priced ?? []) {
+      const ref = `Заказ ${String(o.custom_number ?? '').trim() || `#${o.id}`}`
+      const price = Number(o.total_after_discount) || Number(o.total_sale_inc_vat) || 0
+      const g = b2bOrderMargin(o.items, price, rates)
+      if (g?.level === 'below_cost') return NextResponse.json({ error: gateMessage(ref, g) }, { status: 409 })
+      const approval = parseNotesObj(o.notes).price_approval as { needed?: boolean; resolution?: string | null } | undefined
+      if (approval?.needed && approval.resolution !== 'approved') {
+        return NextResponse.json({ error: `${ref}: цена ждёт согласования (тонкая маржа) — счёт после отметки в «Согласовать цену».` }, { status: 409 })
+      }
+    }
+  }
+
   // Заказ — не больше чем в одном неоплаченном счёте: иначе долг клиента задваивается.
   const hits = overlappingOpen(order_ids, related.map(r => ({
     id: r.id, invoice_no: String(r.invoice_no ?? r.id), order_ids: r.order_ids ?? [], status: r.status, derivedStatus: r.derivedStatus,
@@ -248,4 +269,10 @@ export async function PATCH(req: Request) {
     if (!synced.ok) return NextResponse.json({ error: synced.error }, { status: synced.status })
   }
   return NextResponse.json({ ok: true })
+}
+
+function parseNotesObj(notes: unknown): Record<string, unknown> {
+  if (notes && typeof notes === 'object') return notes as Record<string, unknown>
+  if (typeof notes !== 'string' || !notes) return {}
+  try { const p = JSON.parse(notes); return p && typeof p === 'object' ? p as Record<string, unknown> : {} } catch { return {} }
 }
