@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
+import { objectStorageEnabled, putObject, resolveFileUrl, deleteObject } from '@/lib/storage/objectStorage'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-// Файлы сделки (чертёж и пр.). Загрузка сервис-клиентом в bucket kp-photos/deal/, ссылка
-// в deal_files. Скоуп — как /api/deals: requireDealActor + canSeeDeal.
+// Файлы сделки (чертёж и пр.). Загрузка — в закрытый бакет Yandex Object Storage (в deal_files
+// ключ `yos:…`, наружу — подписанная ссылка); пока он не настроен — как раньше, kp-photos/deal/. Скоуп — как /api/deals: requireDealActor + canSeeDeal.
 const MAX = 20 * 1024 * 1024
 const OK = (t: string) => t.startsWith('image/') || t === 'application/pdf'
 
@@ -31,7 +32,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { data } = await g.svc.from('deal_files')
     .select('id, kind, url, name, uploaded_by_name, created_at')
     .eq('deal_id', g.dealId).order('created_at', { ascending: false })
-  return NextResponse.json({ files: data ?? [] }, { headers: { 'Cache-Control': 'no-store' } })
+  const files = await Promise.all((data ?? []).map(async f => ({ ...f, url: await resolveFileUrl(f.url as string) })))
+  return NextResponse.json({ files }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -48,16 +50,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const ext = (file.name.split('.').pop() || 'bin').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'bin'
   const path = `deal/${g.dealId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
   const buf = Buffer.from(await file.arrayBuffer())
-  const up = await g.svc.storage.from('kp-photos').upload(path, buf, { contentType: file.type, upsert: true })
-  if (up.error) return NextResponse.json({ error: up.error.message }, { status: 500 })
-  const { data: pub } = g.svc.storage.from('kp-photos').getPublicUrl(path)
+  let stored: string
+  if (objectStorageEnabled()) {
+    try { stored = await putObject(path, buf, file.type) }
+    catch (e) { return NextResponse.json({ error: `Хранилище не приняло файл: ${(e as Error).message}` }, { status: 502 }) }
+  } else {
+    const up = await g.svc.storage.from('kp-photos').upload(path, buf, { contentType: file.type, upsert: true })
+    if (up.error) return NextResponse.json({ error: up.error.message }, { status: 500 })
+    stored = g.svc.storage.from('kp-photos').getPublicUrl(path).data.publicUrl
+  }
 
   const { data, error } = await g.svc.from('deal_files').insert({
-    deal_id: g.dealId, kind, url: pub.publicUrl, name: file.name,
+    deal_id: g.dealId, kind, url: stored, name: file.name,
     uploaded_by: g.actor.userId, uploaded_by_name: g.actor.name,
   }).select('id').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ ok: true, id: data.id, url: pub.publicUrl })
+  return NextResponse.json({ ok: true, id: data.id, url: await resolveFileUrl(stored) })
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -66,7 +74,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (g.err) return g.err
   const b = await req.json().catch(() => ({})) as { file_id?: number }
   if (!b.file_id) return NextResponse.json({ error: 'file_id обязателен' }, { status: 400 })
-  const { error } = await g.svc.from('deal_files').delete().eq('id', b.file_id).eq('deal_id', g.dealId)
+  const { data: gone, error } = await g.svc.from('deal_files').delete().eq('id', b.file_id).eq('deal_id', g.dealId).select('url')
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  for (const r of gone ?? []) await deleteObject(r.url as string).catch(() => {})
   return NextResponse.json({ ok: true })
 }
