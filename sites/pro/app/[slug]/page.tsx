@@ -97,7 +97,7 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
       <section className="py-12 sm:py-16">
         <Container>
           <SectionTitle sub="Подберём вариант под ваш санузел и бюджет">Какие бывают варианты</SectionTitle>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className={`grid gap-4 sm:grid-cols-2 ${l.options.length % 3 === 0 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
             {l.options.map((o) => (
               <div key={o.title} className="rounded-2xl border border-line bg-card p-5">
                 <h3 className="font-semibold">{o.title}</h3>
