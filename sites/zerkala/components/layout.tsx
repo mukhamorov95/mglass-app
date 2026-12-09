@@ -209,8 +209,9 @@ export function MobileActionBar() {
           </div>
         </details>
       )}
-      <a href="#zayavka" className="flex min-h-12 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
-        Рассчитать
+      {/* С виджетом кнопка открывает его форму «Перезвоните мне» (как в демо, одобренном 09.12); не загрузился — ведёт к заявке */}
+      <a href="#zayavka" data-mg-callback={SITE.contactWidget ? "" : undefined} className="flex min-h-12 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
+        {SITE.contactWidget ? "Перезвоните" : "Рассчитать"}
       </a>
     </div>
   );
