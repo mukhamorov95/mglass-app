@@ -3,7 +3,8 @@
    docs/sites/CONTACT_WIDGET_ROUTE.md. Подключение одной строкой:
    <script src="https://app.mglass.pro/w/contact.js" data-site="zerkala" data-phone="+7…" async></script>
    Без data-endpoint заявка уходит в приложение; data-endpoint="" — демо, заявка никуда не уходит.
-   data-invite="on" — всплывающее приглашение по поведению (этап В3), текст — data-invite-title/-text. */
+   data-invite="on" — всплывающее приглашение по поведению (этап В3), текст — data-invite-title/-text,
+   фото сверху — data-invite-image (https:// или /путь) и data-invite-image-alt. */
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -21,7 +22,7 @@
   function phoneOk(s) { var n = digits(s); return n >= 10 && n <= 15; }
   function link(v) {
     v = clean(v, 500);
-    return /^https:\/\/[^\s"'<>]+$/.test(v) || /^\/[\w\-/]*$/.test(v) ? v : '';
+    return /^https:\/\/[^\s"'<>]+$/.test(v) || (/^\/[\w\-./]*$/.test(v) && v.indexOf('..') < 0) ? v : '';
   }
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -48,6 +49,8 @@
       inviteDelay: Math.min(600, Math.max(3, parseInt(ds.inviteDelay, 10) || 30)),
       inviteTitle: clean(ds.inviteTitle, 80) || 'Посчитаем стоимость по вашим размерам',
       inviteText: clean(ds.inviteText, 200) || 'Оставьте телефон — менеджер перезвонит, уточнит задачу и назовёт цену.',
+      inviteImage: link(ds.inviteImage),
+      inviteImageAlt: clean(ds.inviteImageAlt, 160),
       inviteSkip: clean(ds.inviteSkip, 300).split(',').map(function (s) { return s.trim(); }).filter(function (s) { return /^\/[\w\-/]*$/.test(s); }),
     };
   }
@@ -129,6 +132,7 @@
     '@keyframes up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
     '[hidden]{display:none!important}',
     '.head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px}',
+    '.pic{display:block;width:calc(100% + 28px);max-width:none;height:170px;margin:-14px -14px 12px;object-fit:cover;border-radius:19px 19px 0 0;background:#f5f5f3}',
     '.title{font-weight:700;font-size:16px}',
     '.x{width:34px;height:34px;border:0;border-radius:50%;background:#f5f5f3;color:#111110;cursor:pointer;display:flex;align-items:center;justify-content:center}',
     '.x .i{width:18px;height:18px}',
@@ -161,6 +165,7 @@
     '.done .demo{margin-top:10px;font-size:12px;color:#6b6b66}',
     '@media (max-width:767px){:host{right:12px;bottom:12px}',
     '.panel{position:fixed;left:12px;right:12px;bottom:12px;width:auto;max-width:none}',
+    '.pic{height:130px}',
     ':host([data-mobile=bar]) .fab{display:none}}',
   ].join('');
 
@@ -228,6 +233,7 @@
       sr.innerHTML = '<style>' + CSS + '</style>' +
         '<button type="button" class="fab" aria-label="Связаться с нами" aria-expanded="false">' + ICON.chat + '</button>' +
         '<div class="panel" role="dialog" aria-label="Связаться с нами" hidden>' +
+          (cfg.inviteImage ? '<img class="pic" alt="' + esc(cfg.inviteImageAlt) + '" hidden>' : '') +
           '<div class="head"><span class="title">Связаться с нами</span><button type="button" class="x" aria-label="Закрыть">' + ICON.close + '</button></div>' +
           '<div data-view="menu">' + rows() + '</div>' +
           '<form data-view="callback" novalidate hidden>' +
@@ -273,6 +279,9 @@
       var invite = via === 'invite' && view === 'callback';
       sr.querySelector('.title').textContent = invite ? cfg.inviteTitle : view === 'callback' ? 'Перезвоним вам' : view === 'done' ? 'Заявка принята' : 'Связаться с нами';
       sr.querySelector('.lead').textContent = invite ? cfg.inviteText : 'Оставьте номер — менеджер перезвонит и ответит на вопросы.';
+      // Фото грузится только при первом показе приглашения: остальным посетителям оно не нужно.
+      var pic = sr.querySelector('.pic');
+      if (pic) { pic.hidden = !invite; if (invite && !pic.getAttribute('src')) pic.src = cfg.inviteImage; }
       var first = views[view].querySelector(view === 'callback' ? 'input[name=phone]' : 'a,button');
       if (first) first.focus();
     }
