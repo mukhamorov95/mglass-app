@@ -550,7 +550,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'smeta_estimate',
     title: 'Смета по сделке → черновик КП',
-    description: 'Сметчик отдаёт себестоимость по строкам, цену считает приложение формулой сметчика от ИП (розница): цена = себестоимость / (1 − маржа − налог − проценты чека), цель 40%, минимум 30%, брак по ставке. Цену не называй сам — бери из ответа. lines: позиция КП (item) + статья (label) + сумма как платим (amount) + группа (product | install | delivery). Монтаж и доставка — отдельные позиции с названиями «Монтаж…» и «Доставка…»: договор делит сумму по названиям. own: true — своя операция цеха на окладе (видна, в цену не идёт). items_meta: описание, размеры, количество для позиций КП. make_kp: true — создать черновик КП в сделке на менеджера сделки; менеджер проверяет и отправляет.',
+    description: 'Сметчик отдаёт себестоимость по строкам, цену считает приложение формулой сметчика от ИП (розница): цена = себестоимость / (1 − маржа − налог − проценты чека), цель 40%, минимум 30%, брак по ставке. Цену не называй сам — бери из ответа. lines: позиция КП (item) + статья (label) + сумма как платим (amount) + группа (product | install | delivery). Монтаж и доставка — отдельные позиции с названиями «Монтаж…» и «Доставка…»: договор делит сумму по названиям. own: true — своя операция цеха на окладе (видна, в цену не идёт). defect_included: true — брак уже в сумме (строка из factory_cost с этим флагом, изделие у ООО): второй раз не начисляется. items_meta: описание, размеры, количество для позиций КП. make_kp: true — создать черновик КП в сделке на менеджера сделки; менеджер проверяет и отправляет.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -561,7 +561,7 @@ export const TOOLS: ToolDef[] = [
             type: 'object',
             properties: {
               item: { type: 'string' }, label: { type: 'string' }, amount: { type: 'number' },
-              group: { type: 'string', enum: ['product', 'install', 'delivery'] }, own: { type: 'boolean' }, how: { type: 'string' },
+              group: { type: 'string', enum: ['product', 'install', 'delivery'] }, own: { type: 'boolean' }, defect_included: { type: 'boolean' }, how: { type: 'string' },
             },
             required: ['item', 'label', 'amount'],
           },
@@ -580,7 +580,7 @@ export const TOOLS: ToolDef[] = [
       const lines: SmetaLineInput[] = (a.lines as Record<string, unknown>[]).map(l => ({
         item: String(l.item ?? ''), label: String(l.label ?? ''), amount: Number(l.amount),
         group: (['product', 'install', 'delivery'] as const).find(g => g === l.group),
-        own: l.own === true, how: str(l.how, 300) ?? undefined,
+        own: l.own === true, defectIncluded: l.defect_included === true, how: str(l.how, 300) ?? undefined,
       }))
       const meta = (a.items_meta && typeof a.items_meta === 'object' ? a.items_meta : {}) as ItemMeta
       try {

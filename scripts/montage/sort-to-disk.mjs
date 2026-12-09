@@ -149,6 +149,10 @@ async function ingest(dir, { partial = false } = {}) {
   const chatId = /supergroup|channel/.test(data.type ?? '') ? Number(`-100${data.id}`) : -Number(data.id)
 
   const rows = [], skipped = {}, missing = [], partialFiles = []
+  // Бригадир сначала пишет сообщение с номером заказа, а кадры шлёт ответом на него:
+  // номер берём из подписи кадра, иначе из сообщения по reply_to_message_id.
+  const textById = new Map((data.messages ?? []).map(m => [m.id, captionOf(m)]))
+  const numberOf = text => (text.match(/[#№]\s*(\d{3,6}(?:-\d{1,2})?)/) ?? [])[1] ?? null
   for (const m of data.messages ?? []) {
     if (m.type !== 'message') continue
     const media = mediaOf(m)
@@ -171,7 +175,7 @@ async function ingest(dir, { partial = false } = {}) {
       export_path: media.rel,
       sender: m.from ?? null,
       caption_raw: caption || null,
-      order_number: (caption.match(/[#№]\s*(\d{3,6}(?:-\d{1,2})?)/) ?? [])[1] ?? null,
+      order_number: numberOf(caption) ?? numberOf(textById.get(m.reply_to_message_id) ?? ''),
       taken_at: new Date(Number(m.date_unixtime) * 1000).toISOString(),
       width: m.width ?? null,
       height: m.height ?? null,
@@ -190,8 +194,22 @@ async function ingest(dir, { partial = false } = {}) {
     added += ins?.length ?? 0
   }
 
+  // Строки, пойманные ботом раньше (до чтения ответа на сообщение), стоят без номера —
+  // дописываем номер из экспорта, чужой номер не перезаписываем.
+  const idsByNumber = new Map()
+  for (const r of rows) if (r.order_number) idsByNumber.set(r.order_number, [...(idsByNumber.get(r.order_number) ?? []), r.tg_message_id])
+  let numbered = 0
+  for (const [num, ids] of idsByNumber) {
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data: upd, error } = await sb.from('montage_media').update({ order_number: num })
+        .eq('tg_chat_id', chatId).in('tg_message_id', ids.slice(i, i + 200)).is('order_number', null).select('id')
+      if (error) throw new Error(error.message)
+      numbered += upd?.length ?? 0
+    }
+  }
+
   console.log(`экспорт «${data.name}»: кадров ${rows.length} (фото ${rows.filter(r => r.kind === 'photo').length}, видео ${rows.filter(r => r.kind === 'video').length})`)
-  console.log(`  новых строк: ${added}, уже были (пойманы ботом или прошлым импортом): ${rows.length - added}`)
+  console.log(`  новых строк: ${added}, уже были (пойманы ботом или прошлым импортом): ${rows.length - added}, дописан номер заказа: ${numbered}`)
   if (missing.length) console.log(`  в result.json есть, файла в папке нет: ${missing.length} — например ${missing[0]}`)
   if (partialFiles.length) console.log(`  ещё докачиваются (размер не совпал): ${partialFiles.length} — возьмёт следующий ingest`)
   const sk = Object.entries(skipped)
