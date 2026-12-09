@@ -26,6 +26,7 @@ import { readPaged } from '@/lib/money/paged'
 import { queueCounts, queueTotal, type Count, type QueueSnapshot } from '@/lib/accounting/queue'
 import { ACCOUNTING_GROUPS, groupOfTab, tabItem } from '@/lib/accounting/sections'
 import PostingRulesTab from '@/components/accounting/PostingRulesTab'
+import MoneyMonthCards from '@/components/accounting/MoneyMonthCards'
 import { MEM_KEYS, safeMonth, safeTab, safeUnit } from '@/lib/accounting/screenMemory'
 import { fundPlan, parsePlan } from '@/lib/accounting/fundPlan'
 import { writeFailure } from '@/lib/rlsWrite'
@@ -510,6 +511,7 @@ export default function AccountingPage() {
 
         {tab === 'odds' && !loadErr && (
           <div>
+            <MoneyMonthCards entries={entries} month={month} unit={unit} onUnit={setUnit} />
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <button onClick={() => setMonth(shiftMonth(month, -1))} className="px-2.5 py-1 rounded-md border border-[#e4e4e0] text-[13px]">←</button>
