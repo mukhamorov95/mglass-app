@@ -432,7 +432,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
             ))}
           </div>
           {view === 'scheme' && (
-            <MountingScheme model={model} dims={dims} thickness={THICKNESS} variant={mVariant} finishHex={finish.hex} />
+            <MountingScheme model={model} dims={dims} thickness={THICKNESS} variant={mVariant} finishHex={finish.hex} choice={hwChoice} />
           )}
           <div ref={sceneRef} className={`bg-[#fafaf9] border border-[#e4e4e0] rounded-xl p-3 ${view === '3d' ? '' : 'hidden'}`}>
             {view === '3d' && <Partition3DView model={model} dims={dims} thickness={THICKNESS}
