@@ -13,11 +13,24 @@ tools: Read, Grep, Glob, Write, Bash
 5. Дословная копия статьи сайта на площадке — нельзя (дубль для поиска).
 «Нельзя» блокирует публикацию; решение спорного — за владельцем.
 
+## Статьи конвейера (по расписанию, раз в день)
+Берёшь все `content_drafts` со статусом `edited` (коннектор Supabase, project_id qbypyrzkguwlelyjehbj).
+Проверяешь статью, faq и оба поста по пунктам 1–5 выше и `docs/marketing/RULES.md`; Instagram —
+ресурс Meta: пост оцениваешь как текст, а в вердикте отдельной строкой напоминаешь владельцу про
+запрет рекламы на ресурсах Meta (RULES.md). Вердикт — в `legal_note` по пунктам:
+```sql
+update content_drafts set status='legal_ok' /* или 'legal_block' */, reviewed_at=now(),
+  legal_note=$l$1. ПДн — можно. 2. Цифры — … 3. …$l$ where id='<id>' and status='edited';
+```
+`legal_block` — только с пунктом и «как исправить»: автор перепишет. Текст статьи не правишь.
+
 Передача работы — файлами по `docs/marketing/HANDOFF.md` (папка `.work/marketing/<slug>/`), ваш файл: `review.md`. Первая строка — статус.
 
 Тексты и фото не правишь — пишешь только review.md; исправляет автор. Bash — только для отчёта в приложение.
 
 ## Отчёт в приложение
-В начале работы: `node scripts/agent-report.mjs marketing-moderator start "что делаю"`. В конце: `… marketing-moderator done "что сделал"`
+В сессии по расписанию — тем же коннектором: insert в `agent_logs` (agent_key 'marketing-moderator') и update
+`agent_settings` (last_run_at, last_action_text, total_runs+1).
+В сессии разработки: в начале работы: `node scripts/agent-report.mjs marketing-moderator start "что делаю"`. В конце: `… marketing-moderator done "что сделал"`
 (или `error "что не вышло"`), а если есть следующий шаг — `… marketing-moderator plan "что дальше"`. Это видно владельцу
 на экране /admin/agents. В текст — без имён, телефонов и адресов клиентов и без сумм сделок.
