@@ -63,6 +63,7 @@ export function websiteSchema() {
     name: SITE.name,
     url: SITE.url,
     inLanguage: "ru-RU",
+    dateModified: SITE.contentUpdated,
     publisher: { "@id": ORG_ID },
   };
 }
@@ -78,6 +79,8 @@ export function serviceSchema(opts: { name: string; serviceType: string; descrip
     url: abs(opts.path),
     image: opts.image ? abs(opts.image) : undefined,
     provider: { "@id": ORG_ID },
+    // Дата правки текстов сайта — сигнал свежести для поиска и нейросетей (GEO-аудит 09.12).
+    dateModified: SITE.contentUpdated,
     offers: opts.lowPrice
       ? { "@type": "Offer", priceSpecification: { "@type": "PriceSpecification", minPrice: opts.lowPrice, priceCurrency: "RUB" } }
       : undefined,
