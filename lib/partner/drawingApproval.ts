@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { movedFileTime } from '@/lib/storage/movedFiles'
 
 // Решение партнёра по чертежу (notes.drawing_approval) никто не сбрасывает: менеджер или
 // цех загружают новый файл поверх (order-drawings/<id>.<ext>, upsert), а решение остаётся.
@@ -53,7 +54,8 @@ export async function drawingUploadedAt(svc: SupabaseClient, drawingUrl: string)
     return null
   }
   const obj = (data ?? []).find(f => f.name === name)
-  if (!obj) return null
+  // Нет в Supabase — значит, крон storage-move перевёз его в Облако.
+  if (!obj) return movedFileTime('b2b-attachments', path).catch(() => null)
   return latest(obj.updated_at, obj.created_at, (obj.metadata as { lastModified?: string } | null)?.lastModified)
 }
 

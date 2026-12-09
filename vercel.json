@@ -164,6 +164,10 @@
       "schedule": "*/20 * * * *"
     },
     {
+      "path": "/api/cron/storage-move",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/api/cron/marketing-daily-stats",
       "schedule": "40 2 * * *"
     },

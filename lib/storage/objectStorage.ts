@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 // Файлы приложения в Yandex Object Storage (решение владельца 09.12.2026). Только сервер: ключи из env.
@@ -48,4 +48,22 @@ export async function deleteObject(url: string): Promise<void> {
   if (!isObjectStorageRef(url)) return
   const { client, bucket } = s3()
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: url.slice(PREFIX.length) }))
+}
+
+// Есть ли объект и какой он: размер и время записи. null — объекта нет.
+export async function headObject(key: string): Promise<{ size: number; modified: string | null } | null> {
+  const { client, bucket } = s3()
+  try {
+    const r = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+    return { size: Number(r.ContentLength ?? 0), modified: r.LastModified ? r.LastModified.toISOString() : null }
+  } catch (e) {
+    const code = (e as { name?: string; $metadata?: { httpStatusCode?: number } })
+    if (code.name === 'NotFound' || code.$metadata?.httpStatusCode === 404) return null
+    throw e
+  }
+}
+
+export async function signedKeyUrl(key: string, ttlSec: number): Promise<string> {
+  const { client, bucket } = s3()
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: ttlSec })
 }
