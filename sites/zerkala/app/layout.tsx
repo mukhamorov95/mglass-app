@@ -3,6 +3,7 @@ import Script from "next/script";
 import { Manrope } from "next/font/google";
 import { Footer, Header, MobileActionBar } from "@/components/layout";
 import { Tracking } from "@/components/Tracking";
+import { ContactWidget } from "@/components/ContactWidget";
 import { JsonLd } from "@/components/ui";
 import { organizationSchema, websiteSchema } from "@/lib/seo";
 import { SITE, assertLaunchReady } from "@/lib/site";
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <MobileActionBar />
         <JsonLd data={[organizationSchema(), websiteSchema()]} />
         <Tracking metrikaId={SITE.metrikaId} />
+        <ContactWidget />
         {SITE.envyboxCode && (
           <>
             <link rel="stylesheet" href="https://cdn.envybox.io/widget/cbk.css" />

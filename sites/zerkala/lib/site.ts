@@ -155,6 +155,12 @@ export const SITE = {
   // Виджет Envybox (обратный звонок + чат), как на mglass.pro. Пусто — виджета нет: код
   // виджета для этого домена и маршрут его сделок в amo выбирает владелец.
   envyboxCode: process.env.NEXT_PUBLIC_ENVYBOX_CODE || "",
+  // Свой виджет связи вместо Envybox (app.mglass.pro/w/contact.js, docs/sites/CONTACT_WIDGET_ROUTE.md):
+  // «Перезвоните мне» → сделка в CRM приложения и звонок АТС очереди менеджеров, всплывающее окно.
+  // Владелец 09.12.2026: «Да, конечно, ставь на сайт зеркал». Собрать без виджета — NEXT_PUBLIC_CONTACT_WIDGET=off.
+  contactWidget: process.env.NEXT_PUBLIC_CONTACT_WIDGET !== "off",
+  // Заявки виджета уходят в приложение только из боевой сборки (build:static); локально — демо, без звонка и Telegram.
+  contactWidgetLive: process.env.STATIC_EXPORT === "1",
   yandexVerification: process.env.NEXT_PUBLIC_YANDEX_VERIFICATION || "",
   // Цены «от» (content/prices.generated.ts, считает движок приложения). Включены 08.12 по
   // «да» владельца на цифры; новые цифры после пересчёта — снова через его «да».
