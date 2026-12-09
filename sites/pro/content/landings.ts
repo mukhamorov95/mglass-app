@@ -507,6 +507,9 @@ export const TOPIC_LINKS = [
   { href: "/ceny", label: "Цены" },
   { href: "/montazh", label: "Монтаж под ключ" },
   { href: "/steklo-i-profil", label: "Стекло и профиль" },
+  { href: "/raboty", label: "Наши работы" },
+  { href: "/otzyvy", label: "Отзывы" },
+  { href: "/vopros", label: "Вопросы и ответы" },
 ];
 
 // Все виды душевых одной строкой: главная («Какую душевую выбрать»), меню, подвал, блок «Другие виды».
