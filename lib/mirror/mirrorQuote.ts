@@ -269,15 +269,15 @@ export function calcMirrorQuote(
         p.byPack ? `периметр ${needM} м → хлыст ${fr.pack_length_m} м` : undefined)
     }
   } else if (input.frame === 'metal') {
-    // Закупка на раму — металл, покраска RAL, расходники (владелец 09.12.2026: в среднем
-    // 4 000 + 4 000 ₽ на зеркало плюс расходники). Резка, сварка и сборка — свои люди на
-    // окладе: видны строкой, в себестоимость заказа не входят.
-    for (const [key, label] of [['metal', 'Металл на раму'], ['painting', 'Покраска RAL'], ['frame_consumables', 'Расходники рамы']] as const) {
+    // Металлическая рама (владелец 09.12.2026, на зеркало): металл ~1 000, резка на ЧПУ у соседей
+    // ~1 000, сварка — газ и расходники до 1 000, покраска RAL ~4 000. Сварщик и сборка — оклад:
+    // видны строкой, в себестоимость заказа не входят. Рама — отдельная позиция от зеркала.
+    for (const [key, label] of [['metal', 'Металл на раму'], ['cutting', 'Резка на ЧПУ (подряд)'], ['frame_consumables', 'Сварка: газ и расходники'], ['painting', 'Покраска RAL']] as const) {
       const v = frameRates[key] ?? 0
       if (v > 0) each('frame_metal', label, v)
       else missing.push({ role: 'frame_metal', label, reason: 'нет цены' })
     }
-    for (const [key, label] of [['cutting', 'Резка полос'], ['welding', 'Сварка каркаса'], ['assembly', 'Сборка в раме']] as const) {
+    for (const [key, label] of [['welding', 'Сварка (работа)'], ['assembly', 'Сборка в раме']] as const) {
       const v = frameRates[key] ?? 0
       if (v > 0) each('frame_metal', label, v, 'оклад, не в себестоимости', undefined, true)
     }

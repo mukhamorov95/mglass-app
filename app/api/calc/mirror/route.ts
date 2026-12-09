@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { requirePageAccess } from '@/lib/apiAuth'
 import { loadMirrorPricingData, mirrorCost, type MirrorCostRequest } from '@/lib/mirror/mirrorCost'
+import type { MirrorChain } from '@/lib/mirror/mirrorChain'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,15 +21,16 @@ export async function POST(req: NextRequest) {
   if (!b?.width || !b?.height) return NextResponse.json({ full: false, error: 'нужны размеры' }, { status: 400 })
 
   const data = await loadMirrorPricingData(createServiceClient())
-  const { quote, chain, finance, mirrorSource, quantity } = mirrorCost(data, b)
+  const { quote, chain, parts, finance, mirrorSource, quantity } = mirrorCost(data, b)
   // Наружу — колонки цепочки без разборов estimate: строки себестоимости уже в quote.
-  const { ooo: _ooo, ip: _ip, ...chainCols } = chain
-  void _ooo; void _ip
+  const cols = (c: MirrorChain) => { const { ooo: _o, ip: _i, ...rest } = c; void _o; void _i; return rest }
+  const chainCols = cols(chain)
 
   return NextResponse.json({
     full: true,
     price: { ...quote, mirrorSource, quantity },
     chain: chainCols,
+    parts: parts ? { mirror: cols(parts.mirror), frame: cols(parts.frame) } : null,
     finance,
   }, { headers: { 'Cache-Control': 'no-store' } })
 }

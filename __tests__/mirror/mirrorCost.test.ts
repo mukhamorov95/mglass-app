@@ -27,7 +27,7 @@ const data = (over: Partial<MirrorPricingData> = {}): MirrorPricingData => ({
   glass: [{ name: 'Серебро', t4: 820, t5: 1115, t6: 1230, waste_pct: 18 }],
   mgDiscount: 20,
   comps: COMPS,
-  frameRates: { substrate_min: 1500, shape_complex: 600, metal: 4000, painting: 4000, frame_consumables: 500, welding: 2500, cutting: 2000, assembly: 1500 },
+  frameRates: { substrate_min: 1500, shape_complex: 600, metal: 1000, cutting: 1000, frame_consumables: 1000, painting: 4000, welding: 2500, assembly: 1500, fit_rect: 250, fit_curved: 500 },
   fins: [],
   glassRates: { rates: DEFAULT_B2B_RATES, missing: [] },
   labor: LABOR,
@@ -89,21 +89,36 @@ describe('честная себестоимость зеркала', () => {
 })
 
 describe('металлическая рама', () => {
-  it('металл, покраска и расходники — в себестоимости; резка, сварка, сборка — оклад', () => {
+  it('металл, ЧПУ, газ и покраска — в себестоимости; сварщик и сборка — оклад', () => {
     const { quote } = mirrorCost(data(), { width: 700, height: 1600, lightMode: 'none', frame: 'metal', quantity: 2 })
     const fr = quote.lines.filter(l => l.role === 'frame_metal')
     expect(fr.filter(l => !l.own).map(l => [l.label, l.total])).toEqual([
-      ['Металл на раму', 8000], ['Покраска RAL', 8000], ['Расходники рамы', 1000],
+      ['Металл на раму', 2000], ['Резка на ЧПУ (подряд)', 2000], ['Сварка: газ и расходники', 2000], ['Покраска RAL', 8000],
     ])
-    expect(fr.filter(l => l.own).map(l => l.label)).toEqual(['Резка полос', 'Сварка каркаса', 'Сборка в раме'])
-    expect(quote.hardwareCost).toBe(17000)
+    expect(fr.filter(l => l.own).map(l => l.label)).toEqual(['Сварка (работа)', 'Сборка в раме'])
+    expect(quote.hardwareCost).toBe(14000)
+  })
+
+  it('подгонка под раму: 250 ₽ прямоугольное, 500 ₽ кривое — сверх надбавки за форму', () => {
+    const rect = mirrorCost(data(), { width: 700, height: 1600, frame: 'metal' })
+    expect(rect.quote.laborLines.find(l => l.role === 'fit')!.unitPrice).toBe(250)
+    const oval = mirrorCost(data(), { width: 700, height: 1600, shape: 'oval', frame: 'metal' })
+    expect(oval.quote.laborLines.find(l => l.role === 'fit')!.unitPrice).toBe(500)
+    expect(oval.quote.laborLines.some(l => l.role === 'shape')).toBe(true)
+  })
+
+  it('рама — отдельная позиция: части в сумме дают целое', () => {
+    const { chain, parts } = mirrorCost(data(), { width: 700, height: 1600, frame: 'metal' })
+    expect(parts).not.toBeNull()
+    expect(parts!.frame.production.total + parts!.mirror.production.total).toBeCloseTo(chain.production.total, -1)
+    expect(parts!.frame.retailTarget!.total + parts!.mirror.retailTarget!.total).toBeCloseTo(chain.retailTarget!.total, -1)
   })
 
   it('нет цены расходников рамы — пробел, а не ноль', () => {
     const d = data()
     const { quote } = mirrorCost({ ...d, frameRates: { ...d.frameRates, frame_consumables: 0 } }, { width: 700, height: 1600, frame: 'metal' })
     expect(quote.complete).toBe(false)
-    expect(quote.missing.map(m => m.label)).toContain('Расходники рамы')
+    expect(quote.missing.map(m => m.label)).toContain('Сварка: газ и расходники')
   })
 })
 

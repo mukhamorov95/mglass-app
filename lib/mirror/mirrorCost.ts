@@ -117,6 +117,9 @@ export type MirrorCost = {
     laborCost: number
   }
   chain: MirrorChain
+  // Металлическая рама — отдельная позиция КП (владелец 09.12.2026): зеркало и рама
+  // со своей ценой каждая. Сумма частей равна chain — формула цены линейна по себестоимости.
+  parts: { mirror: MirrorChain; frame: MirrorChain } | null
   finance: Finance
   mirrorSource: string | null
   quantity: number
@@ -180,6 +183,15 @@ export function mirrorCost(data: MirrorPricingData, b: MirrorCostRequest): Mirro
     else missing.push({ role: 'shape', label: 'Надбавка за сложную форму', reason: 'нет цены' })
   }
 
+  // Зеркало в металлической раме: подгонка зеркала под раму (владелец 09.12.2026) —
+  // 250 ₽ прямоугольное, 500 ₽ криволинейное; у кривого сверху остаётся надбавка за форму.
+  if (b.frame === 'metal') {
+    const key = round ? 'fit_curved' : 'fit_rect'
+    const fit = data.frameRates[key] ?? 0
+    if (fit > 0) push('fit', 'Подгонка зеркала под раму', qty, 'шт', fit, round ? 'криволинейное' : 'прямоугольное')
+    else missing.push({ role: 'fit', label: 'Подгонка зеркала под раму', reason: 'нет цены' })
+  }
+
   const labor = mirrorLaborRows(data.labor, lit)
   for (const r of labor.rows) push('labor', r.label, qty, 'шт', r.cost, r.own ? 'оклад, не в себестоимости' : undefined, r.own)
   for (const m of labor.missing) missing.push({ role: 'labor', label: m, reason: 'нет цены' })
@@ -204,10 +216,15 @@ export function mirrorCost(data: MirrorPricingData, b: MirrorCostRequest): Mirro
       how: `${l.qty} ${l.unit} × ${l.unitPrice} ₽`,
     })),
   ]
-  const chain = mirrorChain({
-    lines: chainLines, quantity: qty, ooo: data.smeta.ooo, ip: data.smeta.ip,
-    mgDiscountPct: data.mgDiscount, retailTargetPct: b.retailMarginPct, partnerKnown: b.partnerKnown, price: b.price,
+  const chainOf = (lines: CostLine[], price?: number | null) => mirrorChain({
+    lines, quantity: qty, ooo: data.smeta.ooo, ip: data.smeta.ip,
+    mgDiscountPct: data.mgDiscount, retailTargetPct: b.retailMarginPct, partnerKnown: b.partnerKnown, price,
   })
+  const chain = chainOf(chainLines, b.price)
+  const isFrame = (l: CostLine) => l.key === 'frame_metal'
+  const parts = b.frame === 'metal' && chainLines.some(l => isFrame(l) && !l.own)
+    ? { mirror: chainOf(chainLines.filter(l => !isFrame(l))), frame: chainOf(chainLines.filter(isFrame)) }
+    : null
   for (const k of data.smeta.missing) missing.push({ role: 'rates', label: `ставка сметчика ${k}: взята заводская`, reason: 'нет цены' })
 
   return {
@@ -217,6 +234,7 @@ export function mirrorCost(data: MirrorPricingData, b: MirrorCostRequest): Mirro
       missing, complete: missing.length === 0,
     },
     chain,
+    parts,
     finance,
     mirrorSource: row ? `${row.name}, ${thickness} мм — закупка ${pricePerM2} ₽/м²${wastePct ? ` + отход ${wastePct}%` : round ? ', по описанному прямоугольнику' : ''}` : null,
     quantity: qty,

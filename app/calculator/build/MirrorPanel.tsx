@@ -34,6 +34,7 @@ type Quote = {
   missing: { role: string; label: string; reason: string }[]
   complete: boolean; mirrorSource: string | null; quantity: number
   chain?: Chain
+  parts?: { mirror: Chain; frame: Chain } | null
 }
 
 const RUB = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
@@ -113,9 +114,9 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         signal: ctrl.signal, body: JSON.stringify(params),
       }).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-        .then((res: { full?: boolean; price?: Quote; chain?: Chain }) => {
+        .then((res: { full?: boolean; price?: Quote; chain?: Chain; parts?: { mirror: Chain; frame: Chain } | null }) => {
           if (res.chain) setMarginDefault(String(res.chain.retailTargetPct))
-          if (res.full && res.price) { setQuote({ ...res.price, chain: res.chain }); setPricedKey(key); setState('idle') }
+          if (res.full && res.price) { setQuote({ ...res.price, chain: res.chain, parts: res.parts }); setPricedKey(key); setState('idle') }
           else { setQuote(null); setState('error') }
         })
         .catch((e: unknown) => { if ((e as Error)?.name !== 'AbortError') { setQuote(null); setState('error') } })
@@ -134,9 +135,9 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
   const grand = Math.round(beforeDisc * (1 - discPct / 100))
 
   const LIGHT_LABEL: Record<string, string> = { aura: 'аура', front: 'фронт', both: 'аура + фронт', none: '' }
-  const title = () => {
+  const title = (withFrame = true) => {
     const light = LIGHT_LABEL[lightMode]
-    const frameName = frame !== 'none' ? FRAMES.find(f => f.id === frame)?.label : ''
+    const frameName = withFrame && frame !== 'none' ? FRAMES.find(f => f.id === frame)?.label : ''
     return [
       `${model.name} · ${materialName} ${thickness} мм · ${numOr(width)}×${numOr(height)} мм`,
       light && `подсветка: ${light}`,
@@ -145,9 +146,20 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
     ].filter(Boolean).join(' · ')
   }
 
+  const parts = quote?.parts
   const add = () => {
     if (!usable || grand <= 0) return
-    onAdd({ title: title(), cost, productPrice: Math.round(productPrice), install: installN, delivery: deliveryN, lift: liftN, total: grand })
+    const k = 1 - discPct / 100
+    // Металлическая рама — отдельной позицией КП (владелец 09.12.2026); монтаж и доставка — на зеркале.
+    if (parts?.frame.retailTarget && parts.mirror.retailTarget) {
+      const mp = parts.mirror.retailTarget.total, fp = parts.frame.retailTarget.total
+      onAdd({ title: `${title(false)} · под металлическую раму`, cost: parts.mirror.ipCost?.total ?? 0, productPrice: mp,
+        install: installN, delivery: deliveryN, lift: liftN, total: Math.round((mp + installN + deliveryN + liftN) * k) })
+      onAdd({ title: `Металлическая рама, покраска RAL · ${numOr(width)}×${numOr(height)} мм${numOr(qty) > 1 ? ` · ×${numOr(qty)}` : ''}`,
+        cost: parts.frame.ipCost?.total ?? 0, productPrice: fp, install: 0, delivery: 0, lift: 0, total: Math.round(fp * k) })
+    } else {
+      onAdd({ title: title(), cost, productPrice: Math.round(productPrice), install: installN, delivery: deliveryN, lift: liftN, total: grand })
+    }
     onBack()
   }
 
@@ -332,6 +344,9 @@ export function MirrorPanel({ model, materials, onBack, onAdd, cartCount, onSave
                   <span className="font-mono whitespace-nowrap">{RUB(c.total)}{(quote?.quantity ?? 1) > 1 && <span className="text-[10.5px] text-[#9a9a95]"> ({RUB(c.perPiece)}/шт)</span>}</span>
                 </div>
               ))}
+              {parts?.mirror.retailTarget && parts.frame.retailTarget && (
+                <div className="text-[11px] text-[#6b6b66]">В КП двумя позициями: зеркало {RUB(parts.mirror.retailTarget.total)} и металлическая рама {RUB(parts.frame.retailTarget.total)}</div>
+              )}
               {chain.at && (
                 <div className="text-[11px] text-[#6b6b66]">Группе остаётся {RUB(chain.at.groupContribution)} — {chain.at.groupMarginPct}% выручки без НДС (ИП {chain.at.ipMarginPct}%)</div>
               )}
