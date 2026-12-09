@@ -25,6 +25,17 @@ type B2bServiceRow = { name: string; unit_label: string | null; cost_price: numb
 type LightingRow = { component_type: string | null; name: string; unit: string | null; cost_price: number | null }
 type RateRow = { key: string; label: string | null; value: number | null; unit?: string | null }
 
+// Названия поставщика не содержат слов, которыми спрашивает сметчик: «LUX 2835 … 3000K» — это
+// лента, «…НА ВЗМАХ» — датчик. Прогон 09.12.2026 не нашёл ленту, БП, профиль и кнопку.
+const LIGHTING_ALIASES: Record<string, string> = {
+  led_strip: 'лента светодиодная LED подсветка',
+  power_supply: 'блок питания БП драйвер трансформатор',
+  diffuser: 'профиль алюминиевый рассеиватель',
+  frame: 'профиль труба рамка скрытая подрамник',
+  sensor: 'датчик сенсор кнопка выключатель взмах',
+  heating: 'подогрев антизапотевание',
+}
+
 const THICK = [4, 5, 6, 8, 10, 12]
 const n = (v: unknown) => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
 const words = (q: string) => q.toLowerCase().replace(/ё/g, 'е').split(/[\s,;/]+/).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(w => w.length >= 2)
@@ -85,7 +96,8 @@ export function collectPrices(
   for (const c of data.lighting ?? []) {
     const cost = n(c.cost_price)
     const name = `Подсветка: ${c.name}`
-    if (cost && cost > 0 && matches(`${name} ${c.component_type ?? ''}`, query)) out.push({ source: 'lighting', name, cost, unit: c.unit ?? 'шт' })
+    const alias = LIGHTING_ALIASES[c.component_type ?? ''] ?? ''
+    if (cost && cost > 0 && matches(`${name} ${c.component_type ?? ''} ${alias}`, query)) out.push({ source: 'lighting', name, cost, unit: c.unit ?? 'шт' })
   }
   for (const r of data.loftRates ?? []) {
     const cost = n(r.value)

@@ -61,3 +61,19 @@ describe('smeta_prices: подсветка, лофт, рама', () => {
     expect(m.find(r => r.source === 'material')?.note).toContain('запасной')
   })
 })
+
+describe('подсветка: слова сметчика находят позиции поставщика', () => {
+  const empty = { matrix: [], facets: [], materials: [], services: [], b2bServices: [] }
+  const lighting = [
+    { component_type: 'led_strip', name: 'LUX 2835 120LED 9,6 Вт/м 12V тёплая 3000K IP20', unit: 'пог.м', cost_price: 84 },
+    { component_type: 'power_supply', name: 'Блок питания 48 Вт 12V КАРАНДАШ', unit: 'шт', cost_price: 153 },
+    { component_type: 'diffuser', name: 'Накладной алюминиевый профиль 16×7 мм с рассеивателем', unit: 'м.п.', cost_price: 72 },
+    { component_type: 'sensor', name: '12/24V выключатель НА ВЗМАХ для зеркал (EL-JHL-L201)', unit: 'шт', cost_price: 446 },
+  ]
+  it.each([
+    ['лента 3000К', 84], ['БП 48', 153], ['профиль', 72], ['кнопка сенсорная', 446], ['датчик', 446],
+  ])('%s', (q, cost) => {
+    const rows = collectPrices({ ...empty, lighting }, q)
+    expect(rows.some(r => r.cost === cost)).toBe(true)
+  })
+})
