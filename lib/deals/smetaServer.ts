@@ -59,7 +59,7 @@ export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_na
 export async function requestSmeta(svc: SupabaseClient, dealId: number, who: { id: string | null; name: string | null }, note: string | null) {
   const brief = await loadDealBrief(svc, dealId)
   if (!brief) throw new SmetaInputError('Сделка не найдена')
-  const missing = briefMissing(brief)
+  const missing = briefMissing(brief, note)
   const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).in('status', ['requested', 'questions'])
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   const row = { brief, missing, request_note: note, requested_by: who.id, requested_by_name: who.name, updated_at: new Date().toISOString() }
@@ -173,7 +173,7 @@ export function applyAnswers(questions: SmetaQuestion[], answers: Record<number,
 }
 
 export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, answers: Record<number, string>, who: string | null) {
-  const { data: open } = await svc.from('deal_estimates').select('id, questions').eq('deal_id', dealId).eq('status', 'questions')
+  const { data: open } = await svc.from('deal_estimates').select('id, questions, request_note').eq('deal_id', dealId).eq('status', 'questions')
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (!open) throw new SmetaInputError('Вопросов от сметчика нет')
   const prev = (open as { questions?: SmetaQuestion[] }).questions ?? []
@@ -183,7 +183,7 @@ export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, 
   const brief = await loadDealBrief(svc, dealId)
   const { data, error } = await svc.from('deal_estimates').update({
     questions: qs, status: allAnswered ? 'requested' : 'questions',
-    ...(brief ? { brief, missing: briefMissing(brief) } : {}), updated_at: new Date().toISOString(),
+    ...(brief ? { brief, missing: briefMissing(brief, (open as { request_note?: string | null }).request_note) } : {}), updated_at: new Date().toISOString(),
   }).eq('id', (open as { id: number }).id).select(ESTIMATE_COLS).single()
   if (error) throw new Error(error.message)
   // Автообучение: каждый новый ответ менеджера — предложение правила владельцу.
