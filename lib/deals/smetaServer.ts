@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadSmetaRates } from '@/lib/smeta'
+import { resolveFileUrl } from '@/lib/storage/objectStorage'
 import { answerLesson, GAP_SOURCE_ANSWER, GAP_SOURCE_KP, kpCorrections, kpLesson, kpLessonPrefix, proposeSmetaRule } from '@/lib/smeta/knowledge'
 import { briefMissing, kpContentFromSmeta, priceDealLines, SmetaInputError, type DealBrief, type SmetaLineInput } from './smetaHandoff'
 
@@ -38,7 +39,7 @@ export async function loadDealBrief(svc: SupabaseClient, dealId: number): Promis
       result_note: (m.result_note as string) ?? null, measurer: (m.measurer_name as string) ?? null,
       photos: Array.isArray(m.photos) ? (m.photos as string[]) : [],
     })),
-    files: rows(files).map(f => ({ name: (f.name as string) ?? null, url: String(f.url), kind: String(f.kind ?? '') })),
+    files: await Promise.all(rows(files).map(async f => ({ name: (f.name as string) ?? null, url: await resolveFileUrl(String(f.url)), kind: String(f.kind ?? '') }))),
     calculations: rows(calcs).map(c => ({
       id: Number(c.id), product_type: String(c.product_type), final_price: num(c.final_price),
       input: (c.input_data && typeof c.input_data === 'object') ? c.input_data as Record<string, unknown> : null,
@@ -224,7 +225,7 @@ export async function dealImages(svc: SupabaseClient, dealId: number, opts: { fi
   if (opts.fileId) q = q.eq('id', opts.fileId)
   const { data: files } = await q.limit(20)
   const list: { source: string; name: string | null; url: string }[] = [
-    ...((files ?? []) as { id: number; name: string | null; url: string }[]).map(f => ({ source: `file:${f.id}`, name: f.name, url: f.url })),
+    ...await Promise.all(((files ?? []) as { id: number; name: string | null; url: string }[]).map(async f => ({ source: `file:${f.id}`, name: f.name, url: await resolveFileUrl(f.url) }))),
     ...(opts.fileId ? [] : brief.measures.flatMap((m, i) => m.photos.map((u, j) => ({ source: `measure:${i}:${j}`, name: `замер ${m.scheduled_at?.slice(0, 10) ?? ''}`, url: u })))),
   ]
   const limit = Math.max(1, Math.min(opts.limit ?? 4, 6))
