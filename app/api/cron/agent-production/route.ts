@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import Anthropic from '@anthropic-ai/sdk'
-import * as tg from '@/lib/telegram'
 import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from '@/lib/agentMemory'
-import { deadlineOf, PROD_SINCE } from '@/lib/orderFlags'
+import { PROD_SINCE, parseNotes } from '@/lib/orderFlags'
+import { isLaunched, orderDeadline, SHIP_MARKS_SINCE, type TodayOrder } from '@/lib/b2b/todayPriorities'
+import { toDigest, WARN } from '@/lib/ownerDigest'
 import { readPaged, readIn } from '@/lib/production/paged'
 import { isLiveShopOrder } from '@/lib/production/liveOrder'
 import { mskDayKey } from '@/lib/time'
@@ -70,9 +71,9 @@ export async function GET(req: Request) {
     // Задачи отгруженных и архивных заказов (на 07.10 — 59 из 1380 открытых) и старых,
     // до PROD_SINCE, — не работа цеха, а неснятые хвосты; агент рапортовал их как «стоит».
     const candidateIds = [...new Set(openRows.map(t => t.order_id))]
-    const orderRows = await readIn<{ id: number; custom_number: string | null; client_name: string | null; notes: unknown; archived_at: string | null }, number>(
+    const orderRows = await readIn<{ id: number; custom_number: string | null; client_name: string | null; notes: unknown; archived_at: string | null; launched_at: string | null; created_at: string }, number>(
       candidateIds, (part, from, to) => supabase.from('b2b_orders')
-        .select('id, custom_number, client_name, notes, archived_at')
+        .select('id, custom_number, client_name, notes, archived_at, launched_at, created_at')
         .in('id', part).gte('created_at', PROD_SINCE).order('id').range(from, to))
     const liveOrders = orderRows.filter(o => isLiveShopOrder(o))
     const liveIds = new Set(liveOrders.map(o => o.id))
@@ -86,10 +87,22 @@ export async function GET(req: Request) {
     }
     const shopOrderIds = [...openByOrder.keys()]
 
-    // Дедлайны отгрузки — из notes заказа (единый getDeadline-приоритет)
-    const todayISO = now.toISOString().slice(0, 10)
+    // Просрочка — по тому же правилу, что главная цеха (lib/production/shopHome.ts):
+    // только запущенные заказы, срок — orderDeadline (явная дата или срок от запуска),
+    // сроки раньше SHIP_MARKS_SINCE не считаем (тогда отгрузку нечем было отметить).
+    // Раньше агент брал голый notes.deadline_date у любого заказа с открытым этапом,
+    // и его цифра расходилась с экраном цеха.
+    const marksSince = Date.parse(SHIP_MARKS_SINCE)
     const overdueB2b = liveOrders
-      .filter(o => { const d = deadlineOf(o.notes); return d != null && d.slice(0, 10) < todayISO })
+      .map(o => {
+        const n = parseNotes(o.notes)
+        if (n.is_template === true || !isLaunched(o as unknown as TodayOrder, n)) return null
+        const dl = orderDeadline(o as unknown as TodayOrder, n).getTime()
+        return dl >= marksSince && dl < todayStart.getTime() ? { ...o, lateDays: Math.ceil((todayStart.getTime() - dl) / 86_400_000) } : null
+      })
+      .filter((o): o is NonNullable<typeof o> => o != null)
+      .sort((a, b) => b.lateDays - a.lateDays)
+    const lateSplit = `до 3 дн — ${overdueB2b.filter(o => o.lateDays <= 3).length}, 4–14 дн — ${overdueB2b.filter(o => o.lateDays > 3 && o.lateDays <= 14).length}, больше 14 дн — ${overdueB2b.filter(o => o.lateDays > 14).length}`
 
     // Розница (orders) — реальные статусы конечного автомата
     const { data: retail } = await supabase
@@ -117,7 +130,7 @@ export async function GET(req: Request) {
 - Открытых этапов всего: ${openTasks.length}
 - Этапов с проблемой (андон): ${problemCount}
 - Этапов закрыто сегодня: ${doneToday}
-- Просрочена отгрузка: ${overdueB2b.length} заказов${overdueB2b.length ? ` (${overdueB2b.slice(0, 5).map(o => o.custom_number?.trim() || `#${o.id}`).join(', ')})` : ''}
+- Просрочена отгрузка: ${overdueB2b.length} заказов (${lateSplit})${overdueB2b.length ? ` (${overdueB2b.slice(0, 5).map(o => o.custom_number?.trim() || `#${o.id}`).join(', ')})` : ''}
 - Розница: в работе ${retailInWork}, ожидают запуска ${retailWaiting}
 - Новых заказов за 24ч: ${newToday} (${newRevenue.toLocaleString('ru-RU')} ₽)
 - Предыдущие проблемы: ${memory.known_issues?.slice(-3).join('; ') || 'нет'}`
@@ -147,14 +160,18 @@ export async function GET(req: Request) {
       ``,
       `В цехе: <b>${shopOrderIds.length}</b> заказов · этапов закрыто сегодня: <b>${doneToday}</b>`,
       problemCount > 0 ? `🚨 Проблемных этапов (андон): <b>${problemCount}</b>` : '',
-      overdueB2b.length > 0 ? `⚠️ Просрочена отгрузка: <b>${overdueB2b.length}</b> — ${overdueB2b.slice(0, 5).map(o => o.custom_number?.trim() || `#${o.id}`).join(', ')}` : '',
+      overdueB2b.length > 0 ? `⚠️ Просрочена отгрузка: <b>${overdueB2b.length}</b> (${lateSplit}). Дольше всех: ${overdueB2b.slice(0, 5).map(o => o.custom_number?.trim() || `#${o.id}`).join(', ')}` : '',
       `Розница: в работе ${retailInWork} · ожидают запуска ${retailWaiting}`,
       newToday > 0 ? `Новых за 24ч: ${newToday} (${newRevenue.toLocaleString('ru-RU')} ₽)` : '',
       ``,
       analysis,
     ].filter(Boolean).join('\n')
 
-    await tg.notifyAdmins(msg).catch(() => {})
+    // В утреннюю сводку, блок «Цех» (решение владельца 09.12.2026) — отдельным сообщением больше не шлём.
+    await toDigest(supabase, {
+      source: 'agent-production', block: 'shop', body: msg,
+      title: `${hasCritical ? WARN : ''}Агент цеха: ${shopOrderIds.length} заказов в цехе${overdueB2b.length ? `, просрочено ${overdueB2b.length} (${lateSplit})` : ''}${problemCount ? `, андон ${problemCount}` : ''}`,
+    }).catch(() => {})
 
     // Запоминаем проблемы для следующего запуска
     const issues: string[] = []

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { appUrl as publicAppUrl } from '@/lib/appUrl'
 
 export const runtime = 'nodejs'
@@ -79,7 +80,8 @@ export async function GET(req: Request) {
       ...anomalies,
     ].join('\n')
 
-    await notifyAdmins(msg)
+    // В утреннюю сводку, блок «Деньги» (решение владельца 09.12.2026).
+    await toDigest(supabase, reportItem('anomalies', 'money', msg))
 
     return NextResponse.json({ ok: true, anomalies: anomalies.length })
   } catch (err) {

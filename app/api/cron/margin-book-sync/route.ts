@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
-import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { formatMarginReport, syncMarginBook } from '@/lib/sales/marginBook'
 import { withCronRun } from '@/lib/cronRuns'
 
@@ -19,12 +19,12 @@ async function run(req: NextRequest) {
   const svc = createServiceClient()
   try {
     const report = await syncMarginBook(svc, { dry })
-    if (!dry) await notifyAdmins(formatMarginReport(report)).catch(() => {})
+    if (!dry) await toDigest(svc, reportItem('margin-book-sync', 'money', formatMarginReport(report))).catch(() => {})
     const months = report.months.map(m => ({ month: m.month, rows: m.rows, held: m.held, summary: m.summary }))
     return NextResponse.json({ ok: !report.error, error: report.error, financeUpdated: report.financeUpdated, months })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    if (!dry) await notifyAdmins(`📐 <b>Маржа</b>\n⚠️ Сверка не прошла: ${msg}`).catch(() => {})
+    if (!dry) await toDigest(svc, reportItem('margin-book-sync', 'money', `📐 <b>Маржа</b>\n⚠️ Сверка не прошла: ${msg}`)).catch(() => {})
     return NextResponse.json({ ok: false, error: msg }, { status: 500 })
   }
 }
