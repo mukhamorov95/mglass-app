@@ -76,7 +76,7 @@ export function QueueTab({ data, error, loading, onGo, onReload }: {
         const failed = v !== null && typeof v === 'object'
         const busy = typeof v === 'number' && v > 0
         return (
-          <div key={card.key} className={`rounded-xl border px-4 py-3 flex items-center gap-4 ${failed ? 'border-red-200 bg-red-50' : busy ? 'border-amber-200 bg-white' : 'border-[#e4e4e0] bg-white'}`}>
+          <div key={card.key} className={`rounded-xl border px-4 py-3 flex flex-wrap items-center gap-3 sm:gap-4 ${failed ? 'border-red-200 bg-red-50' : busy ? 'border-amber-200 bg-white' : 'border-[#e4e4e0] bg-white'}`}>
             <span className={`text-[24px] font-bold font-mono w-14 text-center flex-shrink-0 ${failed ? 'text-red-600' : busy ? 'text-[#111110]' : 'text-[#c9c9c4]'}`}>{show(v)}</span>
             <div className="min-w-0 flex-1">
               <p className="text-[14px] font-medium text-[#111110]">{card.title}</p>
@@ -86,10 +86,10 @@ export function QueueTab({ data, error, loading, onGo, onReload }: {
               {!failed && card.sub && <p className="text-[12px] text-[#6b6b66] mt-0.5">{card.sub}</p>}
             </div>
             {card.href ? (
-              <Link href={card.href} className="px-3 py-1.5 rounded-lg border border-[#111110] text-[12px] font-medium text-[#111110] flex-shrink-0">{card.action} →</Link>
+              <Link href={card.href} className="px-3 py-1.5 rounded-lg border border-[#111110] text-[12px] font-medium text-[#111110] flex-shrink-0 w-full sm:w-auto text-center">{card.action} →</Link>
             ) : (
               <button onClick={() => onGo(card.tab as 'bank' | 'audit' | 'unposted' | 'docs')}
-                className={`px-3 py-1.5 rounded-lg text-[12px] font-medium flex-shrink-0 ${busy ? 'bg-[#111110] text-white' : 'border border-[#e4e4e0] text-[#6b6b66]'}`}>
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-medium flex-shrink-0 w-full sm:w-auto ${busy ? 'bg-[#111110] text-white' : 'border border-[#e4e4e0] text-[#6b6b66]'}`}>
                 {card.action} →
               </button>
             )}
