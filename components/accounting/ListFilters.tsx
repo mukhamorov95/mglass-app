@@ -12,13 +12,15 @@ const inp = 'h-8 px-2 rounded-lg border border-[#e4e4e0] bg-white text-[13px] te
 const lbl = 'text-[11px] text-[#9a9a95] flex flex-col gap-0.5'
 
 export function ListFilters({
-  value, onChange, statuses, dates = true, placeholder = 'Контрагент, №, назначение',
+  value, onChange, statuses, dates = true, amounts = true, placeholder = 'Контрагент, №, назначение',
   shown, total, unknown, unknownLabel = 'без суммы или даты',
 }: {
   value: Filters
   onChange: (f: Filters) => void
   statuses?: StatusOption[]
   dates?: boolean
+  /** false — в списке нет сумм (голосовые предложения): поля «от-до» не рисуем. */
+  amounts?: boolean
   placeholder?: string
   // Сколько показано из сколько: иначе отфильтрованный список читается как «всё, что есть».
   shown?: number
@@ -36,16 +38,20 @@ export function ListFilters({
           <input value={value.q} onChange={e => set({ q: e.target.value })} placeholder={placeholder}
             className={`${inp} w-full`} />
         </label>
-        <label className={lbl}>
-          Сумма от
-          <input value={value.min} onChange={e => set({ min: e.target.value })} inputMode="decimal" placeholder="—"
-            className={`${inp} w-[92px] font-mono`} />
-        </label>
-        <label className={lbl}>
-          до
-          <input value={value.max} onChange={e => set({ max: e.target.value })} inputMode="decimal" placeholder="—"
-            className={`${inp} w-[92px] font-mono`} />
-        </label>
+        {amounts && (
+          <>
+            <label className={lbl}>
+              Сумма от
+              <input value={value.min} onChange={e => set({ min: e.target.value })} inputMode="decimal" placeholder="—"
+                className={`${inp} w-[92px] font-mono`} />
+            </label>
+            <label className={lbl}>
+              до
+              <input value={value.max} onChange={e => set({ max: e.target.value })} inputMode="decimal" placeholder="—"
+                className={`${inp} w-[92px] font-mono`} />
+            </label>
+          </>
+        )}
         {statuses && statuses.length > 0 && (
           <label className={lbl}>
             Статус

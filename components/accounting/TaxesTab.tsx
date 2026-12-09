@@ -4,6 +4,8 @@
 // суммы вбивает бухгалтер, оплата рождает операцию ДДС в фонде «Налоги».
 
 import { useCallback, useEffect, useState } from 'react'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 
 type Subfund = { id: number; fund_id: number; name: string }
 type Tax = {
@@ -25,6 +27,7 @@ export function TaxesTab({ unit, subfunds, today, onPaid }: {
   const [busy, setBusy] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [regime, setRegime] = useState<'usn' | 'patent' | 'osno'>('usn')
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -65,7 +68,18 @@ export function TaxesTab({ unit, subfunds, today, onPaid }: {
 
   if (loading) return <p className="text-[13px] text-[#9a9a95] py-6 text-center">Загрузка…</p>
 
-  const list = items.filter(i => showPaid ? i.status !== 'planned' : i.status === 'planned')
+  const base = items.filter(i => showPaid ? i.status !== 'planned' : i.status === 'planned')
+  // Статус фильтра здесь — вид платежа (УСН, НДФЛ, взносы): «предстоящие/закрытые» уже
+  // выбраны вкладкой выше. Плашки «просрочено» и «ближайшие 30 дней» фильтр не трогает —
+  // они про все налоги, а не про видимый список.
+  const kinds = [...new Set(items.map(i => i.kind).filter(Boolean))].map(k => ({ value: k, label: k }))
+  const shown = applyFilters(base, filters, i => ({
+    text: [i.title, i.kind, i.period, i.note],
+    amount: i.amount,
+    status: i.kind,
+    date: i.due_date,
+  }))
+  const list = shown.rows
   const soon = items.filter(i => i.status === 'planned' && i.due_date <= addDays(today, 30))
   const overdue = items.filter(i => i.status === 'planned' && i.due_date < today)
   const taxSubs = subfunds.filter(s => s.fund_id === fundId)
@@ -109,8 +123,19 @@ export function TaxesTab({ unit, subfunds, today, onPaid }: {
         ))}
       </div>
 
+      {base.length > 0 && (
+        <ListFilters value={filters} onChange={setFilters} statuses={kinds}
+          placeholder="Название, период, комментарий"
+          shown={list.length} total={base.length} unknown={shown.unknown}
+          unknownLabel="сумма ещё не вписана" />
+      )}
+
       <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-hidden">
-        {list.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">Пусто</p>}
+        {list.length === 0 && (
+          <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">
+            {filtersActive(filters) && base.length > 0 ? 'Под фильтр не подошёл ни один платёж' : 'Пусто'}
+          </p>
+        )}
         {list.map(t => {
           const late = t.status === 'planned' && t.due_date < today
           return (
