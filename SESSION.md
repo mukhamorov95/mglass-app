@@ -4,6 +4,16 @@
 - Код: `lib/smeta/guard.ts`, guard в adjust-total просчёта и в `POST /api/invoices`, доставка в `shower_quote`, лофт в quick_calc выключен, `source` в `smeta_estimate`. Тесты 4670 зелёных, tsc 0.
 - Карточка агента /admin/agents/smetchik: «Как работать со сметчиком», уровень 0–5 по живым цифрам (`lib/smeta/level.ts`, `progressServer.ts`, `/api/admin/agents/[key]/progress`), навыки; «Ждёт вызова» говорит, кто и как вызывает (`howToCall` в реестре).
 Следующий шаг: P1 — монтаж с целью 25% (решение владельца), quick_calc зеркала: брать v2-строки сборки и комплектующих (сейчас себестоимость неполная → агенты без цены), импорт факта закупок для сверки.
+## Задача (09.12): структура mglass.pro и перегородки.рф, обработка фото
+- Структура двух сайтов (что оставить, что менять, 11 страниц mglass.pro, новый сайт перегородок под офисы)
+  → `docs/sites/STRUCTURE_PRO_PEREGORODKI.md`; PDF отправлен владельцу.
+- Правило «порядок вместо мозаики» и правило обработки фото → тот же документ, раздел 1; агент
+  `.claude/agents/marketing-photo-editor.md` п. 2 переписан.
+- 5 фото mglass.pro обработаны (Seedream 5.5, Higgsfield): 15920, 10455, 13534, 15651, 12880 — веб-версии
+  1500 px в scratchpad сессии, в репозиторий ещё не положены (ждут «да» владельца).
+- Плашка связи на mglass.pro уже есть с 08.12 (`sites/pro/components/layout.tsx`, ContactStrip).
+Следующий шаг: «да» на фото → заменить `sites/pro/assets/photos/dushevaya-*.jpg`, сборка, выкладка;
+дальше шаг 2 структуры — первый экран главной mglass.pro.
 
 ## Задача (09.12): сметчик B2B/B2C в списке ИИ-агентов + общая база знаний + автообучение
 - Реестр: агент `smetchik` (по вызову, Claude во вкладке через коннектор) — `lib/agents/registry.ts`; отчёты на экран из smeta_estimate/smeta_ask/smeta_learn (`lib/mcp/smetaKnowledgeTools.ts`).

@@ -328,9 +328,9 @@ export function RequestsTab({ unit, funds, subfunds, isFin, myName }: Shared) {
               })()}
               {payFor === r.id && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <input value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} inputMode="decimal" className="w-[130px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] font-mono" />
+                  <input value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} inputMode="decimal" className="w-full sm:w-[130px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] font-mono" />
                   <input type="date" value={pay.date || mskToday()} onChange={e => setPay({ ...pay, date: e.target.value })} className="border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px]" />
-                  <input value={pay.account} onChange={e => setPay({ ...pay, account: e.target.value })} placeholder="счёт / касса" className="w-[140px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px]" />
+                  <input value={pay.account} onChange={e => setPay({ ...pay, account: e.target.value })} placeholder="счёт / касса" className="w-full sm:w-[140px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px]" />
                   <button onClick={() => payNow(r)} className="text-[12px] px-3 py-1 rounded-md bg-emerald-600 text-white">Записать оплату</button>
                   {num(pay.amount) > sums.remaining &&
                     <button onClick={() => reReview(r)} className="text-[12px] px-3 py-1 rounded-md border border-amber-300 text-amber-800">Цена выросла → на повторное рассмотрение</button>}
