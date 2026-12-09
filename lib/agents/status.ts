@@ -9,7 +9,7 @@ export type StatusInput = {
   settings?: { enabled: boolean; last_run_at: string | null; is_running?: boolean } | null
   lastLog?: { level: string; ran_at: string; message: string } | null
   cronRun?: { last_ok_at: string | null; last_error_at: string | null; last_error: string | null } | null
-  ivan?: { lastReplyAt: string | null; lastErrorAt: string | null; lastError: string | null } | null
+  ivan?: { lastReplyAt: string | null; lastErrorAt: string | null; lastError: string | null; enabled?: boolean } | null
 }
 
 export type AgentStatus = { state: AgentState; reason: string; lastActivityAt: string | null }
@@ -41,6 +41,10 @@ export function computeStatus(def: AgentDef, input: StatusInput, now: Date): Age
 
   if (def.kind === 'background' && def.status === 'agent_settings' && settings && !settings.enabled) {
     return { state: 'off', reason: 'Выключен на этом экране', lastActivityAt }
+  }
+  // Иван выключается общим рубильником ботов (ai_settings.bot_enabled, кнопка на /vladislav)
+  if (def.status === 'ivan' && ivan?.enabled === false) {
+    return { state: 'off', reason: 'Выключен рубильником ботов на странице «Владислав» — клиентам Авито отвечают менеджеры', lastActivityAt }
   }
 
   // Ошибка свежее последнего успеха

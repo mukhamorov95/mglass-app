@@ -1,6 +1,7 @@
 // Данные экрана /admin/agents: статус, сделанное сегодня и план по каждому агенту.
 // Только сервер (service role) и только за requireOwner в маршруте.
 
+import { isBotEnabled } from '@/lib/aiKillSwitch'
 import { createServiceClient } from '@/lib/supabase-service'
 import { AGENTS, AGENT_BY_KEY, type AgentDef } from './registry'
 import { computeStatus, mskDayStart, mskLabel, nextRuns, type AgentStatus } from './status'
@@ -43,7 +44,7 @@ function planOf(memory: Record<string, unknown> | null | undefined): string | nu
 async function ivanStats(since: string) {
   const sb = createServiceClient()
   const base = () => sb.from('crm_lead_events').select('id', { count: 'exact', head: true }).eq('author', 'AI').gte('created_at', since)
-  const [replies, handovers, errors, lastReply, lastErr] = await Promise.all([
+  const [replies, handovers, errors, lastReply, lastErr, enabled] = await Promise.all([
     base().eq('kind', 'message'),
     base().eq('kind', 'system').like('text', '🤝 Передано менеджеру%'),
     base().eq('kind', 'system').or('text.like.Ошибка AI%,text.like.⚠️ AI недоступен%'),
@@ -52,8 +53,10 @@ async function ivanStats(since: string) {
     sb.from('crm_lead_events').select('created_at, text').eq('author', 'AI').eq('kind', 'system')
       .or('text.like.Ошибка AI%,text.like.⚠️ AI недоступен%')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    isBotEnabled(sb),
   ])
   return {
+    enabled,
     replies: replies.count ?? 0, handovers: handovers.count ?? 0, errors: errors.count ?? 0,
     lastReplyAt: (lastReply.data?.created_at as string | undefined) ?? null,
     lastErrorAt: (lastErr.data?.created_at as string | undefined) ?? null,
