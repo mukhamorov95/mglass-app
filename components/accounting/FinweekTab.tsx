@@ -190,14 +190,14 @@ export function FinweekTab({ unit, funds, isFin, myName, showBreakevenLink }: {
               <div>
                 <div className="flex items-center gap-2 mt-1">
                   <input value={planDraft} onChange={e => setPlanDraft(e.target.value)} inputMode="decimal" placeholder="10 000 000" autoFocus
-                    className="w-[160px] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[16px] font-mono outline-none focus:border-[#111110]" />
+                    className="w-full sm:w-[160px] border border-[#e4e4e0] rounded-lg px-3 py-1.5 text-[16px] font-mono outline-none focus:border-[#111110]" />
                   <button onClick={savePlan} className="px-3 py-1.5 rounded-lg bg-[#111110] text-white text-[13px] font-semibold">Сохранить</button>
                   <button onClick={() => setEditPlan(false)} className="px-2 py-1.5 text-[13px] text-[#9a9a95]">отмена</button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 mt-2">
                   <label className="text-[11px] text-[#9a9a95]">Цель по выручке</label>
                   <input value={revDraft} onChange={e => setRevDraft(e.target.value)} inputMode="decimal" placeholder="из ТБ"
-                    className="w-[140px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] font-mono outline-none focus:border-[#111110]" />
+                    className="w-full sm:w-[140px] border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] font-mono outline-none focus:border-[#111110]" />
                 </div>
                 <input value={noteDraft} onChange={e => setNoteDraft(e.target.value)} placeholder="Почему план денег отличается от выручки (авансы, долги клиентов…)"
                   className="w-full mt-2 border border-[#e4e4e0] rounded-lg px-2 py-1 text-[13px] outline-none focus:border-[#111110]" />
@@ -263,7 +263,7 @@ export function FinweekTab({ unit, funds, isFin, myName, showBreakevenLink }: {
               <span className="text-[#4b4b47] whitespace-nowrap">{p.tail ? 'До конца месяца' : `${DD(p.start)} — ср ${DD(p.end)}`}</span>
               <input value={draft[i]} inputMode="decimal"
                 onChange={e => { const next = [...draft]; next[i] = e.target.value; setSplit(next) }}
-                className="w-[140px] text-right border border-[#e4e4e0] rounded-lg px-2 py-1 font-mono text-[13px] outline-none focus:border-[#111110]" />
+                className="w-full sm:w-[140px] text-right border border-[#e4e4e0] rounded-lg px-2 py-1 font-mono text-[13px] outline-none focus:border-[#111110]" />
             </div>
           ))}
           <p className={`text-[12px] mt-2 ${draftDiff === 0 ? 'text-emerald-700' : 'text-red-600'}`}>
