@@ -141,6 +141,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
   const [hingesPerDoor, setHingesPerDoor] = useState<number | null>(initial?.hingesPerDoor ?? null) // клиент добавил петлю по подсказке
   const [m1var, setM1var] = useState<MVariant>(initial?.variant ?? { mount: 'perp90', profileFrame: 'partial' })
   const [variantSave, setVariantSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const leadRef = useRef<HTMLDivElement>(null)
   const [project, setProject] = useState<{ state: 'idle' | 'saving' | 'error' } | { state: 'saved'; url: string; copied: boolean; key: string }>({ state: 'idle' })
   // Разметка (только внутренний режим): клик по детали → что это за узел и чем он нарисован.
   const [picked, setPicked] = useState<PickedNode | null>(null)
@@ -510,6 +511,36 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
           ))}
         </div>
 
+        {/* Телефон: виджет растянут рамкой на всю высоту, прилипающая полоса внутри рамки не
+            прилипнет к экрану — поэтому обе цены и заявка сразу под схемой, до параметров. */}
+        {embed && (
+          <div className="order-2 lg:hidden bg-white border border-[#e4e4e0] rounded-xl p-3">
+            {quote?.complete === false ? (
+              <p className="text-[13px] text-[#111110]">Цена — по запросу: такую комплектацию посчитает менеджер.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-[12px] text-[#6b6b66]">Изделие</p>
+                  <p className="text-[18px] font-semibold text-[#111110] font-mono leading-tight">{clientFrom != null ? rub(clientFrom) : '…'}</p>
+                </div>
+                <div>
+                  <p className="text-[12px] text-[#6b6b66]">Под ключ</p>
+                  <p className="text-[18px] font-semibold text-[#111110] font-mono leading-tight">{turnkeyFrom != null ? rub(turnkeyFrom) : '…'}</p>
+                </div>
+              </div>
+            )}
+            {!onSaveVariant && !sent && (
+              <button onClick={() => {
+                setLeadForm(f => ({ ...f, open: true }))
+                requestAnimationFrame(() => leadRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+              }} className="mt-2.5 w-full min-h-[44px] bg-[#111110] text-white text-[14px] font-medium rounded-lg">
+                Оставить заявку
+              </button>
+            )}
+            <p className="text-[11px] text-[#9a9a95] mt-1.5">Ниже — размеры, стекло и фурнитура; цена пересчитается.</p>
+          </div>
+        )}
+
         {/* ── Параметры + спецификация + цена ── на мобильном последним */}
         <div className="order-3 lg:order-none space-y-4">
           <Section title="Габариты">
@@ -795,7 +826,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
             </div>
           )}
 
-          {embed && !onSaveVariant && (
+          {embed && !onSaveVariant && (<div ref={leadRef}>{
             sent ? (
               <div className="bg-[#f0f7f0] border border-[#cfe6cf] rounded-xl p-4 text-center">
                 <p className="text-[14px] font-semibold text-[#256029]">Заявка отправлена</p>
@@ -825,7 +856,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
                 Оставить заявку
               </button>
             )
-          )}
+          }</div>)}
         </div>
       </div>
 
