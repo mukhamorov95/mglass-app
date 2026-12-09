@@ -1,3 +1,14 @@
+## Задача (09.12): структура mglass.pro и перегородки.рф, обработка фото
+- Структура двух сайтов (что оставить, что менять, 11 страниц mglass.pro, новый сайт перегородок под офисы)
+  → `docs/sites/STRUCTURE_PRO_PEREGORODKI.md`; PDF отправлен владельцу.
+- Правило «порядок вместо мозаики» и правило обработки фото → тот же документ, раздел 1; агент
+  `.claude/agents/marketing-photo-editor.md` п. 2 переписан.
+- 5 фото mglass.pro обработаны (Seedream 5.5, Higgsfield): 15920, 10455, 13534, 15651, 12880 — веб-версии
+  1500 px в scratchpad сессии, в репозиторий ещё не положены (ждут «да» владельца).
+- Плашка связи на mglass.pro уже есть с 08.12 (`sites/pro/components/layout.tsx`, ContactStrip).
+Следующий шаг: «да» на фото → заменить `sites/pro/assets/photos/dushevaya-*.jpg`, сборка, выкладка;
+дальше шаг 2 структуры — первый экран главной mglass.pro.
+
 ## Задача (09.12): сметчик B2B/B2C в списке ИИ-агентов + общая база знаний + автообучение
 - Реестр: агент `smetchik` (по вызову, Claude во вкладке через коннектор) — `lib/agents/registry.ts`; отчёты на экран из smeta_estimate/smeta_ask/smeta_learn (`lib/mcp/smetaKnowledgeTools.ts`).
 - База: раздел «Сметы» (`category='smeta'`) в `ai_knowledge`, код `lib/smeta/knowledge.ts`. Миграция `20261218_ai_knowledge_smeta.sql` применена (категория + запрет for_bot для smeta).
