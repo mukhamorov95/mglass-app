@@ -6,6 +6,11 @@
 
 import { createServiceClient } from '@/lib/supabase-service'
 import { calcFactoryMirror, calcFactoryLoft, loadFactoryData, type FactoryQuote, type LightSides } from '@/lib/b2bFactoryProducts'
+import { prepPricedMaterials } from '@/lib/b2bMaterialPricing'
+import { calcItem, effectiveItemTotal, type B2BOrderItem } from '@/lib/b2bCalculator'
+import { loadB2BRates } from '@/lib/b2b/rates'
+import { MGLASS_CLIENT_IDS } from '@/lib/b2bScope'
+import type { B2BMaterial } from '@/lib/types'
 import { ToolInputError } from './errors'
 import type { ToolDef } from './tools'
 
@@ -32,15 +37,54 @@ export function shapeQuote(q: FactoryQuote, quantity: number) {
   }
 }
 
+// Стекло: ИП покупает у ООО по B2B-прайсу со скидкой M-Glass — тот же расчёт, что
+// стекло зеркала в «Расчёте» (lib/mirror/mirrorCost) и стекло душевой («от ООО»).
+// Закалка, отход, целые листы — по калькулятору B2B (calcItem).
+async function glassCost(a: Record<string, unknown>, w: number, h: number, qty: number) {
+  const db = createServiceClient()
+  const [{ data: mats }, { data: matrix }, { data: mg }, b2bRates] = await Promise.all([
+    db.from('b2b_materials').select('*').eq('active', true),
+    db.from('glass_price_matrix').select('name,category,price_type,t4,t5,t6,t8,t10,t12,waste_pct'),
+    db.from('b2b_clients').select('id,discount_percent').in('id', [...MGLASS_CLIENT_IDS]).maybeSingle(),
+    loadB2BRates(db),
+  ])
+  const glasses = prepPricedMaterials((mats ?? []) as B2BMaterial[], (matrix ?? []) as Array<Record<string, unknown>>)
+    .filter(m => m.category !== 'зеркало')
+  const thick = num(a.glass_mm) ?? 8
+  const want = (typeof a.glass_name === 'string' ? a.glass_name : 'Прозрачное').toLowerCase()
+  const sameThick = glasses.filter(m => Math.round(m.thickness) === thick)
+  const mat = sameThick.find(m => m.name.toLowerCase().includes(want)) ?? null
+  if (!mat) {
+    throw new ToolInputError(`Стекла «${want}» ${thick} мм нет в B2B-прайсе. Есть ${thick} мм: ${[...new Set(sameThick.map(m => m.name))].join(', ') || 'ничего'}`)
+  }
+  const tempered = a.tempered !== false
+  const item = calcItem(mat, w, h, qty, mat.waste_percent, tempered, [], false, null, [], false, 2, null, [], true, b2bRates.rates)
+  const discount = Number((mg as { discount_percent?: number } | null)?.discount_percent) || 0
+  const total = effectiveItemTotal(item as B2BOrderItem, discount)
+  return {
+    label: `Стекло ${mat.name} ${thick} мм${tempered ? ' закалённое' : ''} ${w}×${h}`,
+    quantity: qty,
+    cost_for_mglass_total: total,
+    cost_for_mglass_piece: Math.round(total / qty),
+    how: `B2B-прайс ${Math.round(item.saleIncVat)} ₽ − скидка M-Glass ${discount}% (стекло от ООО)`,
+    area_m2: item.totalAreaNet,
+    missing: b2bRates.missing,
+    complete: b2bRates.missing.length === 0,
+  }
+}
+
 export const FACTORY_COST_TOOLS: ToolDef[] = [
   {
     name: 'factory_cost',
     title: 'Себестоимость изделия цеха',
-    description: 'Себестоимость зеркала или лофт-каркаса по расчёту цеха (тот же, что в «Заявках B2B»). mirror: стекло по закупке, подсветка (профиль, лента, блок питания, рассеиватель), кнопка, фацет, пескоструй, металлическая рама (ставки рамы), упаковка, накладные цеха. loft: каркас по конструктиву (профиль 40×20, штапик, уплотнитель, сварка, покраска), БЕЗ стекла — стекло отдельной строкой из smeta_prices. Строка сметы «как платим» = cost_for_mglass_total. missing — чего нет в справочниках (только об этом спрашивай менеджера). Монтаж и доставка сюда не входят — их бери из smeta_prices.',
+    description: 'Себестоимость зеркала, лофт-каркаса или стекла по расчётам приложения. glass: стекло от ООО по B2B-прайсу со скидкой M-Glass (закалка, отход — калькулятором B2B), как стекло душевой и зеркала в «Расчёте». mirror: стекло по закупке, подсветка (профиль, лента, блок питания, рассеиватель), кнопка, фацет, пескоструй, металлическая рама (ставки рамы), упаковка, накладные цеха. loft: каркас по конструктиву (профиль 40×20, штапик, уплотнитель, сварка, покраска), БЕЗ стекла — стекло отдельно: factory_cost product=glass по размеру каждого стекла. Строка сметы «как платим» = cost_for_mglass_total. missing — чего нет в справочниках (только об этом спрашивай менеджера). Монтаж и доставка сюда не входят — их бери из smeta_prices.',
     inputSchema: {
       type: 'object',
       properties: {
-        product: { type: 'string', enum: ['mirror', 'loft'] },
+        product: { type: 'string', enum: ['mirror', 'loft', 'glass'] },
+        glass_name: { type: 'string', description: 'Стекло: Прозрачное, Осветлённое, Матовое… (по умолчанию Прозрачное)' },
+        glass_mm: { type: 'number', description: 'Стекло: толщина, по умолчанию 8' },
+        tempered: { type: 'boolean', description: 'Стекло: закалка, по умолчанию да' },
         width: { type: 'number', description: 'мм' },
         height: { type: 'number', description: 'мм' },
         quantity: { type: 'number' },
@@ -110,7 +154,8 @@ export const FACTORY_COST_TOOLS: ToolDef[] = [
         if (!q) throw new ToolInputError('Лофт не посчитан: проверь размеры')
         return shapeQuote(q, qty)
       }
-      throw new ToolInputError('product: mirror или loft')
+      if (a.product === 'glass') return glassCost(a, w, h, qty)
+      throw new ToolInputError('product: mirror, loft или glass')
     },
   },
 ]
