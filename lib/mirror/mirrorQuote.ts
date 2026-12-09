@@ -16,7 +16,7 @@
 
 export type MirrorShape = 'rect' | 'circle' | 'oval'
 export type MirrorSides = { top: boolean; bottom: boolean; left: boolean; right: boolean }
-export type MirrorControl = 'none' | 'button' | 'sensor'
+export type MirrorControl = 'none' | 'button' | 'sensor' | 'wave'
 export type MirrorFrameKind = 'none' | 'vetro' | 'metal' | 'ushape'
 export type MirrorLightMode = 'none' | 'aura' | 'front' | 'both'
 
@@ -42,7 +42,8 @@ export type MirrorQuoteInput = {
   voltage: 12 | 24
   control: MirrorControl
   frame: MirrorFrameKind
-  glassCost: number               // зеркало — из B2B-калькулятора, считает роут
+  glassCost: number               // зеркало — по закупке, считает lib/mirror/mirrorCost
+  quantity?: number               // одинаковых зеркал; строки — итог на все штуки (бухты и хлысты — на заказ)
 }
 
 export type MirrorLine = {
@@ -54,6 +55,7 @@ export type MirrorLine = {
   total: number
   note?: string
   contour?: 'aura' | 'front'      // к какому контуру относится строка (у «обеих» видно)
+  own?: boolean                   // работа цеха на окладе: показываем, в себестоимость заказа не входит
 }
 export type MirrorMissing = { role: string; label: string; reason: 'нет позиции' | 'нет цены' | 'не хватает мощности' }
 
@@ -143,12 +145,16 @@ export function calcMirrorQuote(
   const hasFront = mode === 'front' || mode === 'both'
   const contourM = (hasAura || hasFront) ? lightingLength(input.width, input.height, input.shape, input.sides) : 0
 
+  const n = Math.max(1, Math.floor(input.quantity ?? 1))
   const lines: MirrorLine[] = []
   const missing: MirrorMissing[] = []
-  const add = (role: string, label: string, qty: number, unit: string, unitPrice: number, note?: string, contour?: 'aura' | 'front') => {
+  const add = (role: string, label: string, qty: number, unit: string, unitPrice: number, note?: string, contour?: 'aura' | 'front', own?: boolean) => {
     if (qty <= 0 || unitPrice <= 0) return
-    lines.push({ role, label, qty, unit, unitPrice, total: Math.round(qty * unitPrice), note, contour })
+    lines.push({ role, label, qty, unit, unitPrice, total: Math.round(qty * unitPrice), note, contour, ...(own ? { own } : {}) })
   }
+  // Штучная позиция на все зеркала заказа.
+  const each = (role: string, label: string, unitPrice: number, note?: string, contour?: 'aura' | 'front', own?: boolean) =>
+    add(role, label, n, 'шт', unitPrice, note, contour, own)
 
   // Одна лента на контур; у «обеих» два контура одинаковой длины по тем же сторонам.
   let totalWattsNeed = 0
@@ -157,10 +163,11 @@ export function calcMirrorQuote(
   const addStrip = (contour: 'aura' | 'front') => {
     if (contourM <= 0) return
     if (!strip) { missing.push({ role: 'led_strip', label: 'Лента', reason: 'нет позиции' }); return }
-    const p = packs(contourM, strip.pack_length_m)
+    const needM = r2(contourM * n)
+    const p = packs(needM, strip.pack_length_m)
     add('led_strip', strip.name, p.qty, p.byPack ? 'бухта' : 'пог.м',
       p.byPack ? strip.cost_price * (strip.pack_length_m as number) : strip.cost_price,
-      `${contour === 'aura' ? 'аура' : 'фронт'} · нужно ${contourM} м${p.byPack ? ` → бухта ${strip.pack_length_m} м` : ''}`,
+      `${contour === 'aura' ? 'аура' : 'фронт'} · нужно ${needM} м${n > 1 ? ` (${contourM} м × ${n})` : ''}${p.byPack ? ` → бухта ${strip.pack_length_m} м` : ''}`,
       contour)
     totalWattsNeed += (strip.power_per_meter ?? 0) * contourM
   }
@@ -175,10 +182,11 @@ export function calcMirrorQuote(
     const diff = first(comps, ['diffuser'])
     if (!diff) missing.push({ role: 'diffuser', label: 'Профиль с рассеивателем', reason: 'нет позиции' })
     else {
-      const p = packs(contourM, diff.pack_length_m)
+      const needM = r2(contourM * n)
+      const p = packs(needM, diff.pack_length_m)
       add('diffuser', diff.name, p.qty, p.byPack ? 'хлыст' : 'м.п.',
         p.byPack ? diff.cost_price * (diff.pack_length_m as number) : diff.cost_price,
-        p.byPack ? `нужно ${contourM} м → хлыст ${diff.pack_length_m} м` : undefined, 'front')
+        p.byPack ? `нужно ${needM} м → хлыст ${diff.pack_length_m} м` : undefined, 'front')
     }
     // Песочка — определяющая позиция фронтальной подсветки. Нет цены → пробел,
     // а не молчаливый ноль: фронт без песочки не бывает.
@@ -186,8 +194,8 @@ export function calcMirrorQuote(
     if (!sand) missing.push({ role: 'sandblast', label: 'Пескоструйная полоса', reason: 'нет цены' })
     else {
       // Цена за метр полосы (unit пог.м) или за м² — считаем по длине полосы.
-      add('sandblast', sand.name, contourM, sand.unit || 'пог.м', sand.cost_price,
-        `полоса ${contourM} м`, 'front')
+      add('sandblast', sand.name, r2(contourM * n), sand.unit || 'пог.м', sand.cost_price,
+        `полоса ${contourM} м${n > 1 ? ` × ${n}` : ''}`, 'front')
     }
   }
 
@@ -198,35 +206,55 @@ export function calcMirrorQuote(
     const { psu, targetW, enough } = pickPsu(comps, input.voltage, needW)
     if (!psu) missing.push({ role: 'power_supply', label: 'Блок питания', reason: 'нет позиции' })
     else {
-      add('power_supply', psu.name, 1, 'шт', psu.cost_price,
+      add('power_supply', psu.name, n, 'шт', psu.cost_price,
         `${mode === 'both' ? 'две ленты ' : ''}${needW} Вт, с запасом ${Math.round((1 - PSU_LOAD) * 100)}% → нужен ${targetW} Вт`)
       if (!enough) missing.push({ role: 'power_supply', label: `Блок питания на ${targetW} Вт`, reason: 'не хватает мощности' })
     }
 
     // Управление.
-    if (input.control !== 'none') {
+    // Датчик взмаха своего вида в справочнике не имеет — ищем по названию, как старый экран.
+    if (input.control === 'wave') {
+      const wave = comps.filter(c => /взмах|бесконтакт/i.test(c.name) && c.cost_price > 0)
+        .sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999))[0]
+      if (!wave) missing.push({ role: 'wave', label: 'Датчик взмаха', reason: 'нет позиции' })
+      else each('wave', wave.name, wave.cost_price)
+    } else if (input.control !== 'none') {
       const types = input.control === 'sensor' ? ['sensor', 'сенсор'] : ['button', 'кнопка']
       const ctl = first(comps, types)
       if (!ctl) missing.push({ role: types[0], label: input.control === 'sensor' ? 'Сенсор' : 'Кнопка', reason: 'нет позиции' })
-      else add(types[0], ctl.name, 1, 'шт', ctl.cost_price)
+      else each(types[0], ctl.name, ctl.cost_price)
     }
 
     // Провод и коннекторы — НЕ обязательны (в счетах идут с блоком и сенсором).
     const wire = first(comps, ['wire', 'провод'])
     if (wire) {
-      const p = packs(Math.max(2, contourM), wire.pack_length_m)
+      const p = packs(Math.max(2, contourM) * n, wire.pack_length_m)
       add('wire', wire.name, p.qty, p.byPack ? 'бухта' : 'м',
         p.byPack ? wire.cost_price * (wire.pack_length_m as number) : wire.cost_price)
     }
     const conn = first(comps, ['connector', 'коннектор'])
-    if (conn) add('connector', conn.name, mode === 'both' ? 4 : 2, 'шт', conn.cost_price)
+    if (conn) add('connector', conn.name, (mode === 'both' ? 4 : 2) * n, 'шт', conn.cost_price)
 
-    // Сборка: наклейка ленты, пайка, установка выключателя. У «обеих» — два
-    // контура, поэтому qty 2 (надбавка владельца). Позиция необязательна: пока
-    // её нет в справочнике, расчёт не блокируем, но как заведут — считается.
+    // Сборка: наклейка ленты, пайка, установка выключателя. Сборщик на окладе
+    // (владелец 09.12.2026) — строка видна, но в себестоимость заказа не входит.
     const asm = first(comps, ['assembly', 'сборка'])
-    if (asm) add('assembly', asm.name, mode === 'both' ? 2 : 1, asm.unit || 'шт', asm.cost_price,
-      mode === 'both' ? 'два контура' : undefined)
+    if (asm) add('assembly', asm.name, (mode === 'both' ? 2 : 1) * n, asm.unit || 'шт', asm.cost_price,
+      `${mode === 'both' ? 'два контура · ' : ''}оклад, не в себестоимости`, undefined, true)
+
+    // Скрытый каркас прямоугольного зеркала с подсветкой: алюминиевая труба по периметру,
+    // на ней зеркало отходит от стены. Круг и овал садятся на подложку (её считает mirrorCost),
+    // зеркало в раме держит рама. +10% на запил.
+    if (input.shape === 'rect' && input.frame === 'none') {
+      const box = first(comps, ['frame'])
+      if (!box) missing.push({ role: 'carcass', label: 'Скрытый каркас (профиль)', reason: 'нет позиции' })
+      else {
+        const needM = r2(perimeterM * 1.1 * n)
+        const p = packs(needM, box.pack_length_m)
+        add('carcass', box.name, p.qty, p.byPack ? 'хлыст' : 'м.п.',
+          p.byPack ? box.cost_price * (box.pack_length_m as number) : box.cost_price,
+          `каркас · нужно ${needM} м${p.byPack ? ` → хлыст ${box.pack_length_m} м` : ''}`)
+      }
+    }
   }
 
   // Рамка.
@@ -234,22 +262,30 @@ export function calcMirrorQuote(
     const fr = first(comps, ['frame'])
     if (!fr) missing.push({ role: 'frame', label: 'Профиль рамки', reason: 'нет позиции' })
     else {
-      const p = packs(perimeterM, fr.pack_length_m)
+      const needM = r2(perimeterM * n)
+      const p = packs(needM, fr.pack_length_m)
       add('frame', fr.name, p.qty, p.byPack ? 'хлыст' : 'м.п.',
         p.byPack ? fr.cost_price * (fr.pack_length_m as number) : fr.cost_price,
-        p.byPack ? `периметр ${perimeterM} м → хлыст ${fr.pack_length_m} м` : undefined)
+        p.byPack ? `периметр ${needM} м → хлыст ${fr.pack_length_m} м` : undefined)
     }
   } else if (input.frame === 'metal') {
-    for (const [key, label] of [['metal', 'Металл на раму'], ['cutting', 'Резка полос'], ['welding', 'Сварка каркаса'], ['painting', 'Покраска'], ['assembly', 'Сборка в раме']] as const) {
+    // Металлическая рама (владелец 09.12.2026, на зеркало): металл ~1 000, резка на ЧПУ у соседей
+    // ~1 000, сварка — газ и расходники до 1 000, покраска RAL ~4 000. Сварщик и сборка — оклад:
+    // видны строкой, в себестоимость заказа не входят. Рама — отдельная позиция от зеркала.
+    for (const [key, label] of [['metal', 'Металл на раму'], ['cutting', 'Резка на ЧПУ (подряд)'], ['frame_consumables', 'Сварка: газ и расходники'], ['painting', 'Покраска RAL']] as const) {
       const v = frameRates[key] ?? 0
-      if (v > 0) add('frame_metal', label, 1, 'шт', v)
+      if (v > 0) each('frame_metal', label, v)
       else missing.push({ role: 'frame_metal', label, reason: 'нет цены' })
+    }
+    for (const [key, label] of [['welding', 'Сварка (работа)'], ['assembly', 'Сборка в раме']] as const) {
+      const v = frameRates[key] ?? 0
+      if (v > 0) each('frame_metal', label, v, 'оклад, не в себестоимости', undefined, true)
     }
   } else if (input.frame === 'ushape') {
     missing.push({ role: 'frame_ushape', label: 'П-образный профиль', reason: 'нет цены' })
   }
 
-  const hardwareCost = lines.reduce((s, l) => s + l.total, 0)
+  const hardwareCost = lines.filter(l => !l.own).reduce((s, l) => s + l.total, 0)
   const contours = (hasAura ? 1 : 0) + (hasFront ? 1 : 0)
   return {
     areaM2, perimeterM, lightingM: r2(contourM * contours),

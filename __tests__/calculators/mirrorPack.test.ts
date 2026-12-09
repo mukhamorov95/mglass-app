@@ -47,7 +47,7 @@ describe('провод не обязателен', () => {
   it('без позиции «провод» расчёт всё равно считается', () => {
     const q = calcMirrorQuote({ width: 800, height: 600, shape: 'rect', lightMode: 'aura',
       sides: { top: true, bottom: false, left: false, right: false }, voltage: 12,
-      control: 'none', frame: 'none', glassCost: 0 }, comps, {})
+      control: 'none', frame: 'none', glassCost: 0 }, [...comps, frame(6)], {})
     expect(q.complete).toBe(true)
     expect(q.missing.map(m => m.role)).not.toContain('wire')
   })
@@ -65,6 +65,7 @@ describe('три исполнения подсветки', () => {
     { id: 4, component_type: 'power_supply', name: 'БП 48', voltage: 12, power_per_meter: null, max_power: 48, cost_price: 161, unit: 'шт', pack_length_m: null, sort_order: 10 },
     { id: 5, component_type: 'power_supply', name: 'БП 72', voltage: 12, power_per_meter: null, max_power: 72, cost_price: 263, unit: 'шт', pack_length_m: null, sort_order: 11 },
     { id: 6, component_type: 'assembly', name: 'Сборка подсветки', voltage: null, power_per_meter: null, max_power: null, cost_price: 500, unit: 'шт', pack_length_m: null, sort_order: 10 },
+    frame(6),
   ]
   const base = { width: 800, height: 600, shape: 'rect' as const, sides: { top: true, bottom: false, left: false, right: false }, voltage: 12 as const, control: 'none' as const, frame: 'none' as const, glassCost: 0 }
 
