@@ -10,6 +10,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: abs("/"), lastModified, changeFrequency: "weekly", priority: 1 },
     { url: abs("/razdvizhnye"), lastModified, changeFrequency: "monthly", priority: 0.8 },
     ...LANDINGS.map((l) => ({ url: abs(`/${l.slug}`), lastModified, changeFrequency: "monthly" as const, priority: 0.8 })),
+    { url: abs("/raboty"), lastModified, changeFrequency: "monthly", priority: 0.7 },
+    { url: abs("/otzyvy"), lastModified, changeFrequency: "monthly", priority: 0.6 },
+    { url: abs("/vopros"), lastModified, changeFrequency: "monthly", priority: 0.7 },
     { url: abs("/kontakty"), lastModified, changeFrequency: "yearly", priority: 0.5 },
     { url: abs("/policy"), lastModified, changeFrequency: "yearly", priority: 0.2 },
   ];

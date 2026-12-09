@@ -11,9 +11,10 @@ import { Container } from "./ui";
 // Виды душевых — выпадающим списком: каждый вид — своя страница (STRUCTURE_PRO_PEREGORODKI.md, §2, «Меню»).
 const NAV = [
   { href: "/ceny", label: "Цены" },
-  { href: "/#o-kompanii", label: "О компании" },
   { href: "/montazh", label: "Монтаж" },
-  { href: "/#voprosy", label: "Вопрос/ответ" },
+  { href: "/raboty", label: "Работы" },
+  { href: "/otzyvy", label: "Отзывы" },
+  { href: "/vopros", label: "Вопросы" },
   { href: "/kontakty", label: "Контакты" },
 ];
 
