@@ -7,7 +7,7 @@
 // из меню, оставшись в коде, и это заметят не скоро.
 
 export const ACCOUNTING_TABS = [
-  'queue', 'audit', 'bank', 'unposted', 'entry', 'odds', 'docs',
+  'queue', 'audit', 'bank', 'rules', 'unposted', 'entry', 'odds', 'docs',
   'payroll', 'taxes', 'partners', 'requests', 'committee', 'finweek', 'notes',
 ] as const
 
@@ -28,6 +28,7 @@ export const ACCOUNTING_GROUPS: TabGroup[] = [
     key: 'money', title: 'Деньги',
     items: [
       { key: 'bank', label: 'Выписка', hint: 'Строки из банка: разнести по фондам' },
+      { key: 'rules', label: 'Правила', hint: 'Кому за что платим: выписка разносится сама' },
       { key: 'unposted', label: 'К проведению', hint: 'Оплаты, которых ещё нет в ОДДС' },
       { key: 'entry', label: 'Ввод операций', hint: 'Наличные и то, чего нет в банке' },
       { key: 'odds', label: 'ОДДС', hint: 'Движение денег по фондам за месяц' },

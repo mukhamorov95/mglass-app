@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { balancesFromStatement } from '@/lib/accountRecon'
 import { requireRole } from '@/lib/apiAuth'
 import { FIN_ROLES } from '@/lib/accounting/roles'
-import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { parseStatement, dedupe } from '@/lib/bank/parseStatement'
 import { statementCsvFromGrid } from '@/lib/bank/xlsxStatement'
@@ -12,6 +11,8 @@ import { allocateAdvances, createAdvance, loadAdvanceSummaries, voidAdvance, typ
 import { recentPaidSince, syncPaidStages } from '@/lib/b2b/paidStage'
 import { matchInvoice, type OpenInvoice } from '@/lib/accounting/bankMatch'
 import { isLoan, isOwnTransfer } from '@/lib/accounting/bankAuto'
+import { whoAmI } from '@/lib/accounting/whoAmI'
+import { indexRules, ruleFor, type PostingRule } from '@/lib/accounting/postingRules'
 
 // Б9: загрузка банковской выписки и разнесение её по фондам.
 // Строка выписки — кандидат, а не операция: ДДС рождается только после
@@ -45,16 +46,6 @@ async function decode(file: File): Promise<{ ok: true; text: string } | { ok: fa
   const utf = new TextDecoder('utf-8').decode(buf)
   if (!utf.includes('�')) return { ok: true, text: utf }
   try { return { ok: true, text: new TextDecoder('windows-1251').decode(buf) } } catch { return { ok: true, text: utf } }
-}
-
-async function whoAmI() {
-  const sb = await createClient()
-  const { data: { user } } = await sb.auth.getUser()
-  const { data: me } = await sb.from('users').select('name').eq('id', user?.id ?? '').maybeSingle()
-  return {
-    id: user?.id ?? null,
-    name: (me as { name?: string } | null)?.name ?? user?.email ?? 'бухгалтерия',
-  }
 }
 
 export async function POST(req: NextRequest) {
@@ -165,6 +156,11 @@ export async function GET(req: NextRequest) {
     .order('op_date', { ascending: false }).limit(400)
   if (rowsErr) return NextResponse.json({ error: `Выписка не прочитана: ${rowsErr.message}` }, { status: 500 })
 
+  // У3: правило справочника — первое. Оно по ИНН, поэтому не путается в написании названия.
+  const { data: ruleRows } = await svc.from('accounting_posting_rules')
+    .select('id,unit,direction,inn,counterparty_sample,fund_id,subfund_id,account,auto').eq('unit', unit)
+  const rules = indexRules((ruleRows ?? []) as PostingRule[])
+
   // Как этого контрагента разносили раньше
   const { data: history } = await svc.from('cashflow_entries')
     .select('kind,fund_id,subfund_id,account,counterparty')
@@ -222,6 +218,7 @@ export async function GET(req: NextRequest) {
       : null
     const own = r.direction === 'in' && isOwnTransfer(r.inn)
     const loan = r.direction === 'in' && isLoan(r.purpose)
+    const rule = ruleFor(rules, unit, { id: Number(r.id), direction: String(r.direction), inn: r.inn ?? null, counterparty: r.counterparty ?? null, amount: Number(r.amount) })
     const applied = !!r.payment_id
     const advance = advances.get(Number(r.id)) ?? null
     const auto = r.direction === 'in' && status === 'new' && !applied && !own && !loan && !advance
@@ -238,11 +235,13 @@ export async function GET(req: NextRequest) {
         : had
           ? { id: Number(had.id), no: String(had.invoice_no), payer: (had.payer_name as string | null) ?? null, amount: Number(had.amount), orders: (had.order_ids as number[]) ?? [] }
           : null,
-      suggest: hist
-        ? { fund_id: hist.fund_id, subfund_id: hist.subfund_id, account: hist.account, from: 'история' as const }
-        : match
-          ? { fund_id: match.fund_id, subfund_id: match.subfund_id, account: null, from: 'заявка' as const }
-          : null,
+      suggest: rule
+        ? { fund_id: rule.fund_id, subfund_id: rule.subfund_id, account: rule.account, from: 'правило' as const, rule_id: rule.id, auto: rule.auto }
+        : hist
+          ? { fund_id: hist.fund_id, subfund_id: hist.subfund_id, account: hist.account, from: 'история' as const }
+          : match
+            ? { fund_id: match.fund_id, subfund_id: match.subfund_id, account: null, from: 'заявка' as const }
+            : null,
       request: match ? { id: Number(match.id), status: match.status as string } : null,
     }
   })
