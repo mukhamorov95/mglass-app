@@ -1,30 +1,67 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { phoneKey } from '@/lib/b2c/phoneKey'
+import { syncNextContact } from '@/lib/crm/dealTasksSync'
 
-// Заявка 3D-конструктора → сделка в приложении (Ш3, решение 11 от 02.10). AmoCRM не трогаем.
-// Телефон уже есть в живой сделке — вторую не заводим: повторное обращение того же
-// человека ложится в его последнюю сделку. Расчёты так не склеиваются (это решает
-// менеджер в ensure), но заявка — не расчёт, а «клиент снова пришёл».
-export async function dealForLead(svc: SupabaseClient, lead: { name: string; phone: string }): Promise<{ dealId: number; created: boolean } | null> {
+// Заявка с сайта → сделка в CRM приложения (system_of_record = 'app' — иначе воронка её не видит).
+// AmoCRM не трогаем. 3D-конструктор — Ш3, решение 11 от 02.10; квиз mglass.pro и остальные формы —
+// решение владельца 09.12 («заявки квиза — к нам в CRM»). Телефон уже есть в живой сделке
+// приложения — вторую не заводим: повторное обращение ложится в последнюю сделку заметкой.
+const LABELS: Record<string, string> = {
+  'configurator-3d': 'Сайт · 3D-конструктор',
+  'site-pro': 'Сайт mglass.pro · квиз',
+}
+export const sourceLabel = (source: string) => LABELS[source] ?? `Сайт · ${source}`
+
+type Lead = { name: string; phone: string; source: string; comment?: string }
+
+export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ dealId: number; created: boolean } | null> {
+  const label = sourceLabel(lead.source)
+  const note = [`Заявка: ${label}`, lead.comment].filter(Boolean).join('\n')
   const pk = phoneKey(lead.phone)
   if (pk) {
     const { data } = await svc.from('deals').select('id')
-      .eq('phone_key', pk).is('archived_at', null).is('lost_at', null)
+      .eq('phone_key', pk).eq('system_of_record', 'app').is('archived_at', null).is('lost_at', null).is('won_at', null)
       .order('updated_at', { ascending: false }).limit(1)
     const id = Number((data ?? [])[0]?.id)
-    if (Number.isFinite(id) && id > 0) return { dealId: id, created: false }
+    if (Number.isFinite(id) && id > 0) {
+      const { error } = await svc.from('deal_notes').insert({ deal_id: id, text: `Повторная заявка\n${note}`, author_name: label })
+      if (error) console.error('[configurator/lead] repeat note:', error.message)
+      return { dealId: id, created: false }
+    }
   }
+
+  let contactId: number | null = null
+  if (pk) {
+    const { data: ch } = await svc.from('contact_channels').select('contact_id').in('kind', ['phone', 'whatsapp']).eq('value', pk).limit(1).maybeSingle()
+    contactId = (ch as { contact_id: number } | null)?.contact_id ?? null
+  }
+
+  const now = new Date().toISOString()
   const { data, error } = await svc.from('deals').insert({
-    client_name: lead.name,
+    client_name: lead.name || null,
     phone: lead.phone,
     phone_key: pk,
+    title: lead.source === 'site-pro' ? 'Заявка с mglass.pro' : 'Заявка с сайта',
+    tags: ['Сайт'],
     source: 'site',
-    created_by_name: 'Сайт · 3D-конструктор',
+    system_of_record: 'app',
+    segment: 'b2c',
+    contact_id: contactId,
+    stage_changed_at: now,
+    created_by_name: label,
   }).select('id').single()
   if (error || !data) {
     console.error('[configurator/lead] deal insert:', error?.message)
     return null
   }
-  return { dealId: Number(data.id), created: true }
+  const id = Number(data.id)
+  // Правило 10.1: у новой сделки сразу есть следующий шаг — связаться сейчас.
+  const writes = await Promise.all([
+    svc.from('deal_notes').insert({ deal_id: id, text: note, author_name: label }),
+    svc.from('deal_tasks').insert({ deal_id: id, title: 'Связаться по заявке с сайта', kind: 'call', due_at: now, created_by_name: label }),
+  ])
+  for (const w of writes) if (w.error) console.error('[configurator/lead] deal extras:', w.error.message)
+  await syncNextContact(svc, id)
+  return { dealId: id, created: true }
 }

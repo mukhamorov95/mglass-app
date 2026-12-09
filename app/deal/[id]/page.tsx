@@ -36,7 +36,7 @@ type Deal = {
   order_no?: string | null
 }
 type Note = { id: number; text: string; author_name: string | null; created_at: string }
-type SiteLead = { id: number; created_at: string; line: string | null }
+type SiteLead = { id: number; created_at: string; line: string | null; note?: string | null; source?: string | null }
 type Sibling = { id: number; client_name: string | null; address: string | null; created_at: string; archived_at: string | null }
 type KpCandidate = {
   id: number; number: string; client_name: string | null; client_phone: string | null
@@ -870,13 +870,13 @@ export default function DealPage() {
   )
   const partBottom = (
     <>
-      {/* Ш3: что клиент собрал в 3D-конструкторе на сайте — открывается тем же расчётом. */}
+      {/* Заявки с сайтов: состав из 3D-конструктора открывается «Расчётом», у квиза — текст заявки. */}
       {siteLeads.length > 0 && (
         <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-3 space-y-1.5">
           <p className="text-[11px] uppercase tracking-wide text-[var(--mg-label3)] font-semibold">Заявки с сайта — {siteLeads.length}</p>
           {siteLeads.map(l => (
             <div key={l.id} className="flex items-center justify-between gap-3 text-[13px]">
-              <span className="text-[var(--mg-label)] min-w-0">{l.line ?? 'состав не передан'}<span className="text-[var(--mg-label3)]"> · {date(l.created_at)}</span></span>
+              <span className="text-[var(--mg-label)] min-w-0 whitespace-pre-line">{l.line ?? l.note ?? 'состав не передан'}<span className="text-[var(--mg-label3)]"> · {l.source === 'site-pro' ? 'mglass.pro, квиз · ' : ''}{date(l.created_at)}</span></span>
               {l.line && (
                 <Link href={`/calculator/build?lead=${l.id}`}
                   className="shrink-0 text-[12px] font-medium px-2.5 py-1 rounded-lg border border-[var(--mg-tint)] text-[var(--mg-label)] hover:bg-[var(--mg-fill2)]">
