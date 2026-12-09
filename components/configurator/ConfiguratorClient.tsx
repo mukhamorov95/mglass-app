@@ -141,6 +141,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
   const [hingesPerDoor, setHingesPerDoor] = useState<number | null>(initial?.hingesPerDoor ?? null) // клиент добавил петлю по подсказке
   const [m1var, setM1var] = useState<MVariant>(initial?.variant ?? { mount: 'perp90', profileFrame: 'partial' })
   const [variantSave, setVariantSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [project, setProject] = useState<{ state: 'idle' | 'saving' | 'error' } | { state: 'saved'; url: string; copied: boolean; key: string }>({ state: 'idle' })
   // Разметка (только внутренний режим): клик по детали → что это за узел и чем он нарисован.
   const [picked, setPicked] = useState<PickedNode | null>(null)
   // R7 · Кадр на печать: тот же вид, но в высоком разрешении — для КП и каталога.
@@ -740,6 +741,57 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
                   : variantSave === 'error' ? 'Не получилось сохранить. Попробуйте ещё раз.'
                   : 'Менеджер получит ваши размеры и цвет и пришлёт уточнённое КП.'}
               </p>
+            </div>
+          )}
+
+          {embed && !onSaveVariant && (
+            <div className="bg-white border border-[#e4e4e0] rounded-xl p-3 space-y-2">
+              {project.state === 'saved' && project.key === JSON.stringify({ model: code, dims, finishId, glassType: glassId, choice, qtyChoice, tier, ...(Object.keys(mVariant).length ? { variant: mVariant } : {}), ...(hingesPerDoor ? { hingesPerDoor } : {}) }) ? (
+                <>
+                  <p className="text-[13px] font-semibold text-[#111110]">Мой 3D-проект сохранён</p>
+                  <div className="flex gap-2">
+                    <input readOnly value={project.url} onFocus={e => e.currentTarget.select()}
+                      className="min-w-0 flex-1 border border-[#e4e4e0] rounded-lg px-2 py-2 text-[12px] text-[#111110]" />
+                    <button onClick={async () => {
+                      try { await navigator.clipboard.writeText(project.url); setProject({ ...project, copied: true }) } catch { /* выделить вручную */ }
+                    }} className="shrink-0 min-h-[40px] px-3 rounded-lg border border-[#e4e4e0] text-[12px] font-medium hover:border-[#111110]">
+                      {project.copied ? 'Скопировано' : 'Копировать'}
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <a href={project.url} target="_blank" rel="noopener" className="flex-1 text-center min-h-[40px] leading-[40px] rounded-lg border border-[#e4e4e0] text-[12px] font-medium hover:border-[#111110]">Открыть</a>
+                    <a href={`${project.url}/print`} target="_blank" rel="noopener" className="flex-1 text-center min-h-[40px] leading-[40px] rounded-lg border border-[#e4e4e0] text-[12px] font-medium hover:border-[#111110]">Схема в PDF</a>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <button disabled={project.state === 'saving'} onClick={async () => {
+                    setProject({ state: 'saving' })
+                    const config = {
+                      model: code, dims, finishId, glassType: glassId, choice, qtyChoice, tier,
+                      ...(Object.keys(mVariant).length ? { variant: mVariant } : {}),
+                      ...(hingesPerDoor ? { hingesPerDoor } : {}),
+                    }
+                    try {
+                      const r = await fetch('/api/configurator/project', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          config,
+                          source: typeof document !== 'undefined' ? document.referrer || null : null,
+                        }),
+                      })
+                      const j = await r.json().catch(() => null) as { token?: string } | null
+                      if (!r.ok || !j?.token) throw new Error('save')
+                      setProject({ state: 'saved', url: `${window.location.origin}/embed/shower/p/${j.token}`, copied: false, key: JSON.stringify(config) })
+                    } catch { setProject({ state: 'error' }) }
+                  }} className="w-full min-h-[44px] border border-[#111110] text-[#111110] text-[14px] font-medium rounded-lg hover:bg-[#f5f5f3] disabled:opacity-50">
+                    {project.state === 'saving' ? 'Сохраняем…' : project.state === 'saved' ? 'Сохранить изменения как новый проект' : 'Сохранить мой 3D-проект'}
+                  </button>
+                  <p className="text-[11px] text-center text-[#6b6b66]">
+                    {project.state === 'error' ? 'Не получилось сохранить. Попробуйте ещё раз.' : 'Ссылка на вашу сборку и схема для монтажа в PDF — без регистрации.'}
+                  </p>
+                </>
+              )}
             </div>
           )}
 
