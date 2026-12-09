@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { KIND_LINKS } from "@/content/landings";
+import { KIND_LINKS, TOPIC_LINKS } from "@/content/landings";
 import { SITE } from "@/lib/site";
 import { MenuCloser } from "./MenuCloser";
 import { MESSENGERS, MessengerGlyph, MessengerLinks, PhoneGlyph } from "./Messengers";
@@ -10,9 +10,9 @@ import { Container } from "./ui";
 
 // Виды душевых — выпадающим списком: каждый вид — своя страница (STRUCTURE_PRO_PEREGORODKI.md, §2, «Меню»).
 const NAV = [
-  { href: "/#ceny", label: "Стоимость" },
+  { href: "/ceny", label: "Цены" },
   { href: "/#o-kompanii", label: "О компании" },
-  { href: "/#etapy", label: "Этапы" },
+  { href: "/montazh", label: "Монтаж" },
   { href: "/#voprosy", label: "Вопрос/ответ" },
   { href: "/kontakty", label: "Контакты" },
 ];
@@ -152,6 +152,9 @@ export function Footer() {
           <ul className="space-y-2">
             <li><Link href="/" className="hover:text-ink">Стеклянные душевые перегородки</Link></li>
             {KIND_LINKS.map((k) => (
+              <li key={k.href}><Link href={k.href} className="hover:text-ink">{k.label}</Link></li>
+            ))}
+            {TOPIC_LINKS.map((k) => (
               <li key={k.href}><Link href={k.href} className="hover:text-ink">{k.label}</Link></li>
             ))}
             <li>

@@ -104,6 +104,7 @@ export const SITE = {
   warrantyMonths: FACTS.warrantyMonths.value,
   warrantySelfMonths: FACTS.warrantySelfMonths.value,
   leadTime: FACTS.leadTime.value,
+  measureCredited: FACTS.measureCredited.value,
   glass: FACTS.glass.value,
   legalName: FACTS.legalName.value,
   inn: FACTS.inn.value,
