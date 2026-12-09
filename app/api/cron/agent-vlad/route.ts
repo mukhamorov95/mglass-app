@@ -4,7 +4,7 @@ import { vladDb } from '@/lib/vlad/vladClient'
 import { simulatePayoff, monthlyLoad, totalDebt, type Obligation } from '@/lib/vlad/debtMath'
 import { AI_MODELS } from '@/lib/aiModels'
 import { numberWarning } from '@/lib/agents/numberCheck'
-import { markAgentRun } from '@/lib/agentMemory'
+import { markAgentRun, isAgentEnabled } from '@/lib/agentMemory'
 
 export const maxDuration = 120
 
@@ -64,6 +64,9 @@ export async function GET(req: NextRequest) {
   if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  // Выключен владельцем 09.12.2026 (разбор не читался, в двух прогонах из двух — цифры
+  // не из снимка). Включается рубильником на /admin/agents.
+  if (!(await isAgentEnabled('vlad'))) return NextResponse.json({ ok: true, skipped: 'disabled' })
   const db = vladDb()
   if (!db) return NextResponse.json({ error: 'VLAD_SUPABASE_* не настроены' }, { status: 503 })
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { collectAudit } from '@/lib/accounting/collectAudit'
 import { digest } from '@/lib/accounting/audit'
-import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { notifyAccountants } from '@/lib/accounting/notifyAccountants'
 import { appUrl } from '@/lib/appUrl'
 import { mskDayKey } from '@/lib/time'
@@ -27,7 +27,8 @@ export async function GET(req: NextRequest) {
   let accountants: Awaited<ReturnType<typeof notifyAccountants>> | null = null
   let accountantsError: string | null = null
   if (text) {
-    await notifyAdmins(text).catch(() => {})
+    // Бухгалтерам — сразу (их рабочий список), владельцу — строкой в утренней сводке.
+    await toDigest(svc, reportItem('accounting-digest', 'money', text)).catch(() => {})
     try {
       accountants = await notifyAccountants(svc, text, [[{ text: 'Открыть «Ждут действия»', url: appUrl('/accounting') }]])
     } catch (e) {

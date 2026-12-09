@@ -58,6 +58,13 @@ export async function writeLog(
 }
 
 /** Обновляет статистику запуска (last_action_text, total_runs, last_run_at, is_running) */
+// Включён ли агент рубильником на /admin/agents — для агентов, которые не идут через
+// startRun (у них свой учёт запуска, например markAgentRun).
+export async function isAgentEnabled(agentKey: string): Promise<boolean> {
+  const { data } = await db().from('agent_settings').select('enabled').eq('agent_key', agentKey).maybeSingle()
+  return data?.enabled === true
+}
+
 export async function startRun(agentKey: string): Promise<boolean> {
   const supabase = db()
   // Проверяем что агент включён

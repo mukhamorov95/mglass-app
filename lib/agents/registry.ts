@@ -51,23 +51,23 @@ export const AGENTS: AgentDef[] = [
   // ── Фоновые: работают сами по расписанию или по событию ─────────────────────
   {
     key: 'morning-briefing', name: 'Утренний брифинг', emoji: '☀️',
-    role: 'Один утренний отчёт владельцу: деньги, цех и вчерашняя активность — только факты из базы, без выводов',
+    role: 'Одна сводка владельцу в 09:05 МСК: деньги, продажи, цех, что ждёт решения. Плановые отчёты кронов и агентов приходят сюда строкой, отдельным сообщением — только авария',
     kind: 'background', writesOutside: false,
     formula: {
       model: 'не нужна — считает код',
       instruction: 'app/api/cron/morning-briefing/route.ts',
-      tools: 'чтение Supabase (деньги, цех, активность)',
+      tools: 'чтение Supabase (деньги, цех, активность) + накопленные отчёты owner_digest_items (lib/ownerDigest.ts)',
       loop: 'один проход по расписанию',
       memory: 'не нужна',
       check: 'суммы из тех же функций, что /cfo и /ceo (lib/money/receivables)',
     },
-    crons: ['0 4 * * *'], cronPath: '/api/cron/morning-briefing', maxQuietHours: 26,
+    crons: ['5 6 * * *'], cronPath: '/api/cron/morning-briefing', maxQuietHours: 26,
     status: 'cron_runs', cronJob: 'morning-briefing',
     absorbed: 'chief-of-staff (бумажный агент из ai/agents — описывал этот же брифинг)',
   },
   {
     key: 'ceo', name: 'CEO-агент', emoji: '👔',
-    role: 'Одно главное узкое место дня и прогноз выхода на цель 15 млн ₽ в месяц',
+    role: 'Одно главное узкое место и темп оплат за неделю — строкой в утренней сводке (отдельно в Telegram не пишет)',
     kind: 'background', writesOutside: false,
     formula: {
       model: 'fast (lib/aiModels.ts)',
@@ -77,13 +77,13 @@ export const AGENTS: AgentDef[] = [
       memory: 'agent_settings.memory: прошлый фокус и узкое место',
       check: 'цифры в ответе сверяются с исходными (lib/agents/numberCheck.ts)',
     },
-    crons: ['0 8 * * *'], cronPath: '/api/cron/agent-ceo', maxQuietHours: 26,
+    crons: ['30 5 * * *'], cronPath: '/api/cron/agent-ceo', maxQuietHours: 26,
     status: 'agent_settings',
     absorbed: 'Аналитик (analyst) — в 8:00 UTC считал те же цифры B2B и слал отдельное сообщение',
   },
   {
     key: 'production', name: 'Максим, производство', emoji: '🏭',
-    role: 'Сроки и узкие места цеха: просроченные заказы, переделки, загрузка',
+    role: 'Сроки и узкие места цеха: просроченные заказы, переделки, загрузка — строкой в блоке «Цех» утренней сводки',
     kind: 'background', writesOutside: false,
     formula: {
       model: 'fast (lib/aiModels.ts)',
@@ -93,7 +93,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'agent_settings.memory: история просрочек',
       check: 'цифры в ответе сверяются с исходными (lib/agents/numberCheck.ts)',
     },
-    crons: ['0 7 * * *'], cronPath: '/api/cron/agent-production', maxQuietHours: 26,
+    crons: ['20 5 * * *'], cronPath: '/api/cron/agent-production', maxQuietHours: 26,
     status: 'agent_settings',
   },
   {

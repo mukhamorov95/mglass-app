@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
-import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { mskDayKey } from '@/lib/time'
 import { formatManagerStatsReport, syncManagerStats } from '@/lib/sales/managerStatsSync'
 import { withCronRun } from '@/lib/cronRuns'
@@ -23,14 +23,15 @@ async function run(req: NextRequest) {
     return NextResponse.json({ error: 'since — ГГГГ-ММ-ДД' }, { status: 400 })
   }
   const today = mskDayKey()
+  const svc = createServiceClient()
   try {
-    const report = await syncManagerStats(createServiceClient(), { dry, since, today })
+    const report = await syncManagerStats(svc, { dry, since, today })
     const text = formatManagerStatsReport(report, today)
-    if (text && !dry) await notifyAdmins(text).catch(() => {})
+    if (text && !dry) await toDigest(svc, reportItem('manager-stats-sync', 'sales', text)).catch(() => {})
     return NextResponse.json({ ok: !report.error && !report.held, ...report, odd: report.odd.length })
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e)
-    if (!dry) await notifyAdmins(`📒 <b>Аналитика дохода</b>\n⚠️ Не загрузилась: ${m}`).catch(() => {})
+    if (!dry) await toDigest(svc, reportItem('manager-stats-sync', 'sales', `📒 <b>Аналитика дохода</b>\n⚠️ Не загрузилась: ${m}`)).catch(() => {})
     return NextResponse.json({ ok: false, error: m }, { status: 500 })
   }
 }

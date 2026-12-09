@@ -1,17 +1,21 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { notifyAdmins } from '@/lib/telegram'
+import { notifyAdmins, notifyAdminsWithKeyboard } from '@/lib/telegram'
 import { companyFixed } from '@/lib/breakeven'
 import { withCronRun } from '@/lib/cronRuns'
 import { loadReceivables } from '@/lib/money/receivablesLoad'
 import { expectedInflow } from '@/lib/money/receivables'
 import { loadWorkerStatus } from '@/lib/ownerTasks/worker'
 import { digestErrors, digestLines, type ErrorRow, type CronState } from '@/lib/integrationErrors'
+import { digestBlocks, BLOCK_ORDER, BLOCK_TITLES, TG_LIMIT, type DigestBlock, type DigestRow } from '@/lib/ownerDigest'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
-// Утренний дайджест владельцу (07:00 МСК): деньги + цех + вчерашняя активность.
+// Утренняя сводка владельцу (09:05 МСК, cron 5 6 * * * UTC) — ОДНО сообщение из четырёх блоков: деньги, продажи,
+// цех, что ждёт решения (решение владельца 09.12.2026: 8–10 отдельных утренних отчётов
+// никто не читал). Плановые отчёты кронов и агентов копятся в owner_digest_items
+// (lib/ownerDigest) и попадают сюда строкой с раскрывающимися подробностями.
 // Долг клиентов — та же функция, что /cfo/receivables, /ceo и прогноз кассы (lib/money/receivables).
 
 function db() {
@@ -81,28 +85,21 @@ async function run(req: Request) {
     const tp = active.count ?? 0
     const tpr = problems.count ?? 0
 
-    // ── Сообщение ──
-    const lines: string[] = []
-    lines.push(`☀️ <b>Доброе утро! Дайджест M-Glass</b>`)
-    lines.push('')
+    // ── Сообщение: четыре блока ──
+    const blocks: Record<DigestBlock, string[]> = { money: [], sales: [], shop: [], decide: [] }
     if (rec.data) {
-      lines.push(`💸 <b>Долг клиентов:</b> ${fmt(debtSum)} · ${debtors.length} заказ(ов)`)
-      for (const d of debtors.slice(0, 3)) lines.push(`   • ${escapeHtml(`${d.ref} ${d.client}`)} — ${fmt(d.debt)} (${d.days} дн)`)
+      blocks.money.push(`Долг клиентов: <b>${fmt(debtSum)}</b> · ${debtors.length} заказ(ов)`)
+      for (const d of debtors.slice(0, 3)) blocks.money.push(`   ${escapeHtml(`${d.ref} ${d.client}`)} — ${fmt(d.debt)} (${d.days} дн)`)
       const cov = rec.data.coverage
-      if (cov.orders > 0 && cov.withPayment < cov.orders) lines.push(`   оплаты заведены у ${cov.withPayment} из ${cov.orders} заказов — без выписки часть долга не настоящая`)
+      if (cov.orders > 0 && cov.withPayment < cov.orders) blocks.money.push(`   оплаты заведены у ${cov.withPayment} из ${cov.orders} заказов — без выписки часть долга не настоящая`)
     } else {
-      lines.push(`💸 <b>Долг клиентов:</b> не посчитался (${escapeHtml(rec.error ?? '')})`)
+      blocks.money.push(`Долг клиентов: не посчитался (${escapeHtml(rec.error ?? '')})`)
     }
-    lines.push('')
-    lines.push(`💰 <b>Касса:</b> сейчас ${fmt(cash)} → через 7 дней ~${fmt(cash7)}`)
-    lines.push(`   приходы ~${fmt(inflow7)} · платежи ~${fmt(outflow7)}`)
-    if (cash7 < 0) lines.push(`   ⚠️ <b>Кассовый разрыв на горизонте недели!</b>`)
-    lines.push('')
-    lines.push(`🏭 <b>Цех:</b> в работе ${tp} · в очереди ${tq}${tpr > 0 ? ` · ⚠️ проблем ${tpr}` : ''}`)
-    lines.push('')
-    lines.push(`🧾 <b>Вчера:</b> ${calcsY?.length ?? 0} розничных расчётов`)
-    lines.push('')
-    lines.push(`Подробно: /cfo/receivables · /cfo/cashflow`)
+    blocks.money.push(`Касса: ${fmt(cash)} → через 7 дней ~${fmt(cash7)} (приходы ~${fmt(inflow7)}, платежи ~${fmt(outflow7)})`)
+    if (cash7 < 0) blocks.money.push(`⚠️ <b>Кассовый разрыв на горизонте недели</b>`)
+    blocks.sales.push(`Вчера ${calcsY?.length ?? 0} розничных расчётов`)
+    blocks.shop.push(`Этапов в работе ${tp} · в очереди ${tq}${tpr > 0 ? ` · ⚠️ андон ${tpr}` : ''}`)
+    const decide = blocks.decide
 
     // Воркер задач владельца: если не отмечался >30 мин, а в очереди есть задачи —
     // они не выполняются, предупреждаем (раньше это было видно только из терминала).
@@ -116,8 +113,7 @@ async function run(req: Request) {
       const queued = qCount ?? 0
       // Облачный исполнитель ходит раз в час с 8 до 22 МСК — ночная пауза не авария.
       if (!worker.alive && staleMin > 12 * 60 && queued > 0) {
-        lines.push('')
-        lines.push(`🟠 <b>Исполнитель задач не отмечался</b> (${lastSeen ? `${staleMin} мин` : 'ни разу'}), а в очереди ${queued} задач(и) — не выполняются. Проверьте расписание «Исполнитель задач владельца» в Claude · /admin/owner-tasks`)
+        decide.push(`🟠 <b>Исполнитель задач не отмечался</b> (${lastSeen ? `${staleMin} мин` : 'ни разу'}), а в очереди ${queued} задач(и) — не выполняются. Проверьте расписание «Исполнитель задач владельца» в Claude · /admin/owner-tasks`)
       }
     } catch { /* не валим дайджест из-за проверки воркера */ }
 
@@ -131,8 +127,7 @@ async function run(req: Request) {
       ])
       const failed = failedC ?? 0, retry = retryC ?? 0
       if (failed + retry >= 5) {
-        lines.push('')
-        lines.push(`🟠 <b>Очередь сообщений буксует:</b> ${failed} ошибок, ${retry} в ретрае — часть входящих может не доходить в CRM. Проверьте /admin/integrations (AmoCRM: баланс/токен).`)
+        decide.push(`🟠 <b>Очередь сообщений буксует:</b> ${failed} ошибок, ${retry} в ретрае — часть входящих может не доходить в CRM. Проверьте /admin/integrations (AmoCRM: баланс/токен).`)
       }
     } catch { /* не валим дайджест */ }
 
@@ -147,12 +142,41 @@ async function run(req: Request) {
       ])
       if (!errsErr) {
         const block = digestLines(digestErrors((errs ?? []) as ErrorRow[], (crons ?? []) as CronState[]))
-        if (block.length) { lines.push(''); lines.push(...block) }
+        if (block.length) decide.push(...block)
         await sb.from('integration_errors').delete().lt('at', new Date(Date.now() - 30 * 86400_000).toISOString())
       }
     } catch { /* не валим дайджест */ }
 
-    await notifyAdmins(lines.join('\n'))
+    // Рекомендации ИИ: одна строка вместо отдельного сообщения на каждую.
+    let recs = 0
+    try {
+      const { count } = await sb.from('ai_recommendations').select('id', { count: 'exact', head: true }).eq('status', 'new')
+      recs = count ?? 0
+      if (recs > 0) decide.push(`💡 Рекомендаций ИИ ждут решения: ${recs} — /admin/agents`)
+    } catch { /* не валим сводку */ }
+
+    // Отчёты кронов и агентов, накопленные с прошлой сводки.
+    const { data: pending } = await sb.from('owner_digest_items')
+      .select('id, source, block, title, body, alarm, created_at').is('sent_at', null)
+      .order('created_at').limit(200)
+    const items = (pending ?? []) as DigestRow[]
+    const render = (withDetails: boolean) => {
+      const extra = digestBlocks(items, withDetails)
+      const out = [`☀️ <b>Сводка M-Glass · ${now.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' })}</b>`]
+      for (const b of BLOCK_ORDER) {
+        const rows = [...blocks[b], ...extra[b]]
+        out.push('', BLOCK_TITLES[b], ...(rows.length ? rows : ['спокойно']))
+      }
+      out.push('', 'Подробно: /cfo/receivables · /cfo/cashflow · /admin/agents')
+      return out.join('\n')
+    }
+    let text = render(true)
+    if (text.length > TG_LIMIT) text = render(false)
+    if (text.length > TG_LIMIT) text = text.slice(0, TG_LIMIT - 40).replace(/<[^>]*$/, '') + '\n…сводка обрезана'
+
+    if (recs > 0) await notifyAdminsWithKeyboard(text, [[{ text: '💡 Разобрать рекомендации', callback_data: 'recs:list' }]])
+    else await notifyAdmins(text)
+    if (items.length) await sb.from('owner_digest_items').update({ sent_at: new Date().toISOString() }).in('id', items.map(i => i.id))
     return NextResponse.json({ ok: true, debtSum, debtors: debtors.length, debtError: rec.error, cash, cash7 })
   } catch (err) {
     await notifyAdmins(`❌ Крон morning-briefing упал: ${err instanceof Error ? err.message : String(err)}`).catch(() => {})
