@@ -1,8 +1,9 @@
 import Image from "next/image";
-import { Cards, Faq, PriceFrom, PriceTable, Proof, QuizSection, Steps, Works, YandexReviews } from "@/components/blocks";
+import { Cards, Faq, KindCards, PriceFrom, PriceTable, Proof, QuizSection, Steps, Works, YandexReviews } from "@/components/blocks";
 import { MessengerRow } from "@/components/Messengers";
 import { ButtonLink, Container, JsonLd, SectionTitle } from "@/components/ui";
 import { HERO } from "@/content/photos";
+import { KIND_LINKS } from "@/content/landings";
 import { breadcrumbSchema, faqSchema, pageMetadata, serviceSchema } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 import { lowPrice, lowTurnkey } from "@/components/blocks";
@@ -128,6 +129,8 @@ export default function HomePage() {
           </div>
         </Container>
       </section>
+
+      <KindCards items={KIND_LINKS} title="Какую душевую сделать" sub="Пять видов — у каждого своя страница с фото наших работ, ценами и ответами на вопросы" />
 
       <Cards title="Больше не нужно выбирать между стилем и практичностью" items={FEATURES} />
 

@@ -14,7 +14,7 @@ import { SITE } from "@/lib/site";
 // без неё — свой монтаж по нашей схеме и доставка по России (владелец 08.12.2026). Цену не считает браузер и не пишет модель:
 // это строки content/prices.generated.ts, посчитанные движком душевых приложения.
 
-type KindChoice = Kind | "other";
+export type KindChoice = Kind | "other";
 type Glass = "clear" | "extra" | "matte" | "tinted";
 type Install = "turnkey" | "self";
 type Contact = "call" | "whatsapp" | "telegram" | "max";
@@ -115,7 +115,7 @@ export function Quiz({
   source: string;
   phone: { display: string; href: string };
   metrikaId: string;
-  defaultKind?: Kind;
+  defaultKind?: KindChoice;
   defaultOpening?: Opening;
 }) {
   const [step, setStep] = useState(0);

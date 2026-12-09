@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { LANDINGS } from "@/content/landings";
 import { SITE, abs } from "@/lib/site";
 
 export const dynamic = "force-static";
@@ -8,6 +9,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: abs("/"), lastModified, changeFrequency: "weekly", priority: 1 },
     { url: abs("/razdvizhnye"), lastModified, changeFrequency: "monthly", priority: 0.8 },
+    ...LANDINGS.map((l) => ({ url: abs(`/${l.slug}`), lastModified, changeFrequency: "monthly" as const, priority: 0.8 })),
     { url: abs("/kontakty"), lastModified, changeFrequency: "yearly", priority: 0.5 },
     { url: abs("/policy"), lastModified, changeFrequency: "yearly", priority: 0.2 },
   ];

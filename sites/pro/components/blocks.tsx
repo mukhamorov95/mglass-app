@@ -1,25 +1,16 @@
-import Image from "next/image";
+import Image, { type StaticImageData } from "next/image";
+import Link from "next/link";
 import { MESSENGERS, MessengerLinks } from "@/components/Messengers";
-import { Quiz } from "@/components/Quiz";
+import { Quiz, type KindChoice } from "@/components/Quiz";
 import { Container, SectionTitle } from "@/components/ui";
 import type { Kind, Opening } from "@/content/prices.generated";
 import { PRICES } from "@/content/prices.generated";
 import { WORKS } from "@/content/photos";
 import { SITE } from "@/lib/site";
 
-const rub = (n: number) => `${n.toLocaleString("ru-RU")} ₽`;
+import { lowPrice, lowTurnkey, rub } from "@/lib/prices";
 
-// Нижняя граница «от» для первого экрана — самая дешёвая строка движка среди нужных видов.
-export function lowPrice(kinds?: Kind[], opening?: Opening): number {
-  const rows = PRICES.filter((p) => (!kinds || kinds.includes(p.kind)) && (!opening || p.opening === opening));
-  return Math.min(...rows.map((p) => p.from));
-}
-
-// То же под ключ — с нашим замером и монтажом.
-export function lowTurnkey(kinds?: Kind[], opening?: Opening): number {
-  const rows = PRICES.filter((p) => (!kinds || kinds.includes(p.kind)) && (!opening || p.opening === opening));
-  return Math.min(...rows.map((p) => p.turnkeyFrom));
-}
+export { lowPrice, lowTurnkey };
 
 export function PriceFrom({ kinds, opening, className = "" }: { kinds?: Kind[]; opening?: Opening; className?: string }) {
   return (
@@ -59,7 +50,7 @@ export function QuizSection({
 }: {
   title?: string;
   sub?: string;
-  kind?: Kind;
+  kind?: KindChoice;
   opening?: Opening;
 }) {
   return (
@@ -223,6 +214,138 @@ export function Works({ title = "Наши работы" }: { title?: string }) {
               </div>
               <figcaption className="px-3 py-2.5 text-xs text-muted sm:text-sm">{w.caption}</figcaption>
             </figure>
+          ))}
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+// Коротко о главном — первым после заголовка: цена, срок, стекло, гарантия, где. Такой список
+// поиск и нейросети берут в ответ целиком, а человек за 5 секунд понимает, подходит ли ему.
+export function KeyFacts({ items, className = "" }: { items: [string, string][]; className?: string }) {
+  const updated = new Date(SITE.contentUpdated).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+  return (
+    <section className={`py-6 ${className}`}>
+      <Container>
+        <div className="rounded-2xl border border-line bg-card p-5 sm:p-6">
+          <h2 className="text-lg font-semibold">Коротко о главном</h2>
+          <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map(([k, v]) => (
+              <div key={k} className="border-l-2 border-brass/60 pl-3">
+                <dt className="text-xs text-muted">{k}</dt>
+                <dd className="mt-0.5 text-sm font-semibold leading-snug">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-4 text-xs text-muted">
+            Цены посчитаны нашим калькулятором, обновлено <time dateTime={SITE.contentUpdated}>{updated}</time>
+          </p>
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+// Цены одного вида — те же строки движка, что в квизе и в общей таблице.
+export function KindPriceTable({ kinds, title, sub }: { kinds: Kind[]; title: string; sub?: string }) {
+  const rows = PRICES.filter((p) => kinds.includes(p.kind));
+  const keys = [...new Set(rows.map((p) => `${p.kind}|${p.opening ?? ""}`))];
+  const label = (k: Kind, o: string) =>
+    ({ corner: "Угловая", niche: "В нишу", walkin: "Стационарное стекло (walk-in)" })[k] + (o ? (o === "swing" ? ", распашная" : ", раздвижная") : "");
+  return (
+    <section className="py-12 sm:py-16">
+      <Container>
+        <SectionTitle sub={sub ?? "Прозрачное закалённое стекло 8 мм, без доставки. Изделие — со схемой монтажа; под ключ — с нашим замером и монтажом."}>
+          {title}
+        </SectionTitle>
+        <div className="overflow-x-auto rounded-2xl border border-line bg-card">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead className="border-b border-line text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Вид и размер</th>
+                <th className="px-4 py-3 font-medium">Изделие, стандарт</th>
+                <th className="px-4 py-3 font-medium">Изделие, премиум</th>
+                <th className="px-4 py-3 font-medium">Под ключ, стандарт</th>
+                <th className="px-4 py-3 font-medium">Под ключ, премиум</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {keys.map((key) => {
+                const [k, o] = key.split("|") as [Kind, string];
+                const pair = rows.filter((p) => p.kind === k && (p.opening ?? "") === o);
+                const b = pair.find((r) => r.tier === "budget");
+                const p = pair.find((r) => r.tier === "premium");
+                return (
+                  <tr key={key}>
+                    <td className="px-4 py-3">
+                      <span className="font-semibold">{label(k, o)}</span>
+                      <span className="block text-muted">{pair[0].size}</span>
+                    </td>
+                    <td className="px-4 py-3 tabular-nums">{b ? `от ${rub(b.from)}` : "—"}</td>
+                    <td className="px-4 py-3 tabular-nums">{p ? `от ${rub(p.from)}` : "—"}</td>
+                    <td className="px-4 py-3 tabular-nums">{b ? `от ${rub(b.turnkeyFrom)}` : "—"}</td>
+                    <td className="px-4 py-3 tabular-nums">{p ? `от ${rub(p.turnkeyFrom)}` : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-sm text-muted">Стандарт — фурнитура из нержавеющей стали; премиум — фурнитура Vetro, больше цветов. Цену по вашим размерам покажет расчёт ниже.</p>
+      </Container>
+    </section>
+  );
+}
+
+// Работы одного вида — подпись под каждым кадром говорит, что на нём.
+export function WorksGrid({ items, title, sub }: { items: { img: StaticImageData; alt: string; caption: string }[]; title: string; sub?: string }) {
+  if (!items.length) return null;
+  return (
+    <section className="py-12 sm:py-16">
+      <Container>
+        <SectionTitle sub={sub}>{title}</SectionTitle>
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {items.map((w) => (
+            <figure key={w.img.src} className="overflow-hidden rounded-2xl bg-card">
+              <div className="relative aspect-[3/4]">
+                <Image src={w.img} alt={w.alt} fill sizes="(max-width: 1024px) 50vw, 25vw" className="object-cover" placeholder="blur" />
+              </div>
+              <figcaption className="px-3 py-2.5 text-xs text-muted sm:text-sm">{w.caption}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+// Виды душевых карточками: фото, что это, цена «от», ссылка на страницу вида.
+export function KindCards({
+  items,
+  title,
+  sub,
+}: {
+  items: { href: string; label: string; text: string; photo: StaticImageData; alt: string; price?: number }[];
+  title: string;
+  sub?: string;
+}) {
+  return (
+    <section className="py-12 sm:py-16">
+      <Container>
+        <SectionTitle sub={sub}>{title}</SectionTitle>
+        <div className={`grid gap-4 sm:grid-cols-2 ${items.length >= 5 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+          {items.map((k) => (
+            <Link key={k.href} href={k.href} className="group flex overflow-hidden rounded-2xl border border-line bg-card transition-colors hover:border-ink sm:block">
+              <div className="relative aspect-[3/4] w-28 shrink-0 sm:aspect-[4/3] sm:w-auto lg:aspect-[3/4]">
+                <Image src={k.photo} alt={k.alt} fill sizes="(max-width: 640px) 112px, (max-width: 1024px) 50vw, 25vw" className="object-cover" placeholder="blur" />
+              </div>
+              <div className="flex min-w-0 flex-col justify-center p-4">
+                <h3 className="font-semibold group-hover:text-brass">{k.label}</h3>
+                <p className="mt-1 text-sm leading-snug text-muted">{k.text}</p>
+                <p className="mt-2 text-sm font-semibold tabular-nums">{k.price ? `от ${rub(k.price)}` : "цена по вашим размерам"}</p>
+              </div>
+            </Link>
           ))}
         </div>
       </Container>
