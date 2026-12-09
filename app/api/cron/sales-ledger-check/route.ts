@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
-import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { withCronRun } from '@/lib/cronRuns'
 import { pageAll } from '@/lib/supabase/pageAll'
 
@@ -62,7 +62,7 @@ async function run(req: NextRequest) {
       lines.push(staleRows.slice(0, 5).map(r =>
         `• ${r.order_no ?? '—'} · ${r.client.slice(0, 24)} · ${RUB(Number(r.amount))}${r.manager ? ` · ${r.manager}` : ''}`).join('\n'))
     }
-    await notifyAdmins(lines.join('\n')).catch(() => {})
+    await toDigest(svc, reportItem('sales-ledger-check', 'money', lines.join('\n'))).catch(() => {})
   }
 
   return NextResponse.json({

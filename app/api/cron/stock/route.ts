@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { UNIT_LABELS, toOrderQty } from '@/lib/inventory/units'
 import type { Unit } from '@/lib/inventory/types'
 
@@ -38,12 +38,13 @@ export async function GET(req: Request) {
            (need > 0 ? ` · закупить ${need} ${u}` : '')
   }
 
-  await notifyAdmins([
+  // В утреннюю сводку, блок «Цех» (решение владельца 09.12.2026).
+  await toDigest(supabase, reportItem('stock', 'shop', [
     `📦 <b>Дефицит на складе (${out.length + low.length} позиций)</b>`,
     '',
     ...out.map(r => line(r, '🔴')),
     ...low.map(r => line(r, '🟡')),
-  ].join('\n'))
+  ].join('\n'))).catch(() => {})
 
   return NextResponse.json({ ok: true, alerts: out.length + low.length })
 }
