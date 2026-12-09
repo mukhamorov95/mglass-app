@@ -6,8 +6,9 @@ import { priceRangeForDialog } from '@/lib/avito/priceRange'
 import { quickCalc } from '@/lib/quickCalc'
 import { scoreLead } from '@/lib/avito/scoreLead'
 import { isShadowMode } from '@/lib/avito/shadow'
-import { dialogFromEvents, missingCore, needsRun, NEW_DAYS, MAX_PER_RUN, type QualEvent } from '@/lib/crm/ivanQualify'
+import { missingCore, needsRun, NEW_DAYS, MAX_PER_RUN } from '@/lib/crm/ivanQualify'
 import { markAgentRun } from '@/lib/agentMemory'
+import { contactHistory, clientContext } from '@/lib/crm/ivanContext'
 
 export const maxDuration = 300
 
@@ -58,14 +59,12 @@ export async function GET(req: NextRequest) {
   let knowledge: string | null = null
   for (const id of queue) {
     try {
-      const { data: ev, error: e } = await svc.from('activities').select('kind, direction, text, occurred_at')
-        .eq('contact_id', id).order('occurred_at', { ascending: false }).limit(120)
-      if (e) throw new Error(e.message)
-      const history = dialogFromEvents((ev ?? []) as QualEvent[])
+      const history = await contactHistory(svc, id)
       if (!history.some(m => m.from === 'client')) continue
       knowledge ??= await loadBotKnowledge(svc)
+      const context = await clientContext(svc, id)
       const range = await priceRangeForDialog(history, {}, false, quickCalc)
-      const turn = await runAvitoManager(history, {}, { knowledge, priceRange: range })
+      const turn = await runAvitoManager(history, {}, { knowledge, priceRange: range, context })
       const sc = scoreLead(turn.flags)
       const { error: w } = await svc.from('ivan_qualifications').upsert({
         contact_id: id, based_on_at: lastIn.get(id)!, messages_used: history.length,

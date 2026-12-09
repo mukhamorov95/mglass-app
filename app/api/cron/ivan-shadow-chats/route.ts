@@ -6,6 +6,7 @@ import { priceRangeForDialog } from '@/lib/avito/priceRange'
 import { quickCalc } from '@/lib/quickCalc'
 import { isShadowMode, clientTurns, SHADOW_CHAT_TYPES, type ChatMsg } from '@/lib/avito/shadow'
 import { markAgentRun } from '@/lib/agentMemory'
+import { contactForChat, contactHistory, clientContext } from '@/lib/crm/ivanContext'
 
 export const maxDuration = 300
 
@@ -15,7 +16,7 @@ export const maxDuration = 300
 // сообщения клиенту и ни одного запроса в amoCRM.
 
 const WINDOW_MS = 3 * 3_600_000      // берём ходы клиентов за последние 3 часа
-const HISTORY_MS = 3 * 86_400_000    // контекст диалога — 3 дня
+const HISTORY_MS = 3 * 86_400_000    // запасной контекст, если клиент не найден во «Входящих»
 const MAX_DRAFTS = 12                // потолок черновиков за прогон (цена модели)
 
 export async function GET(req: NextRequest) {
@@ -54,12 +55,22 @@ export async function GET(req: NextRequest) {
     ]
     const drafted = new Set(((done ?? []) as { client_at: string }[]).map(d => Date.parse(d.client_at)))
     const turns = clientTurns(msgs, now).filter(t => Date.parse(t.at) >= now - WINDOW_MS && !drafted.has(Date.parse(t.at)))
+    // Клиент «Входящих» найден — Иван видит всю его переписку за 60 дней и сделки
+    // (решение владельца 09.12.2026). Не найден — как раньше, переписка этого чата за 3 дня.
+    const contactId = turns.length ? await contactForChat(svc, chatType, chatId) : null
+    let context: string | null = null
     for (const t of turns) {
       if (stat.drafted >= MAX_DRAFTS) break
       try {
         knowledge ??= await loadBotKnowledge(svc)
-        const range = await priceRangeForDialog(t.history, {}, false, quickCalc)
-        const turn = await runAvitoManager(t.history, {}, { knowledge, priceRange: range })
+        let history = t.history
+        if (contactId) {
+          context ??= await clientContext(svc, contactId)
+          const full = await contactHistory(svc, contactId, t.at)
+          if (full.at(-1)?.from === 'client') history = full
+        }
+        const range = await priceRangeForDialog(history, {}, false, quickCalc)
+        const turn = await runAvitoManager(history, {}, { knowledge, priceRange: range, context })
         const { error } = await svc.from('ivan_shadow_drafts').insert({
           source: 'chat', chat_id: chatId, chat_type: chatType, client_at: t.at,
           client_text: t.text.slice(0, 2000), draft: turn.reply, manager_reply: t.managerReply?.slice(0, 2000) ?? null,
