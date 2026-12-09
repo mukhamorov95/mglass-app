@@ -21,6 +21,7 @@ import { CALC_TOOLS } from './calcTools'
 import { OWNER_TASK_TOOLS } from './ownerTaskTools'
 import { reportSmeta, SMETA_KNOWLEDGE_TOOLS } from './smetaKnowledgeTools'
 import { SMETCHIK_RUN_TOOLS } from './smetchikRunTools'
+import { SMETA_PRICE_TOOLS } from './smetaPriceTools'
 import { formatSmetaRules, loadSmetaRules } from '@/lib/smeta/knowledge'
 
 type Args = Record<string, unknown>
@@ -528,7 +529,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'smeta_ask',
     title: 'Спросить менеджера',
-    description: 'Уточняющие вопросы менеджеру по сделке, когда по фото или пакету чего-то не понять. Вопросы появятся в карточке сделки в блоке «Сметчик»; ответ вернёт заявку в smeta_queue, ответы — в deal_brief (request.questions). Один вопрос — одна вещь, коротко и с вариантами, если они есть.',
+    description: 'Уточняющие вопросы менеджеру по сделке. Цены сначала ищи в smeta_prices — о цене спрашивай, только если её там нет. Вопрос — когда по фото или пакету чего-то не понять. Вопросы появятся в карточке сделки в блоке «Сметчик»; ответ вернёт заявку в smeta_queue, ответы — в deal_brief (request.questions). Один вопрос — одна вещь, коротко и с вариантами, если они есть.',
     inputSchema: { type: 'object', properties: { deal_id: { type: 'number' }, questions: { type: 'array', items: { type: 'string' } } }, required: ['deal_id', 'questions'] },
     readOnly: false,
     async run(a, who) {
@@ -621,5 +622,6 @@ TOOLS.splice(TOOLS.findIndex(t => !t.readOnly), 0, ...CALC_TOOLS)
 TOOLS.push(...OWNER_TASK_TOOLS)
 TOOLS.splice(TOOLS.findIndex(t => t.name === 'smeta_estimate') + 1, 0, ...SMETA_KNOWLEDGE_TOOLS)
 TOOLS.splice(TOOLS.findIndex(t => t.name === 'smeta_queue') + 1, 0, ...SMETCHIK_RUN_TOOLS)
+TOOLS.splice(TOOLS.findIndex(t => t.name === 'deal_images') + 1, 0, ...SMETA_PRICE_TOOLS)
 
 export const TOOL_BY_NAME = new Map(TOOLS.map(t => [t.name, t]))

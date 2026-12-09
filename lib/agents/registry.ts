@@ -225,7 +225,7 @@ export const AGENTS: AgentDef[] = [
     formula: {
       model: 'Claude владельца, задача «Сметчик»: запуск по кнопке «Передать сметчику» и раз в час (подписка, без ключа API)',
       instruction: 'docs/smetchik/AGENT.md + методика docs/smetchik/PLAN.md',
-      tools: 'коннектор M-Glass: smeta_take, smeta_queue, deal_brief, deal_images, smeta_ask, smeta_estimate, smeta_rules, smeta_learn',
+      tools: 'коннектор M-Glass: smeta_take, smeta_queue, deal_brief, deal_images, smeta_prices, smeta_ask, smeta_estimate, smeta_rules, smeta_learn',
       loop: 'очередь → пакет сделки → фото → вопросы менеджеру → смета → черновик КП (менеджер проверяет)',
       memory: 'раздел «Сметы» на /ai/knowledge — общий для всей программы; пополняется сам: слово владельца сразу, поправки менеджеров — после «да»',
       check: 'цену считает priceDealLines (lib/smeta), модель только строки себестоимости; эталоны __tests__/smeta',
