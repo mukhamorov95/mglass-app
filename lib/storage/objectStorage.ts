@@ -1,8 +1,7 @@
-import 'server-only'
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
-// Файлы приложения в Yandex Object Storage (решение владельца 09.12.2026).
+// Файлы приложения в Yandex Object Storage (решение владельца 09.12.2026). Только сервер: ключи из env.
 // Бакет закрытый: в базе хранится не публичная ссылка, а ключ вида `yos:<путь>`,
 // а наружу отдаётся подписанная ссылка на 6 часов (карточка сделки бывает открыта полдня) —
 // только тому, кто прошёл проверку доступа.
