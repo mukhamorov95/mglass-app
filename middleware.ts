@@ -292,5 +292,6 @@ export const config = {
   // ни в одном ROLE_ALLOWED — всех, кроме владельца, уводило на /access-denied, и цех
   // с партнёрами service worker не получали. Секретов в нём нет.
   // /w/ — виджет связи для публичных сайтов (public/w/contact.js): чужой домен грузит его без кук.
-  matcher: ['/((?!supabase/|w/|_next/static|_next/image|favicon.ico|manifest.json|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)'],
+  // robots.txt — роботу без кук; за редиректом на /login он его не прочтёт (09.12 вход оказался в Яндексе).
+  matcher: ['/((?!supabase/|w/|_next/static|_next/image|favicon.ico|manifest.json|robots\\.txt|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)'],
 }

@@ -91,7 +91,7 @@ function Option({ active, onClick, label, hint, price, img }: { active: boolean;
     >
       {img && (
         <span className="relative block aspect-[4/3]">
-          <Image src={img} alt="" fill sizes="(max-width: 640px) 50vw, 240px" className="object-cover" />
+          <Image src={img} alt={label} fill sizes="(max-width: 640px) 50vw, 240px" className="object-cover" />
         </span>
       )}
       <span className={img ? "block p-3" : "contents"}>

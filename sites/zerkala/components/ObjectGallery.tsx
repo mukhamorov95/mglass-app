@@ -102,7 +102,7 @@ export default function ObjectGallery({ photos, priority = true }: { photos: Sho
                 k === i ? "border-ink" : "border-transparent opacity-70 hover:opacity-100"
               }`}
             >
-              <Image src={ph.img} alt="" fill sizes="64px" className="object-cover" />
+              <Image src={ph.img} alt={ph.caption} fill sizes="64px" className="object-cover" />
             </button>
           ))}
         </div>

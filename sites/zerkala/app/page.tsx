@@ -11,7 +11,7 @@ import { SITE } from "@/lib/site";
 import { lowPrice, withPrice } from "@/lib/prices";
 import { MessengerRow } from "@/components/Messengers";
 
-const TITLE = "Зеркала на заказ в Москве по индивидуальным размерам — с подсветкой | M-Glass";
+const TITLE = "Зеркала на заказ в Москве по размерам — с подсветкой | M-Glass";
 const DESCRIPTION =
   "Изготовление зеркал на заказ по вашим размерам: с подсветкой-аурой и светом на лицо, в раме, круглые, овальные, в полный рост, в ванную. Резка, фацет, пескоструй, монтаж в Москве и МО.";
 

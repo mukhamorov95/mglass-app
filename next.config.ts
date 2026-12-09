@@ -15,6 +15,11 @@ const nextConfig: NextConfig = {
   // *.supabase.co (ERR_CONNECTION_RESET), а mglass-app.vercel.app доступен всегда.
   // Браузерный клиент бьёт в /supabase/*, Vercel проксирует на реальный Supabase —
   // без VPN. (Realtime-вебсокеты сюда не попадают; критичный REST+auth — да.)
+  // Приложение внутреннее: ни одна его страница не должна быть в поиске (09.12.2026 страница
+  // входа app.mglass.pro нашлась в Яндексе). Вместе с public/robots.txt «Disallow: /».
+  async headers() {
+    return [{ source: '/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }]
+  },
   async rewrites() {
     // Метаданные OAuth коннектора Claude (MCP) — по стандартным адресам .well-known,
     // включая вариант с суффиксом ресурса (/.well-known/oauth-protected-resource/api/mcp).

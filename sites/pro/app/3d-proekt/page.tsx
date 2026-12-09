@@ -6,7 +6,7 @@ import { KIND_LINKS } from "@/content/landings";
 import { breadcrumbSchema, faqSchema, pageMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 
-const TITLE = "Бесплатный 3D-проект душевой перегородки — соберите по своим размерам | MGLASS";
+const TITLE = "Бесплатный 3D-проект душевой перегородки по вашим размерам | MGLASS";
 const DESCRIPTION = "Соберите стеклянную душевую перегородку по своим размерам в 3D-конструкторе: вид, стекло, цвет фурнитуры. Сразу монтажная схема и две цены — изделие и под ключ с замером и монтажом в Москве и области.";
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

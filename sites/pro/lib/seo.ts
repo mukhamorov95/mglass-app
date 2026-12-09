@@ -47,7 +47,7 @@ export function organizationSchema() {
       addressRegion: SITE.address.region,
       addressCountry: "RU",
     },
-    sameAs: [SITE.address.mapsUrl],
+    sameAs: [SITE.address.mapsUrl, SITE.profiles.twoGis],
     foundingDate: String(SITE.foundedYear),
     areaServed: [
       { "@type": "City", name: "Москва" },

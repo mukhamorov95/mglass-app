@@ -1,0 +1,4 @@
+# Внутреннее приложение M-Glass — не для поиска (09.12.2026: страница входа app.mglass.pro попала в Яндекс).
+# Публичные сайты — mglass.pro, mglass-zerkala.ru — живут отдельно со своими robots.txt.
+User-agent: *
+Disallow: /

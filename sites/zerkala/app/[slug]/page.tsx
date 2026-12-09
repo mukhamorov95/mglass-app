@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BLOCKS, Faq, Gallery, Highlights, LandingCard, LeadSection, PriceFrom, Proof, SectionsView } from "@/components/blocks";
+import { BLOCKS, Faq, Gallery, Highlights, LandingCard, LeadSection, PriceFrom, Proof, SectionsView, YandexReviews } from "@/components/blocks";
 import { Breadcrumbs, ButtonLink, Container, JsonLd } from "@/components/ui";
 import { LANDINGS, getLanding } from "@/content/landings";
 import { ObjectCard, objectGridClass } from "@/components/ObjectCard";
@@ -115,6 +115,22 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
           </Container>
         </section>
       )}
+      {/* Отзывы с карточки Яндекс Карт и на посадочных (маршрут SEO/GEO, С5; «да» владельца 09.12). */}
+      <section className="py-10 sm:py-14">
+        <Container className="grid gap-6 lg:grid-cols-[1fr_1.4fr] lg:items-center">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Что о нас пишут</h2>
+            <p className="mt-3 leading-relaxed text-muted">Отзывы клиентов с нашей карточки на Яндекс Картах — без правок.</p>
+            <div className="mt-5">
+              <ButtonLink href="/otzyvy" variant="light">
+                Все отзывы
+              </ButtonLink>
+            </div>
+          </div>
+          <YandexReviews compact />
+        </Container>
+      </section>
+
       <Faq items={l.faq} />
 
       {questions.length > 0 && (
