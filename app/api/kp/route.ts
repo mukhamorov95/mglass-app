@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { checkLeadAccess } from '@/lib/amoViewer'
+import { learnFromKpEdit } from '@/lib/deals/smetaServer'
 
 // Модуль КП: создание (с автономером), список (история), обновление черновика.
 const OWNER = new Set(['admin', 'ceo'])
@@ -126,5 +127,7 @@ export async function PATCH(req: Request) {
   }
   const { error } = await svc.from('commercial_proposals').update(patch).eq('id', body.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  // Черновик сметчика поправили — урок для базы «Сметы» (после «да» владельца).
+  if (body.content) await learnFromKpEdit(svc, body.id, patch.items as unknown[], (patch.number as string | undefined) ?? null)
   return NextResponse.json({ ok: true })
 }

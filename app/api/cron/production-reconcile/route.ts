@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
-import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 
 export const maxDuration = 120
 
@@ -95,6 +95,6 @@ export async function GET(req: NextRequest) {
     if (problemOrders.length > 10) lines.push(`…и ещё ${problemOrders.length - 10}`)
   }
 
-  await notifyAdmins(lines.join('\n')).catch(() => {})
+  await toDigest(svc, reportItem('production-reconcile', 'shop', lines.join('\n'))).catch(() => {})
   return NextResponse.json({ ok: true, noTasks: noTasks.length, staleProblems: problemOrders.length })
 }

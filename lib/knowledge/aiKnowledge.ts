@@ -18,6 +18,8 @@ export const KNOWLEDGE_CATEGORIES = [
   { key: 'playbook',    label: 'Как ведём сделку',    hint: 'шаги от заявки до монтажа, что спросить и когда', team: true },
   { key: 'phrases',     label: 'Удачные формулировки', hint: 'фразы из переписок, которые работают', team: true },
   { key: 'mistakes',    label: 'Чего избегать',       hint: 'ошибки из переписок, из-за которых были претензии', team: true },
+  // База сметчика B2B/B2C (lib/smeta/knowledge.ts): только для команды, боту Авито — никогда.
+  { key: 'smeta',       label: 'Сметы',               hint: 'опыт сметчика: что уточнить, какие строки себестоимости не забыть, как читать чертёж', team: true },
 ] as const
 
 export type KnowledgeCategory = typeof KNOWLEDGE_CATEGORIES[number]['key']

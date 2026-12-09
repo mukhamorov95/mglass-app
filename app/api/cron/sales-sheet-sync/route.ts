@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
-import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { formatSyncReport, syncSalesBook } from '@/lib/sales/salesSheetSync'
 import { withCronRun } from '@/lib/cronRuns'
 import { amoGet } from '@/lib/amocrm'
@@ -30,11 +30,11 @@ async function run(req: NextRequest) {
       // Тип изделия — из сделки amo по «Номеру заказа»; amoGet — только GET.
       amoGet: (path, params) => amoGet(path, params),
     })
-    if (!dry) await notifyAdmins(formatSyncReport(report)).catch(() => {})
+    if (!dry) await toDigest(svc, reportItem('sales-sheet-sync', 'money', formatSyncReport(report))).catch(() => {})
     return NextResponse.json({ ok: !report.error, report })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    if (!dry) await notifyAdmins(`🧾 <b>Сверка «Продажи Мгласс»</b>\n⚠️ Не прошла: ${msg}`).catch(() => {})
+    if (!dry) await toDigest(svc, reportItem('sales-sheet-sync', 'money', `🧾 <b>Сверка «Продажи Мгласс»</b>\n⚠️ Не прошла: ${msg}`)).catch(() => {})
     return NextResponse.json({ ok: false, error: msg }, { status: 500 })
   }
 }

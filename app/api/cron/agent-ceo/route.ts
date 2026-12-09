@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import Anthropic from '@anthropic-ai/sdk'
-import * as tg from '@/lib/telegram'
+import { toDigest } from '@/lib/ownerDigest'
 import { readMemory, writeMemory, writeLog, startRun, finishRun, failRun } from '@/lib/agentMemory'
 import { launchedOrders } from '@/lib/liveOrders'
 import { PROD_SINCE } from '@/lib/orderFlags'
@@ -120,7 +120,6 @@ export async function GET(req: Request) {
     const today     = new Date(now); today.setHours(0, 0, 0, 0)
     const since24h  = new Date(now.getTime() - 24 * 60 * 60 * 1000)
     const since7d   = new Date(now.getTime() - 7  * 24 * 60 * 60 * 1000)
-    const isMorning = now.getHours() >= 7 && now.getHours() <= 10
 
     // ── Метрики за 24ч ──────────────────────────────────────────────────────
     const [
@@ -317,10 +316,11 @@ ${recentLogs || 'нет активности'}
       }
     }
 
-    // ── Telegram отчёт (только утром или если критично) ──────────────────────
-    const isCritical = (pctOfGoal < 30) || (inProdCount > 15)
-
-    if (isMorning || isCritical) {
+    // ── В утреннюю сводку (решение владельца 09.12.2026) ─────────────────────
+    // Отдельным сообщением больше не шлём: агент идёт в 08:30 МСК, сводка в 09:05 берёт
+    // строку «узкое место» в блок «Продажи», а вопрос владельцу — в «Ждёт решения».
+    // «Оплачено сегодня» в 08:30 почти всегда 0 ₽ — в строку сводки идёт неделя.
+    {
       const paceEmoji = pctOfGoal >= 80 ? '🟢' : pctOfGoal >= 40 ? '🟡' : '🔴'
       const forecastStr = decision?.forecast_months
         ? decision.forecast_months <= 1 ? 'в этом месяце' : `через ~${decision.forecast_months} мес.`
@@ -354,7 +354,14 @@ ${recentLogs || 'нет активности'}
         ceoNumberWarning ?? '',
       ].filter(l => l !== '').join('\n')
 
-      await tg.notifyAdmins(msg).catch(() => {})
+      const rub = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
+      await toDigest(supabase, {
+        source: 'agent-ceo', block: 'sales', body: msg,
+        title: `CEO: оплачено за 7 дней ${rub(weekPaid)} (темп ~${rub(monthlyPace)}/мес). Узкое место: ${decision?.bottleneck ?? 'анализ недоступен'}`,
+      }).catch(() => {})
+      if (decision?.owner_question) {
+        await toDigest(supabase, { source: 'agent-ceo:question', block: 'decide', title: `CEO спрашивает: ${decision.owner_question}` }).catch(() => {})
+      }
     }
 
     // ── Обновляем память ─────────────────────────────────────────────────────

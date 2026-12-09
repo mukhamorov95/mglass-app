@@ -1,6 +1,7 @@
 // Данные экрана /admin/agents: статус, сделанное сегодня и план по каждому агенту.
 // Только сервер (service role) и только за requireOwner в маршруте.
 
+import { isBotEnabled } from '@/lib/aiKillSwitch'
 import { createServiceClient } from '@/lib/supabase-service'
 import { AGENTS, AGENT_BY_KEY, type AgentDef } from './registry'
 import { computeStatus, mskDayStart, mskLabel, nextRuns, type AgentStatus } from './status'
@@ -27,6 +28,8 @@ export type AgentDetail = AgentCard & {
   isRunning: boolean
   totalRuns: number
   today: { time: string; icon: string; level: string; message: string }[]
+  /** Прошлые запуски (до сегодняшнего дня, 14 дней): что агент нашёл и чем закончил. */
+  history: { day: string; time: string; icon: string; level: string; message: string }[]
   planned: string[]
   memory: Record<string, unknown>
   ivanToday?: { replies: number; handovers: number; errors: number }
@@ -43,7 +46,7 @@ function planOf(memory: Record<string, unknown> | null | undefined): string | nu
 async function ivanStats(since: string) {
   const sb = createServiceClient()
   const base = () => sb.from('crm_lead_events').select('id', { count: 'exact', head: true }).eq('author', 'AI').gte('created_at', since)
-  const [replies, handovers, errors, lastReply, lastErr] = await Promise.all([
+  const [replies, handovers, errors, lastReply, lastErr, enabled] = await Promise.all([
     base().eq('kind', 'message'),
     base().eq('kind', 'system').like('text', '🤝 Передано менеджеру%'),
     base().eq('kind', 'system').or('text.like.Ошибка AI%,text.like.⚠️ AI недоступен%'),
@@ -52,8 +55,10 @@ async function ivanStats(since: string) {
     sb.from('crm_lead_events').select('created_at, text').eq('author', 'AI').eq('kind', 'system')
       .or('text.like.Ошибка AI%,text.like.⚠️ AI недоступен%')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    isBotEnabled(sb),
   ])
   return {
+    enabled,
     replies: replies.count ?? 0, handovers: handovers.count ?? 0, errors: errors.count ?? 0,
     lastReplyAt: (lastReply.data?.created_at as string | undefined) ?? null,
     lastErrorAt: (lastErr.data?.created_at as string | undefined) ?? null,
@@ -120,7 +125,20 @@ export async function loadAgentDetail(key: string, now = new Date()): Promise<Ag
   const today = raw.logs.filter(l => l.agent_key === key).map(l => ({
     time: toTime(l.ran_at), icon: l.icon || LEVEL_ICON[l.level] || 'ℹ️', level: l.level, message: l.message,
   }))
+  const dayStart = mskDayStart(now)
+  const { data: past } = await createServiceClient().from('agent_logs').select('level, icon, message, ran_at')
+    .eq('agent_key', key).lt('ran_at', dayStart.toISOString())
+    .gte('ran_at', new Date(dayStart.getTime() - 14 * 86_400_000).toISOString())
+    .order('ran_at', { ascending: false }).limit(80)
+  const toDay = (iso: string) => {
+    const d = new Date(Date.parse(iso) + 3 * 3_600_000)
+    return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+  }
+  const history = ((past ?? []) as { level: string; icon: string | null; message: string; ran_at: string }[]).map(l => ({
+    day: toDay(l.ran_at), time: toTime(l.ran_at), icon: l.icon || LEVEL_ICON[l.level] || 'ℹ️', level: l.level, message: l.message,
+  }))
   const planned: string[] = []
+  if (def.schedule) planned.push(def.schedule)
   if (def.crons) for (const d of nextRuns(def.crons, now, 3)) planned.push(`Запуск по расписанию — ${mskLabel(d, now)} (МСК)`)
   if (c.plan) planned.push(c.plan)
   if (def.kind === 'on-demand' && !planned.length) planned.push('Работает, когда его вызывают — своего расписания нет')
@@ -131,7 +149,7 @@ export async function loadAgentDetail(key: string, now = new Date()): Promise<Ag
     enabled: def.kind === 'background' && def.status === 'agent_settings' ? (s?.enabled ?? null) : null,
     isRunning: !!s?.is_running,
     totalRuns: s?.total_runs ?? 0,
-    today, planned, memory,
+    today, history, planned, memory,
     ivanToday: def.status === 'ivan' && raw.ivan
       ? { replies: raw.ivan.replies, handovers: raw.ivan.handovers, errors: raw.ivan.errors } : undefined,
     pendingApprovals: key === 'catalog' && Array.isArray(s?.memory?.pending_approvals)

@@ -37,22 +37,24 @@ export function formatKnowledgeForAssistant(items: Row[]): string {
   return parts.join('\n\n')
 }
 
-let memo: { at: number; text: string } | null = null
+let memo: { at: number; rows: Row[] } | null = null
 const MEMO_MS = 60_000
 
-export async function loadAssistantKnowledge(service: SupabaseClient): Promise<string> {
-  if (memo && Date.now() - memo.at < MEMO_MS) return memo.text
+// exclude — разделы, которые этому читателю не нужны. Черновик КП для клиента
+// не берёт «Сметы»: там себестоимость, ей не место в тексте для клиента.
+export async function loadAssistantKnowledge(service: SupabaseClient, opts: { exclude?: string[] } = {}): Promise<string> {
+  const pick = (rows: Row[]) => formatKnowledgeForAssistant(opts.exclude?.length ? rows.filter(r => !opts.exclude!.includes(r.category)) : rows)
+  if (memo && Date.now() - memo.at < MEMO_MS) return pick(memo.rows)
   try {
     const { data, error } = await service.from('ai_knowledge')
       .select('category,title,content,source')
       .eq('active', true).eq('for_assistant', true)
       .order('category').order('sort_order').order('id')
-    if (error) return memo?.text ?? ''
-    const text = formatKnowledgeForAssistant((data ?? []) as Row[])
-    memo = { at: Date.now(), text }
-    return text
+    if (error) return memo ? pick(memo.rows) : ''
+    memo = { at: Date.now(), rows: (data ?? []) as Row[] }
+    return pick(memo.rows)
   } catch {
-    return memo?.text ?? ''
+    return memo ? pick(memo.rows) : ''
   }
 }
 

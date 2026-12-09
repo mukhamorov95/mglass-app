@@ -38,6 +38,7 @@ export async function GET() {
       images: photoUrls(entry),
       params,
       promo: PROMO,
+      listingFee: entry.listingFee,
     })
   }
 

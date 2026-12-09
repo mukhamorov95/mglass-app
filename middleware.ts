@@ -66,6 +66,9 @@ export async function middleware(request: NextRequest) {
                     pathname.startsWith('/api/onlinepbx/') ||
                     // Приём заявок от провайдеров (Envybox): секрет в URL проверяет сам роут.
                     pathname.startsWith('/api/intake/') ||
+                    // Фоторедактор по расписанию (облачная сессия без логина): одноразовый
+                    // билет из photo_editor_take() проверяет сам роут.
+                    pathname.startsWith('/api/agents/photo-editor/') ||
                     pathname.startsWith('/api/payments/') ||
                     // ICS-фид календаря владельца: календарь не умеет логиниться,
                     // аутентификация — секрет в URL (проверяется в самом роуте)

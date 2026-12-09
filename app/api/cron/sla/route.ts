@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { notifyAdmins } from '@/lib/telegram'
+import { toDigest, reportItem } from '@/lib/ownerDigest'
 import { appUrl as publicAppUrl } from '@/lib/appUrl'
 
 export const runtime = 'nodejs'
@@ -63,7 +64,8 @@ export async function GET(req: Request) {
       `Одобренные ждут >  ${slaApproved} дн., в работе > ${slaInWork} дн.`,
     ].join('\n')
 
-    await notifyAdmins(msg)
+    // Владельцу — в утреннюю сводку (решение 09.12.2026); менеджерам — пинг сразу, как раньше.
+    await toDigest(supabase, reportItem('sla', 'shop', msg))
 
     // Раньше SLA-алерт уходил ТОЛЬКО админам — ответственный менеджер о зависшем
     // своём заказе не узнавал. Дополнительно шлём персональный пинг менеджеру.

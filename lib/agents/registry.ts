@@ -45,29 +45,31 @@ export type AgentDef = {
   cronJob?: string
   /** Чьи функции агент забрал при чистке дублей. */
   absorbed?: string
+  /** Расписание агента Claude Code (облачная задача по расписанию, не крон Vercel) — для карточки. */
+  schedule?: string
 }
 
 export const AGENTS: AgentDef[] = [
   // ── Фоновые: работают сами по расписанию или по событию ─────────────────────
   {
     key: 'morning-briefing', name: 'Утренний брифинг', emoji: '☀️',
-    role: 'Один утренний отчёт владельцу: деньги, цех и вчерашняя активность — только факты из базы, без выводов',
+    role: 'Одна сводка владельцу в 09:05 МСК: деньги, продажи, цех, что ждёт решения. Плановые отчёты кронов и агентов приходят сюда строкой, отдельным сообщением — только авария',
     kind: 'background', writesOutside: false,
     formula: {
       model: 'не нужна — считает код',
       instruction: 'app/api/cron/morning-briefing/route.ts',
-      tools: 'чтение Supabase (деньги, цех, активность)',
+      tools: 'чтение Supabase (деньги, цех, активность) + накопленные отчёты owner_digest_items (lib/ownerDigest.ts)',
       loop: 'один проход по расписанию',
       memory: 'не нужна',
       check: 'суммы из тех же функций, что /cfo и /ceo (lib/money/receivables)',
     },
-    crons: ['0 4 * * *'], cronPath: '/api/cron/morning-briefing', maxQuietHours: 26,
+    crons: ['5 6 * * *'], cronPath: '/api/cron/morning-briefing', maxQuietHours: 26,
     status: 'cron_runs', cronJob: 'morning-briefing',
     absorbed: 'chief-of-staff (бумажный агент из ai/agents — описывал этот же брифинг)',
   },
   {
     key: 'ceo', name: 'CEO-агент', emoji: '👔',
-    role: 'Одно главное узкое место дня и прогноз выхода на цель 15 млн ₽ в месяц',
+    role: 'Одно главное узкое место и темп оплат за неделю — строкой в утренней сводке (отдельно в Telegram не пишет)',
     kind: 'background', writesOutside: false,
     formula: {
       model: 'fast (lib/aiModels.ts)',
@@ -77,13 +79,13 @@ export const AGENTS: AgentDef[] = [
       memory: 'agent_settings.memory: прошлый фокус и узкое место',
       check: 'цифры в ответе сверяются с исходными (lib/agents/numberCheck.ts)',
     },
-    crons: ['0 8 * * *'], cronPath: '/api/cron/agent-ceo', maxQuietHours: 26,
+    crons: ['30 5 * * *'], cronPath: '/api/cron/agent-ceo', maxQuietHours: 26,
     status: 'agent_settings',
     absorbed: 'Аналитик (analyst) — в 8:00 UTC считал те же цифры B2B и слал отдельное сообщение',
   },
   {
     key: 'production', name: 'Максим, производство', emoji: '🏭',
-    role: 'Сроки и узкие места цеха: просроченные заказы, переделки, загрузка',
+    role: 'Сроки и узкие места цеха: просроченные заказы, переделки, загрузка — строкой в блоке «Цех» утренней сводки',
     kind: 'background', writesOutside: false,
     formula: {
       model: 'fast (lib/aiModels.ts)',
@@ -93,7 +95,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'agent_settings.memory: история просрочек',
       check: 'цифры в ответе сверяются с исходными (lib/agents/numberCheck.ts)',
     },
-    crons: ['0 7 * * *'], cronPath: '/api/cron/agent-production', maxQuietHours: 26,
+    crons: ['20 5 * * *'], cronPath: '/api/cron/agent-production', maxQuietHours: 26,
     status: 'agent_settings',
   },
   {
@@ -219,6 +221,20 @@ export const AGENTS: AgentDef[] = [
     status: 'agent_settings',
   },
   {
+    key: 'smetchik', name: 'Сметчик B2B и B2C', emoji: '🧮',
+    role: 'Смета по сделке: строки себестоимости по фото, замерам и чертежам → черновик КП; цену считает код по формуле сметчика',
+    kind: 'on-demand', writesOutside: false,
+    formula: {
+      model: 'Claude владельца, задача «Сметчик»: запуск по кнопке «Передать сметчику» и раз в час (подписка, без ключа API)',
+      instruction: 'docs/smetchik/AGENT.md + методика docs/smetchik/PLAN.md',
+      tools: 'коннектор M-Glass: smeta_take, smeta_queue, deal_brief, deal_images, smeta_prices, factory_cost, smeta_ask, smeta_estimate, smeta_rules, smeta_learn',
+      loop: 'очередь → пакет сделки → фото → вопросы менеджеру → смета → черновик КП (менеджер проверяет)',
+      memory: 'раздел «Сметы» на /ai/knowledge — общий для всей программы; пополняется сам: слово владельца сразу, поправки менеджеров — после «да»',
+      check: 'цену считает priceDealLines (lib/smeta), модель только строки себестоимости; эталоны __tests__/smeta',
+    },
+    status: 'agent_settings',
+  },
+  {
     key: 'scan-design', name: 'Сканер дизайн-проектов', emoji: '🔍',
     role: 'Находит зеркала и стекло в PDF дизайн-проекта и выписывает позиции',
     kind: 'on-demand', writesOutside: false,
@@ -245,6 +261,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'docs/CRM_LEVELS.md, отчёт в приложение (scripts/agent-report.mjs)',
       check: 'npx vitest run __tests__/crm + ревьюер инвариантов',
     },
+    schedule: 'Каждый день в 07:37 МСК — утренний обход (облачная задача «Агент CRM — утренний обход»)',
     status: 'agent_settings',
   },
   {
@@ -271,6 +288,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'scripts/evals/ivan/cases.jsonl — растущий набор случаев',
       check: 'жёсткие правила проверяет код (scripts/evals/ivan/grade.ts)',
     },
+    schedule: 'Каждый день в 07:55 МСК — разбор черновиков Ивана за сутки (облачная задача «Контролёр Ивана — день»)',
     status: 'agent_settings',
   },
   {
@@ -284,31 +302,58 @@ export const AGENTS: AgentDef[] = [
       memory: 'content/marketing/objects/<slug>/card.md (docs/marketing/HANDOFF.md)',
       check: 'проверка get_text: в чертеже нет имени, адреса, телефона',
     },
+    schedule: 'Пробный запуск 09.12 — изучение: что нужно для работы. Дальше — по вызову',
     status: 'agent_settings',
   },
   {
     key: 'marketing-photo-editor', name: 'Фоторедактор', emoji: '📷',
-    role: 'Отбирает 5–8 кадров объекта, обрезает и подписывает по видимому; изделие не меняет',
+    role: 'Каждый день обрабатывает 3 наших кадра из архива «Монтажей» в папку обработанных; для объекта отбирает 5–8 кадров; изделие не меняет',
     kind: 'claude-code', writesOutside: false,
     formula: {
       model: 'sonnet', instruction: '.claude/agents/marketing-photo-editor.md',
-      tools: 'чтение и обрезка фото; без генерации',
-      loop: 'отбор → обрезка → подписи',
-      memory: 'photos.md в папке объекта (docs/marketing/HANDOFF.md)',
-      check: 'подпись сверяется с парным кадром того же дня',
+      tools: 'photo_editor_take() + билеты /api/agents/photo-editor, правка через Higgsfield, карта различий',
+      loop: 'по расписанию 13:2x МСК: 3 кадра → правка → сверка → хранилище marketing-photos и Яндекс Диск',
+      memory: 'photo_edit_jobs (взятые кадры не повторяются); photos.md в папке объекта',
+      check: 'карта различий: изменились только убранные предметы; подпись — по видимому',
     },
     status: 'agent_settings',
   },
   {
     key: 'marketing-author', name: 'Автор', emoji: '✍️',
-    role: 'Пишет страницу объекта на сайте и пересказы для площадок по утверждённой карточке',
+    role: 'Дважды в день пишет статью по теме из очереди с постами для Telegram и Instagram; страницу объекта — по утверждённой карточке',
     kind: 'claude-code', writesOutside: false,
     formula: {
       model: 'opus', instruction: '.claude/agents/marketing-author.md',
-      tools: 'чтение карточки и фактов сайта; запись текстов в папку объекта',
-      loop: 'черновик → модератор → владелец',
-      memory: 'texts.md в папке объекта (docs/marketing/HANDOFF.md)',
+      tools: 'очередь content_topics, факты sites/*/lib/site.ts; запись в content_drafts',
+      loop: 'по расписанию 10:5x и 15:5x МСК: тема → статья → редактор → юрист → владелец',
+      memory: 'content_drafts; texts.md в папке объекта (docs/marketing/HANDOFF.md)',
       check: 'каждая цифра — из КП или sites/*/lib/site.ts',
+    },
+    status: 'agent_settings',
+  },
+  {
+    key: 'marketing-topic-finder', name: 'Искатель тем', emoji: '🧭',
+    role: 'Подбирает темы статей для поиска (SEO) и ответов ИИ-ассистентов (GEO) по зеркалам, душевым и перегородкам — с зацепкой для постов',
+    kind: 'claude-code', writesOutside: false,
+    formula: {
+      model: 'opus', instruction: '.claude/agents/marketing-topic-finder.md',
+      tools: 'входы с поиска (marketing_daily_stats), страницы сайтов, вопросы клиентов, веб-поиск',
+      loop: 'по расписанию пн и чт 09:4x МСК: держит в очереди не меньше 10 тем',
+      memory: 'content_topics (повтор запроса по сайту база не пустит)',
+      check: 'тема = один вопрос покупателя, на который отвечают факты sites/*/lib/site.ts',
+    },
+    status: 'agent_settings',
+  },
+  {
+    key: 'marketing-editor', name: 'Редактор', emoji: '📝',
+    role: 'Правит черновики автора: цифры против файла фактов, прямой ответ в начале, вопросы-ответы, язык без воды, посты',
+    kind: 'claude-code', writesOutside: false,
+    formula: {
+      model: 'opus', instruction: '.claude/agents/marketing-editor.md',
+      tools: 'чтение фактов сайтов; правка content_drafts',
+      loop: 'по расписанию 12:5x и 17:5x МСК: все черновики → «отредактировано»',
+      memory: 'content_drafts.editor_note — что поправил',
+      check: 'каждая цифра есть в sites/*/lib/site.ts или прайсе сайта',
     },
     status: 'agent_settings',
   },
@@ -318,8 +363,8 @@ export const AGENTS: AgentDef[] = [
     kind: 'claude-code', writesOutside: false,
     formula: {
       model: 'opus', instruction: '.claude/agents/marketing-moderator.md',
-      tools: 'чтение; пишет только review.md',
-      loop: 'по пунктам docs/marketing/RULES.md',
+      tools: 'чтение; пишет только вердикт (content_drafts.legal_note, review.md)',
+      loop: 'по расписанию 19:1x МСК: все отредактированные статьи по пунктам docs/marketing/RULES.md',
       memory: 'review.md в папке объекта (docs/marketing/HANDOFF.md)',
       check: '«нельзя» блокирует публикацию',
     },
@@ -349,6 +394,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'экран /marketing',
       check: 'тесты channels.ts на каждый новый признак канала',
     },
+    schedule: 'По будням в 07:43 МСК — заявки по каналам, выводы и рекомендации; по понедельникам — итог недели',
     status: 'agent_settings',
   },
   {
@@ -362,6 +408,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'отчёт в приложение (scripts/agent-report.mjs)',
       check: 'в поиске + исключённые = карта сайта',
     },
+    schedule: 'По понедельникам в 07:49 МСК — карты сайтов, страницы, входы с поиска',
     status: 'agent_settings',
   },
   {
@@ -375,6 +422,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'план недели в отчёте (scripts/agent-report.mjs plan)',
       check: 'план утверждает владелец',
     },
+    schedule: 'По понедельникам в 08:13 МСК — план недели по отчётам аналитика и SEO',
     status: 'agent_settings',
   },
 ]

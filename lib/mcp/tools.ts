@@ -19,6 +19,11 @@ import { ToolInputError } from './errors'
 import { isWorkerAlive, loadWorkerStatus } from '@/lib/ownerTasks/worker'
 import { CALC_TOOLS } from './calcTools'
 import { OWNER_TASK_TOOLS } from './ownerTaskTools'
+import { reportSmeta, SMETA_KNOWLEDGE_TOOLS } from './smetaKnowledgeTools'
+import { SMETCHIK_RUN_TOOLS } from './smetchikRunTools'
+import { SMETA_PRICE_TOOLS } from './smetaPriceTools'
+import { FACTORY_COST_TOOLS } from './factoryCostTools'
+import { formatSmetaRules, loadSmetaRules } from '@/lib/smeta/knowledge'
 
 type Args = Record<string, unknown>
 export type ToolDef = {
@@ -467,7 +472,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'deal_brief',
     title: 'Пакет сделки для сметы',
-    description: 'Всё, что CRM знает о розничной сделке для сметы: клиент, адрес, изделие, этап, замеры (что мерили, итог, фото), чертежи и файлы, расчёты калькулятора с входными данными, конфигурация с сайта, договорённости из заметок, уже выпущенные КП и договоры. И проверка агента продаж — чего не хватает (blocking: без этого смету не давать, а вернуть менеджеру вопросом).',
+    description: 'Всё, что CRM знает о розничной сделке для сметы (плюс smeta_rules — действующие правила сметчика из базы приложения, применяй их): клиент, адрес, изделие, этап, замеры (что мерили, итог, фото), чертежи и файлы, расчёты калькулятора с входными данными, конфигурация с сайта, договорённости из заметок, уже выпущенные КП и договоры. И проверка агента продаж — чего не хватает (blocking: без этого смету не давать, а вернуть менеджеру вопросом).',
     inputSchema: { type: 'object', properties: { deal_id: { type: 'number' } }, required: ['deal_id'] },
     readOnly: true,
     async run(a) {
@@ -477,9 +482,13 @@ export const TOOLS: ToolDef[] = [
       const brief = await loadDealBrief(db, dealId)
       if (!brief) throw new ToolInputError('Сделка не найдена')
       // Вопросы сметчика и ответы менеджера по открытой заявке — часть пакета.
-      const { data: open } = await db.from('deal_estimates').select('id, status, request_note, questions')
-        .eq('deal_id', dealId).in('status', ['requested', 'questions']).order('created_at', { ascending: false }).limit(1).maybeSingle()
-      return { brief, missing: briefMissing(brief), request: open ?? null }
+      const [{ data: open }, rules] = await Promise.all([
+        db.from('deal_estimates').select('id, status, request_note, questions')
+          .eq('deal_id', dealId).in('status', ['requested', 'questions']).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+        loadSmetaRules(db),
+      ])
+      // Правила сметчика из базы приложения едут в каждый пакет — их не надо помнить во вкладке.
+      return { brief, missing: briefMissing(brief, (open as { request_note?: string | null } | null)?.request_note), request: open ?? null, smeta_rules: formatSmetaRules(rules) || null }
     },
   },
   {
@@ -521,7 +530,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'smeta_ask',
     title: 'Спросить менеджера',
-    description: 'Уточняющие вопросы менеджеру по сделке, когда по фото или пакету чего-то не понять. Вопросы появятся в карточке сделки в блоке «Сметчик»; ответ вернёт заявку в smeta_queue, ответы — в deal_brief (request.questions). Один вопрос — одна вещь, коротко и с вариантами, если они есть.',
+    description: 'Уточняющие вопросы менеджеру по сделке. Цены сначала ищи в smeta_prices — о цене спрашивай, только если её там нет. Вопрос — когда по фото или пакету чего-то не понять. Вопросы появятся в карточке сделки в блоке «Сметчик»; ответ вернёт заявку в smeta_queue, ответы — в deal_brief (request.questions). Один вопрос — одна вещь, коротко и с вариантами, если они есть.',
     inputSchema: { type: 'object', properties: { deal_id: { type: 'number' }, questions: { type: 'array', items: { type: 'string' } } }, required: ['deal_id', 'questions'] },
     readOnly: false,
     async run(a, who) {
@@ -530,6 +539,7 @@ export const TOOLS: ToolDef[] = [
       const qs = Array.isArray(a.questions) ? (a.questions as unknown[]).map(q => str(q, 500)).filter((q): q is string => !!q) : []
       try {
         const r = await askSmetaQuestions(svc(who.userId), dealId, qs, who.name ? `${who.name} (Claude)` : 'Claude')
+        await reportSmeta(`Сделка #${dealId}: ${qs.length} вопрос(а) менеджеру`, 'info')
         return { ok: true, estimate_id: (r as { id: number }).id, status: 'questions' }
       } catch (e) {
         if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
@@ -577,6 +587,7 @@ export const TOOLS: ToolDef[] = [
         const r = await saveDealSmeta(svc(who.userId), dealId, {
           lines, meta, note: str(a.note, 2000), makeKp: a.make_kp === true, by: who.name ? `${who.name} (Claude)` : 'Claude',
         })
+        await reportSmeta(`Смета по сделке #${dealId}: цена для цели ${Math.round(r.smeta.priceTarget).toLocaleString('ru-RU')} ₽${r.kp ? `, черновик КП №${r.kp.number}` : ''}`)
         return { ok: true, estimate_id: (r.estimate as { id: number }).id, smeta: r.smeta, kp: r.kp ? { ...r.kp, url: `/kp?edit=${r.kp.id}` } : null }
       } catch (e) {
         if (e instanceof SmetaInputError) throw new ToolInputError(e.message)
@@ -610,5 +621,8 @@ export const TOOLS: ToolDef[] = [
 
 TOOLS.splice(TOOLS.findIndex(t => !t.readOnly), 0, ...CALC_TOOLS)
 TOOLS.push(...OWNER_TASK_TOOLS)
+TOOLS.splice(TOOLS.findIndex(t => t.name === 'smeta_estimate') + 1, 0, ...SMETA_KNOWLEDGE_TOOLS)
+TOOLS.splice(TOOLS.findIndex(t => t.name === 'smeta_queue') + 1, 0, ...SMETCHIK_RUN_TOOLS)
+TOOLS.splice(TOOLS.findIndex(t => t.name === 'deal_images') + 1, 0, ...SMETA_PRICE_TOOLS, ...FACTORY_COST_TOOLS)
 
 export const TOOL_BY_NAME = new Map(TOOLS.map(t => [t.name, t]))

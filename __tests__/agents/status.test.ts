@@ -59,3 +59,15 @@ describe('расписание', () => {
     expect(mskDayStart(new Date('2026-12-08T22:30:00Z')).toISOString()).toBe('2026-12-08T21:00:00.000Z')
   })
 })
+
+describe('Иван и рубильник ботов', () => {
+  it('рубильник выключен — статус «выключен», даже если были старые ответы', async () => {
+    const { computeStatus } = await import('@/lib/agents/status')
+    const { AGENT_BY_KEY } = await import('@/lib/agents/registry')
+    const st = computeStatus(AGENT_BY_KEY.ivan, {
+      settings: null, lastLog: null, cronRun: null,
+      ivan: { lastReplyAt: '2026-11-14T10:00:00Z', lastErrorAt: null, lastError: null, enabled: false },
+    }, new Date('2026-12-08T12:00:00Z'))
+    expect(st.state).toBe('off')
+  })
+})

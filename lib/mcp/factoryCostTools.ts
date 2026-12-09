@@ -1,0 +1,116 @@
+// Себестоимость изделий цеха для сметчика — тот же расчёт, что у «Заявок B2B»
+// (lib/b2bFactoryProducts: зеркало с подсветкой, металлическая рама, фацет, пескоструй;
+// лофт-каркас по конструктиву цеха, ставки loft_rates). Прогон 09.12.2026: без него
+// сметчик спрашивал менеджера цену комплекта подсветки, рамы и каркаса лофта,
+// хотя всё это приложение уже считает. Цену клиенту по-прежнему считает lib/smeta.
+
+import { createServiceClient } from '@/lib/supabase-service'
+import { calcFactoryMirror, calcFactoryLoft, loadFactoryData, type FactoryQuote, type LightSides } from '@/lib/b2bFactoryProducts'
+import { ToolInputError } from './errors'
+import type { ToolDef } from './tools'
+
+const num = (v: unknown) => (v == null || v === '' ? undefined : Number.isFinite(Number(v)) ? Number(v) : undefined)
+const mm = (v: unknown, name: string) => {
+  const n = num(v)
+  if (n == null || n <= 0) throw new ToolInputError(`${name}: размер в мм`)
+  return Math.round(n)
+}
+
+// Что отдаём сметчику: «как платим» для M-Glass — внутренняя цена производства
+// (себестоимость цеха + надбавка передачи), плюс состав себестоимости для note.
+export function shapeQuote(q: FactoryQuote, quantity: number) {
+  return {
+    label: q.label,
+    spec: q.spec,
+    quantity,
+    cost_for_mglass_piece: q.transferPricePiece,
+    cost_for_mglass_total: q.transferPricePiece * quantity,
+    factory_cost_piece: q.factoryCostPiece,
+    cost_lines: q.costLines ?? [],
+    missing: q.missing ?? [],
+    complete: (q.missing ?? []).length === 0,
+  }
+}
+
+export const FACTORY_COST_TOOLS: ToolDef[] = [
+  {
+    name: 'factory_cost',
+    title: 'Себестоимость изделия цеха',
+    description: 'Себестоимость зеркала или лофт-каркаса по расчёту цеха (тот же, что в «Заявках B2B»). mirror: стекло по закупке, подсветка (профиль, лента, блок питания, рассеиватель), кнопка, фацет, пескоструй, металлическая рама (ставки рамы), упаковка, накладные цеха. loft: каркас по конструктиву (профиль 40×20, штапик, уплотнитель, сварка, покраска), БЕЗ стекла — стекло отдельной строкой из smeta_prices. Строка сметы «как платим» = cost_for_mglass_total. missing — чего нет в справочниках (только об этом спрашивай менеджера). Монтаж и доставка сюда не входят — их бери из smeta_prices.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        product: { type: 'string', enum: ['mirror', 'loft'] },
+        width: { type: 'number', description: 'мм' },
+        height: { type: 'number', description: 'мм' },
+        quantity: { type: 'number' },
+        mirror_name: { type: 'string', description: 'Зеркало: строка матрицы (Серебро, Осветлённое, Тонированное (бронза/графит)…). По умолчанию Серебро' },
+        mirror_mm: { type: 'number', description: 'Толщина зеркала, по умолчанию 4' },
+        lighting: { type: 'boolean' },
+        light_sides: { type: 'string', description: 'Стороны подсветки через запятую: top,bottom,left,right. Пусто — весь периметр' },
+        button: { type: 'string', enum: ['none', 'sensor', 'wave'] },
+        facet_mm: { type: 'number', description: 'Фацет: ширина, мм (10, 15, 20). Цена — из справочника фацета' },
+        sandblast: { type: 'string', enum: ['none', 'stencil', 'full'] },
+        curved: { type: 'boolean', description: 'Круг/овал/криволинейное' },
+        underlay_cost: { type: 'number', description: 'Криволинейное: подложка подрядчика, ₽' },
+        metal_frame: { type: 'boolean', description: 'Зеркало в металлической раме' },
+        construction: { type: 'string', enum: ['fixed', 'swing', 'sliding'], description: 'Лофт: тип' },
+        sections: { type: 'number', description: 'Лофт: глухих секций по ширине' },
+        doors: { type: 'number', description: 'Лофт: подвижных створок' },
+        rows: { type: 'number', description: 'Лофт: стёкол по высоте в секции (горизонтальных делений + 1)' },
+        pane_widths: { type: 'array', items: { type: 'number' }, description: 'Лофт: ширины стёкол по чертежу, мм' },
+        handle: { type: 'string', enum: ['corner', 'push'] },
+        soft_close: { type: 'boolean' },
+      },
+      required: ['product', 'width', 'height'],
+    },
+    readOnly: true,
+    async run(a) {
+      const w = mm(a.width, 'width'), h = mm(a.height, 'height')
+      const qty = Math.max(1, Math.round(num(a.quantity) ?? 1))
+      const d = await loadFactoryData(createServiceClient())
+      if (a.product === 'mirror') {
+        const facetMm = num(a.facet_mm) ?? null
+        const facet = facetMm ? await createServiceClient().from('facet_prices').select('type_mm, cost_price, transport_cost').eq('active', true).eq('type_mm', facetMm).maybeSingle() : null
+        const facetRow = facet?.data as { cost_price: number | null; transport_cost: number | null } | null | undefined
+        if (facetMm && !facetRow) throw new ToolInputError(`Фацета ${facetMm} мм нет в справочнике фацета — спроси менеджера`)
+        const sidesRaw = typeof a.light_sides === 'string' ? a.light_sides.split(',').map(s => s.trim()) : []
+        const sides: LightSides | undefined = sidesRaw.length
+          ? { top: sidesRaw.includes('top'), bottom: sidesRaw.includes('bottom'), left: sidesRaw.includes('left'), right: sidesRaw.includes('right') }
+          : undefined
+        const sand = a.sandblast === 'stencil' || a.sandblast === 'full' ? a.sandblast : null
+        const q = calcFactoryMirror({
+          widthMm: w, heightMm: h,
+          mirrorName: typeof a.mirror_name === 'string' && a.mirror_name ? a.mirror_name : 'Серебро',
+          mirrorMm: num(a.mirror_mm) ?? 4,
+          hasLighting: a.lighting === true,
+          buttonType: a.button === 'sensor' || a.button === 'wave' ? a.button : 'none',
+          lightSides: sides,
+          sandblast: !!sand, sandblastMode: sand ?? 'none',
+          facetTypeMm: facetMm,
+          facetCostPerM: facetRow ? Number(facetRow.cost_price ?? 0) + Number(facetRow.transport_cost ?? 0) : 0,
+          curved: a.curved === true, underlayCost: num(a.underlay_cost),
+          metalFrame: a.metal_frame === true,
+        }, d)
+        if (!q) throw new ToolInputError(`Не посчитано: нет закупочной цены зеркала. Есть: ${d.mirrorNames.join(', ')}`)
+        return shapeQuote(q, qty)
+      }
+      if (a.product === 'loft') {
+        const construction = a.construction === 'swing' || a.construction === 'sliding' ? a.construction : 'fixed'
+        const pane = Array.isArray(a.pane_widths) ? (a.pane_widths as unknown[]).map(Number).filter(x => x > 0) : undefined
+        const q = calcFactoryLoft({
+          widthMm: w, heightMm: h, construction,
+          doors: Math.max(0, Math.round(num(a.doors) ?? 0)),
+          fixedParts: Math.max(construction === 'fixed' ? 1 : 0, Math.round(num(a.sections) ?? (pane?.length || 1))),
+          rows: Math.max(1, Math.round(num(a.rows) ?? 1)),
+          handle: a.handle === 'push' ? 'push' : 'corner',
+          softClose: a.soft_close === true,
+          paneWidthsMm: pane?.length ? pane : undefined,
+        }, d)
+        if (!q) throw new ToolInputError('Лофт не посчитан: проверь размеры')
+        return shapeQuote(q, qty)
+      }
+      throw new ToolInputError('product: mirror или loft')
+    },
+  },
+]

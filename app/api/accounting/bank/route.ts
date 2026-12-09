@@ -2,16 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { balancesFromStatement } from '@/lib/accountRecon'
 import { requireRole } from '@/lib/apiAuth'
 import { FIN_ROLES } from '@/lib/accounting/roles'
-import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { parseStatement, dedupe } from '@/lib/bank/parseStatement'
 import { statementCsvFromGrid } from '@/lib/bank/xlsxStatement'
-import { unitMismatch } from '@/lib/bank/accountUnit'
+import { pickUnit, unitMismatch } from '@/lib/bank/accountUnit'
 import { applyBankOrderPayment, applyBankPayment, loadOpenInvoices, postBankRow, type BankRow } from '@/lib/accounting/bankPost'
 import { allocateAdvances, createAdvance, loadAdvanceSummaries, voidAdvance, type AdvanceSummary } from '@/lib/accounting/clientAdvance'
 import { recentPaidSince, syncPaidStages } from '@/lib/b2b/paidStage'
 import { matchInvoice, type OpenInvoice } from '@/lib/accounting/bankMatch'
 import { isLoan, isOwnTransfer } from '@/lib/accounting/bankAuto'
+import { whoAmI } from '@/lib/accounting/whoAmI'
+import { indexRules, ruleFor, type PostingRule } from '@/lib/accounting/postingRules'
 
 // Б9: загрузка банковской выписки и разнесение её по фондам.
 // Строка выписки — кандидат, а не операция: ДДС рождается только после
@@ -47,31 +48,33 @@ async function decode(file: File): Promise<{ ok: true; text: string } | { ok: fa
   try { return { ok: true, text: new TextDecoder('windows-1251').decode(buf) } } catch { return { ok: true, text: utf } }
 }
 
-async function whoAmI() {
-  const sb = await createClient()
-  const { data: { user } } = await sb.auth.getUser()
-  const { data: me } = await sb.from('users').select('name').eq('id', user?.id ?? '').maybeSingle()
-  return {
-    id: user?.id ?? null,
-    name: (me as { name?: string } | null)?.name ?? user?.email ?? 'бухгалтерия',
-  }
-}
-
 export async function POST(req: NextRequest) {
   const guard = await requireRole([...FIN_ROLES])
   if (guard instanceof NextResponse) return guard
 
   const form = await req.formData().catch(() => null)
   const file = form?.get('file') as File | null
-  const unit = String(form?.get('unit') ?? 'ip') === 'ooo' ? 'ooo' : 'ip'
+  const asked = String(form?.get('unit') ?? 'ip') === 'ooo' ? 'ooo' : 'ip'
+  // Б10: одно окно загрузки. detect=1 — юнит берём из номера счёта в файле, а выбор
+  // на экране остаётся запасным: файл знает лучше (21.10 выписка ООО легла в ИП).
+  const detect = String(form?.get('detect') ?? '') === '1'
   if (!file) return NextResponse.json({ error: 'Нужен файл выписки' }, { status: 400 })
 
   const decoded = await decode(file)
   if (!decoded.ok) return NextResponse.json({ error: decoded.error }, { status: 400 })
   const parsed = parseStatement(decoded.text)
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
-  const wrongUnit = unitMismatch(parsed.accounts, unit)
-  if (wrongUnit) return NextResponse.json({ error: wrongUnit }, { status: 400 })
+  let unit: 'ip' | 'ooo' = asked
+  let unitFromFile = false
+  let unitAccount: string | null = null
+  if (detect) {
+    const pick = pickUnit(parsed.accounts, asked)
+    if (!pick.ok) return NextResponse.json({ error: pick.error }, { status: 400 })
+    unit = pick.unit; unitFromFile = pick.fromFile; unitAccount = pick.account
+  } else {
+    const wrongUnit = unitMismatch(parsed.accounts, unit)
+    if (wrongUnit) return NextResponse.json({ error: wrongUnit }, { status: 400 })
+  }
 
   const me = await whoAmI()
   const batch = `bank_${file.name}`.slice(0, 80)
@@ -114,7 +117,7 @@ export async function POST(req: NextRequest) {
     : null
 
   return NextResponse.json({
-    ok: true, format: parsed.format, parsed: rows.length,
+    ok: true, format: parsed.format, parsed: rows.length, unit, unitFromFile, unitAccount,
     added: count ?? 0, duplicates: rows.length - (count ?? 0),
     empty: rows.length === 0, reconcile, balancesSaved: balancesError ? 0 : balRows.length, balancesError,
   })
@@ -131,10 +134,32 @@ export async function GET(req: NextRequest) {
   const status = url.searchParams.get('status') ?? 'new'
 
   const svc = createServiceClient()
+
+  // Б10: сводка для окна загрузки — по какой дате выписка уже в базе и сколько ждёт
+  // разнесения. Пусто у юнита — так и пишем «ни одной строки», а не «0» среди цифр.
+  if (url.searchParams.get('summary') === '1') {
+    const one = async (u: 'ip' | 'ooo') => {
+      const [last, total, fresh] = await Promise.all([
+        svc.from('bank_statement_rows').select('op_date').eq('unit', u).order('op_date', { ascending: false }).limit(1).maybeSingle(),
+        svc.from('bank_statement_rows').select('id', { count: 'exact', head: true }).eq('unit', u),
+        svc.from('bank_statement_rows').select('id', { count: 'exact', head: true }).eq('unit', u).eq('status', 'new'),
+      ])
+      const err = last.error?.message ?? total.error?.message ?? fresh.error?.message ?? null
+      if (err) return { unit: u, error: err }
+      return { unit: u, lastDate: (last.data?.op_date as string | null) ?? null, rows: total.count ?? 0, waiting: fresh.count ?? 0 }
+    }
+    const [ip, ooo] = await Promise.all([one('ip'), one('ooo')])
+    return NextResponse.json({ summary: { ip, ooo } })
+  }
   const { data: rows, error: rowsErr } = await svc.from('bank_statement_rows')
     .select('*').eq('unit', unit).eq('status', status)
     .order('op_date', { ascending: false }).limit(400)
   if (rowsErr) return NextResponse.json({ error: `Выписка не прочитана: ${rowsErr.message}` }, { status: 500 })
+
+  // У3: правило справочника — первое. Оно по ИНН, поэтому не путается в написании названия.
+  const { data: ruleRows } = await svc.from('accounting_posting_rules')
+    .select('id,unit,direction,inn,counterparty_sample,fund_id,subfund_id,account,auto').eq('unit', unit)
+  const rules = indexRules((ruleRows ?? []) as PostingRule[])
 
   // Как этого контрагента разносили раньше
   const { data: history } = await svc.from('cashflow_entries')
@@ -193,6 +218,7 @@ export async function GET(req: NextRequest) {
       : null
     const own = r.direction === 'in' && isOwnTransfer(r.inn)
     const loan = r.direction === 'in' && isLoan(r.purpose)
+    const rule = ruleFor(rules, unit, { id: Number(r.id), direction: String(r.direction), inn: r.inn ?? null, counterparty: r.counterparty ?? null, amount: Number(r.amount) })
     const applied = !!r.payment_id
     const advance = advances.get(Number(r.id)) ?? null
     const auto = r.direction === 'in' && status === 'new' && !applied && !own && !loan && !advance
@@ -209,11 +235,13 @@ export async function GET(req: NextRequest) {
         : had
           ? { id: Number(had.id), no: String(had.invoice_no), payer: (had.payer_name as string | null) ?? null, amount: Number(had.amount), orders: (had.order_ids as number[]) ?? [] }
           : null,
-      suggest: hist
-        ? { fund_id: hist.fund_id, subfund_id: hist.subfund_id, account: hist.account, from: 'история' as const }
-        : match
-          ? { fund_id: match.fund_id, subfund_id: match.subfund_id, account: null, from: 'заявка' as const }
-          : null,
+      suggest: rule
+        ? { fund_id: rule.fund_id, subfund_id: rule.subfund_id, account: rule.account, from: 'правило' as const, rule_id: rule.id, auto: rule.auto }
+        : hist
+          ? { fund_id: hist.fund_id, subfund_id: hist.subfund_id, account: hist.account, from: 'история' as const }
+          : match
+            ? { fund_id: match.fund_id, subfund_id: match.subfund_id, account: null, from: 'заявка' as const }
+            : null,
       request: match ? { id: Number(match.id), status: match.status as string } : null,
     }
   })

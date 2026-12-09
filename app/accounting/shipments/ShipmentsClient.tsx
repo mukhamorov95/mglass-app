@@ -75,6 +75,11 @@ function OrderRow({ o }: { o: ViewOrder }) {
           {o.invoiceNo && o.invoiceDate ? ` от ${fmtDay(o.invoiceDate.slice(0, 10))}` : ''}
         </span>
         <span className={paid.tone}>Оплата: {paid.text}</span>
+        {o.claim && (o.paid == null || o.paid <= 0) && (
+          <span className="text-[#9a9a95]">
+            Клиент говорит: платёжка № {o.claim.no}{o.claim.date ? ` от ${fmtDay(o.claim.date)}` : ''} — в выписке ещё нет
+          </span>
+        )}
         <span className="text-[#6b6b66]">
           УПД: {o.upd
             ? <b className="text-[#111110]">№ {o.upd.number} от {fmtDay(o.upd.date)}</b>
@@ -128,7 +133,7 @@ export default function ShipmentsClient() {
   const active = filtersActive(filters)
   const shipments = (data?.shipments ?? []).map(s => {
     const r = applyFilters(s.orders, filters, o => ({
-      text: [o.orderNo, o.clientName, o.clientOrderNo, o.invoiceNo, o.upd ? `УПД ${o.upd.number}` : null],
+      text: [o.orderNo, o.clientName, o.clientOrderNo, o.invoiceNo, o.upd ? `УПД ${o.upd.number}` : null, o.claim?.no ?? null],
       amount: o.amount,
       status: orderStateKey(o),
       date: s.date,

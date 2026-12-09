@@ -12,9 +12,20 @@ describe('проверка агента продаж (пакет сделки)',
     const m = briefMissing(brief({ deal: { ...brief().deal, address: '' } }))
     expect(m.filter(x => x.blocking).map(x => x.key)).toEqual(['address', 'sizes'])
   })
-  it('замер с итогом — размеры есть; без чертежа — только предупреждение', () => {
+  it('замер с итогом — размеры есть, предупреждений нет', () => {
     const m = briefMissing(brief({ measures: [{ status: 'done', scheduled_at: null, scope: 'душевая', result_note: '1450×2200', measurer: null, photos: [] }] }))
-    expect(m.map(x => `${x.key}:${x.blocking}`)).toEqual(['drawing:false'])
+    expect(m).toEqual([])
+  })
+  it('размеры в заметке к заявке — смета не блокируется и лишнего не показываем', () => {
+    expect(briefMissing(brief(), 'Зеркало в ванную 1200×800 мм, фацет 20 мм')).toEqual([])
+    expect(briefMissing(brief(), '1450 x 2200')).toEqual([])
+    expect(briefMissing(brief({ deal: { ...brief().deal, product: null } }), 'зеркало 120*80 см')).toEqual([])
+  })
+  it('размеры в заметках сделки тоже считаются', () => {
+    expect(briefMissing(brief({ notes: [{ text: 'клиент сказал 900х2000', at: '2026-12-01', author: null }] }))).toEqual([])
+  })
+  it('заметка без размеров — размеры по-прежнему нужны', () => {
+    expect(briefMissing(brief(), 'фацет 20 мм, монтаж').map(x => x.key)).toEqual(['sizes'])
   })
   it('конфигурация с сайта заменяет и размеры, и изделие', () => {
     const m = briefMissing(brief({ deal: { ...brief().deal, product: null }, site_configs: [{ model: 'M4' }] }))

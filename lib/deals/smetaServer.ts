@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadSmetaRates } from '@/lib/smeta'
+import { resolveFileUrl } from '@/lib/storage/objectStorage'
+import { answerLesson, GAP_SOURCE_ANSWER, GAP_SOURCE_KP, kpCorrections, kpLesson, kpLessonPrefix, proposeSmetaRule } from '@/lib/smeta/knowledge'
 import { briefMissing, kpContentFromSmeta, priceDealLines, SmetaInputError, type DealBrief, type SmetaLineInput } from './smetaHandoff'
 
 // Серверная часть передачи сделки сметчику. Только сервис-клиент; кто что видит —
@@ -37,7 +39,7 @@ export async function loadDealBrief(svc: SupabaseClient, dealId: number): Promis
       result_note: (m.result_note as string) ?? null, measurer: (m.measurer_name as string) ?? null,
       photos: Array.isArray(m.photos) ? (m.photos as string[]) : [],
     })),
-    files: rows(files).map(f => ({ name: (f.name as string) ?? null, url: String(f.url), kind: String(f.kind ?? '') })),
+    files: await Promise.all(rows(files).map(async f => ({ name: (f.name as string) ?? null, url: await resolveFileUrl(String(f.url)), kind: String(f.kind ?? '') }))),
     calculations: rows(calcs).map(c => ({
       id: Number(c.id), product_type: String(c.product_type), final_price: num(c.final_price),
       input: (c.input_data && typeof c.input_data === 'object') ? c.input_data as Record<string, unknown> : null,
@@ -51,14 +53,14 @@ export async function loadDealBrief(svc: SupabaseClient, dealId: number): Promis
   }
 }
 
-export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_name, missing, questions, lines, items, cost, price_target, price_min, margin_target, margin_min, rates_as_of, estimate_note, estimated_by, estimated_at, kp_id, created_at, updated_at'
+export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_name, missing, questions, lines, items, cost, price_target, price_min, margin_target, margin_min, rates_as_of, estimate_note, estimated_by, estimated_at, kp_id, created_at, updated_at, agent_fired_at, agent_run_at, agent_error'
 
 // «Передать сметчику»: снимок пакета и проверка агента продаж. Повторная заявка,
 // пока прежняя ждёт, не плодит дубль — обновляет пакет.
 export async function requestSmeta(svc: SupabaseClient, dealId: number, who: { id: string | null; name: string | null }, note: string | null) {
   const brief = await loadDealBrief(svc, dealId)
   if (!brief) throw new SmetaInputError('Сделка не найдена')
-  const missing = briefMissing(brief)
+  const missing = briefMissing(brief, note)
   const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).in('status', ['requested', 'questions'])
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   const row = { brief, missing, request_note: note, requested_by: who.id, requested_by_name: who.name, updated_at: new Date().toISOString() }
@@ -172,19 +174,44 @@ export function applyAnswers(questions: SmetaQuestion[], answers: Record<number,
 }
 
 export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, answers: Record<number, string>, who: string | null) {
-  const { data: open } = await svc.from('deal_estimates').select('id, questions').eq('deal_id', dealId).eq('status', 'questions')
+  const { data: open } = await svc.from('deal_estimates').select('id, questions, request_note').eq('deal_id', dealId).eq('status', 'questions')
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (!open) throw new SmetaInputError('Вопросов от сметчика нет')
-  const qs = applyAnswers(((open as { questions?: SmetaQuestion[] }).questions ?? []), answers, who, new Date().toISOString())
+  const prev = (open as { questions?: SmetaQuestion[] }).questions ?? []
+  const qs = applyAnswers(prev, answers, who, new Date().toISOString())
   const allAnswered = qs.every(x => x.answer)
   // Пакет обновляем: менеджер мог приложить фото или поправить адрес вместе с ответами.
   const brief = await loadDealBrief(svc, dealId)
   const { data, error } = await svc.from('deal_estimates').update({
     questions: qs, status: allAnswered ? 'requested' : 'questions',
-    ...(brief ? { brief, missing: briefMissing(brief) } : {}), updated_at: new Date().toISOString(),
+    ...(brief ? { brief, missing: briefMissing(brief, (open as { request_note?: string | null }).request_note) } : {}), updated_at: new Date().toISOString(),
   }).eq('id', (open as { id: number }).id).select(ESTIMATE_COLS).single()
   if (error) throw new Error(error.message)
+  // Автообучение: каждый новый ответ менеджера — предложение правила владельцу.
+  const product = brief?.deal.product ?? null
+  for (const [i, x] of qs.entries()) {
+    if (x.answer && !prev[i]?.answer) await proposeSmetaRule(svc, answerLesson(x.q, x.answer, product), GAP_SOURCE_ANSWER)
+  }
   return data
+}
+
+// Автообучение: менеджер поправил черновик КП, который собрал сметчик. Разница
+// (позиция убрана/добавлена, сумма сдвинулась >3%) уходит владельцу предложением
+// правила. Повторные сохранения того же КП заменяют прежнее предложение.
+export async function learnFromKpEdit(svc: SupabaseClient, kpId: number, editedItems: unknown[], kpNumber: string | null) {
+  try {
+    const { data: est } = await svc.from('deal_estimates').select('items, brief').eq('kp_id', kpId)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (!est) return
+    const e = est as { items: unknown[] | null; brief: Partial<DealBrief> | null }
+    const changes = kpCorrections((e.items ?? []) as never[], editedItems as never[])
+    const kpNo = kpNumber ?? String(kpId)
+    if (!changes.length) {
+      await svc.from('ai_knowledge_gaps').delete().eq('status', 'open').eq('source', GAP_SOURCE_KP).like('question', `${kpLessonPrefix(kpNo)}%`)
+      return
+    }
+    await proposeSmetaRule(svc, kpLesson(kpNo, e.brief?.deal?.product ?? null, changes), GAP_SOURCE_KP, { replacePrefix: kpLessonPrefix(kpNo) })
+  } catch { /* обучение не должно ломать сохранение КП */ }
 }
 
 // ── Картинки сделки для сметчика ─────────────────────────────────────────────
@@ -198,7 +225,7 @@ export async function dealImages(svc: SupabaseClient, dealId: number, opts: { fi
   if (opts.fileId) q = q.eq('id', opts.fileId)
   const { data: files } = await q.limit(20)
   const list: { source: string; name: string | null; url: string }[] = [
-    ...((files ?? []) as { id: number; name: string | null; url: string }[]).map(f => ({ source: `file:${f.id}`, name: f.name, url: f.url })),
+    ...await Promise.all(((files ?? []) as { id: number; name: string | null; url: string }[]).map(async f => ({ source: `file:${f.id}`, name: f.name, url: await resolveFileUrl(f.url) }))),
     ...(opts.fileId ? [] : brief.measures.flatMap((m, i) => m.photos.map((u, j) => ({ source: `measure:${i}:${j}`, name: `замер ${m.scheduled_at?.slice(0, 10) ?? ''}`, url: u })))),
   ]
   const limit = Math.max(1, Math.min(opts.limit ?? 4, 6))

@@ -46,6 +46,9 @@ export type ShipInvoice = {
   issued_at: string | null
   order_ids: (number | string)[] | null
   amount: number | null
+  /** Б4: реквизиты платёжки со слов клиента (кабинет). Деньги ставит выписка. */
+  payment_doc_no?: string | null
+  payment_doc_date?: string | null
 }
 
 export type ShipUpd = { b2b_order_id: number; number: number; year: number; doc_date: string }
@@ -73,6 +76,8 @@ export type ViewOrder = {
   /** Оплата пришла наличными — денег на расчётном счёте нет, УПД по ней не выписывается. */
   cash: boolean
   upd: { number: number; year: number; date: string } | null
+  /** Б4: платёжка со слов клиента по счёту заказа. Показывается, пока оплата не пришла. */
+  claim: { no: string; date: string | null } | null
 }
 
 export type ViewShipment = {
@@ -189,6 +194,8 @@ export function buildShipmentsView(input: {
         amount: linesKnown ? sumOf(l => l.amount) : orderTotal,
         orderTotal,
         invoiceNo: inv?.invoice_no?.trim() ?? null,
+        claim: (inv?.payment_doc_no ?? '').trim()
+          ? { no: (inv!.payment_doc_no as string).trim(), date: inv!.payment_doc_date ?? null } : null,
         invoiceDate: inv?.issued_at ?? null,
         paid: paid.has(orderId) ? Math.round((paid.get(orderId) as number) * 100) / 100 : null,
         cash: cashOrders.has(orderId),

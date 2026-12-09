@@ -19,10 +19,14 @@ import { TaxesTab } from '@/components/accounting/TaxesTab'
 import { CounterpartiesTab } from '@/components/accounting/CounterpartiesTab'
 import { AuditTab } from '@/components/accounting/AuditTab'
 import { QueueTab } from '@/components/accounting/QueueTab'
+import StatementUpload from '@/components/accounting/StatementUpload'
 import { loadJson, sendOrToast, toast } from '@/lib/toast'
 import { confirmDialog, promptDialog } from '@/lib/dialog'
 import { readPaged } from '@/lib/money/paged'
 import { queueCounts, queueTotal, type Count, type QueueSnapshot } from '@/lib/accounting/queue'
+import { ACCOUNTING_GROUPS, groupOfTab, tabItem } from '@/lib/accounting/sections'
+import PostingRulesTab from '@/components/accounting/PostingRulesTab'
+import { MEM_KEYS, safeMonth, safeTab, safeUnit } from '@/lib/accounting/screenMemory'
 import { fundPlan, parsePlan } from '@/lib/accounting/fundPlan'
 import { writeFailure } from '@/lib/rlsWrite'
 import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
@@ -59,7 +63,7 @@ const shiftMonth = (ym: string, d: number) => {
 export default function AccountingPage() {
   const sb = createClient()
   // Стартовая вкладка — «Ждут действия»: бухгалтер входит в свою очередь, а не в ОДДС.
-  const [tab, setTab] = useState<'queue' | 'odds' | 'finweek' | 'entry' | 'unposted' | 'bank' | 'payroll' | 'taxes' | 'partners' | 'docs' | 'audit' | 'requests' | 'committee' | 'notes'>('queue')
+  const [tab, setTab] = useState<'queue' | 'odds' | 'finweek' | 'entry' | 'unposted' | 'bank' | 'rules' | 'payroll' | 'taxes' | 'partners' | 'docs' | 'audit' | 'requests' | 'committee' | 'notes'>('queue')
   const [queue, setQueue] = useState<QueueSnapshot | null>(null)
   const [queueErr, setQueueErr] = useState<string | null>(null)
   const [queueLoading, setQueueLoading] = useState(true)
@@ -99,13 +103,17 @@ export default function AccountingPage() {
   // Фильтры списка операций месяца (пожелание Алёны 09.12.2026).
   const [entryFilters, setEntryFilters] = useState<Filters>(EMPTY_FILTERS)
 
+  // У5: возвращаем человека туда, где он был. Вкладка и юнит живут долго, месяц —
+  // только в этом окне: иначе 1 января кабинет открылся бы на декабре.
   useEffect(() => {
     const d = new Date()
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
+    setMonth(safeMonth(sessionStorage.getItem(MEM_KEYS.month), today))
     setFDate(d.toISOString().slice(0, 10))
-    const savedUnit = localStorage.getItem('acc_unit')
-    if (savedUnit === 'ooo') setUnit('ooo')
+    setUnit(safeUnit(localStorage.getItem(MEM_KEYS.unit)))
+    const savedTab = safeTab(localStorage.getItem(MEM_KEYS.tab))
+    if (savedTab !== 'queue') setTab(savedTab)
     sb.auth.getUser().then(({ data: { user } }) => {
       if (!user) return
       sb.from('users').select('role,name').eq('id', user.id).maybeSingle().then(({ data }) => {
@@ -117,6 +125,7 @@ export default function AccountingPage() {
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
 
   const reloadData = () => setDataTick(t => t + 1)
   const reloadPeriod = () => setPeriodTick(t => t + 1)
@@ -182,6 +191,11 @@ export default function AccountingPage() {
 
   const isFin = ['accountant', 'cfo', 'admin', 'ceo'].includes(myRole)
   const isBuyer = myRole === 'buyer'
+
+  // Пишем то, что человек выбрал сам. Закупщику вкладку не запоминаем: у него она одна.
+  useEffect(() => { if (!isBuyer) localStorage.setItem(MEM_KEYS.tab, tab) }, [tab, isBuyer])
+  useEffect(() => { localStorage.setItem(MEM_KEYS.unit, unit) }, [unit])
+  useEffect(() => { if (month) sessionStorage.setItem(MEM_KEYS.month, month) }, [month])
 
   // Очередь «ждут действия» и счётчики вкладок — один запрос; закупщику не нужен.
   useEffect(() => {
@@ -317,7 +331,6 @@ export default function AccountingPage() {
     })
     setSaving(false)
     if (error) { toast.error('Операция не записана', { detail: error.message }); return }
-    localStorage.setItem('acc_unit', unit)
     setFAmount(''); setFCp(''); setFComment(''); setFFund(0); setFSub(0)
     toast.success('Операция записана')
     reloadData()
@@ -405,10 +418,10 @@ export default function AccountingPage() {
 
   return (
     <div className="min-h-screen bg-[#f5f5f3] pb-16">
-      <div className="bg-white border-b border-[#e4e4e0] px-4 pt-6 pb-0 sticky top-0 z-40">
+      <div className="bg-white border-b border-[#e4e4e0] px-4 pt-3 sm:pt-6 pb-0 sticky top-0 z-40">
         <div className="max-w-[760px] mx-auto">
           <div className="flex items-center justify-between">
-            <h1 className="text-[20px] font-bold text-[#111110] tracking-tight">🧾 Бухгалтерия</h1>
+            <h1 className="text-[17px] sm:text-[20px] font-bold text-[#111110] tracking-tight">🧾 Бухгалтерия</h1>
             <div className="flex bg-[#f0f0ec] rounded-[10px] p-[3px]">
               {(['ip', 'ooo'] as const).map(u => (
                 <button key={u} onClick={() => setUnit(u)}
@@ -418,34 +431,62 @@ export default function AccountingPage() {
               ))}
             </div>
           </div>
-          <div className="flex gap-1 mt-3 -mb-px overflow-x-auto no-scrollbar">
-            {(isBuyer
-              ? ([['requests', 'Заявки на оплату']] as const)
-              : ([['queue', 'Ждут действия'], ['audit', '✅ Проверка'], ['bank', 'Выписка'], ['unposted', 'К проведению'], ['docs', 'Документы'], ['odds', 'ОДДС'], ['finweek', 'Финнеделя'], ['entry', 'Ввод операций'], ['payroll', 'Зарплата'], ['taxes', 'Налоги'], ['partners', 'Контрагенты'], ['requests', 'Заявки'], ['committee', 'Комитет'], ['notes', '🎙 Предложения']] as const)
-            ).map(([k, label]) => (
-              <Fragment key={k}>
-                <button onClick={() => setTab(k)}
-                  className={`px-3.5 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap flex-shrink-0 ${tab === k ? 'border-[#111110] text-[#111110]' : 'border-transparent text-[#9a9a95]'}`}>
-                  {label}
-                  <TabBadge value={tabCount(k)} tone={k === 'queue' ? 'dark' : 'amber'} />
-                </button>
-                {/* Реестр УПД и отгрузки — отдельные страницы (ORDER_PANEL_ROUTE этап 8,
-                    ACCOUNTING_FLOW_ROUTE Б3), закупщику закрыты. */}
-                {k === 'docs' && (
-                  <>
-                    <Link href="/accounting/upd"
-                      className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
-                      УПД ↗
-                    </Link>
-                    <Link href="/accounting/shipments"
-                      className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
-                      Отгрузки ↗
-                    </Link>
-                  </>
-                )}
-              </Fragment>
-            ))}
-          </div>
+          {/* У1: два этажа вместо ленты из 14 вкладок. Верхний — группы по вопросу,
+              с которым приходит человек; нижний — экраны выбранной группы с подсказкой. */}
+          {isBuyer ? (
+            <div className="flex gap-1 mt-3 -mb-px">
+              <button onClick={() => setTab('requests')}
+                className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-[#111110] text-[#111110]">
+                Заявки на оплату
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-1 mt-3 overflow-x-auto no-scrollbar">
+                {ACCOUNTING_GROUPS.map(g => {
+                  const here = g.items.some(i => i.key === tab)
+                  const n = g.items.reduce((acc, i) => {
+                    const v = tabCount(i.key)
+                    return acc + (typeof v === 'number' ? v : 0)
+                  }, 0)
+                  return (
+                    <button key={g.key}
+                      onClick={() => { if (!here) setTab(g.items[0].key) }}
+                      className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium whitespace-nowrap flex-shrink-0 ${here ? 'bg-[#111110] text-white' : 'bg-[#f0f0ec] text-[#6b6b66]'}`}>
+                      {g.title}
+                      {n > 0 && <span className={`ml-1.5 text-[11px] ${here ? 'text-white/70' : 'text-[#9a9a95]'}`}>{n}</span>}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="flex gap-1 mt-2 -mb-px overflow-x-auto no-scrollbar">
+                {groupOfTab(tab).items.map(i => (
+                  <Fragment key={i.key}>
+                    <button onClick={() => setTab(i.key)} title={i.hint}
+                      className={`px-3.5 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap flex-shrink-0 ${tab === i.key ? 'border-[#111110] text-[#111110]' : 'border-transparent text-[#9a9a95]'}`}>
+                      {i.label}
+                      <TabBadge value={tabCount(i.key)} tone={i.key === 'queue' ? 'dark' : 'amber'} />
+                    </button>
+                    {/* Реестр УПД и отгрузки — отдельные страницы (ORDER_PANEL_ROUTE этап 8,
+                        ACCOUNTING_FLOW_ROUTE Б3), закупщику закрыты. */}
+                    {i.key === 'docs' && (
+                      <>
+                        <Link href="/accounting/upd"
+                          className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
+                          УПД ↗
+                        </Link>
+                        <Link href="/accounting/shipments"
+                          className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
+                          Отгрузки ↗
+                        </Link>
+                      </>
+                    )}
+                  </Fragment>
+                ))}
+              </div>
+              <p className="hidden sm:block text-[12px] text-[#9a9a95] mt-1.5 mb-2">{tabItem(tab)?.hint ?? ''}</p>
+            </>
+          )}
         </div>
       </div>
 
@@ -457,7 +498,14 @@ export default function AccountingPage() {
           </div>
         )}
         {tab === 'queue' && !isBuyer && (
-          <QueueTab data={queue} error={queueErr} loading={queueLoading} onGo={setTab} onReload={reloadQueue} />
+          <div className="space-y-3">
+            {/* Б10: выписка — первое, с чего начинается день бухгалтера, поэтому окно загрузки
+                стоит выше очереди, а не внутри вкладки «Выписка». */}
+            <StatementUpload
+              onLoaded={() => reloadQueue()}
+              onGo={(t, u) => { setUnit(u); setTab(t) }} />
+            <QueueTab data={queue} error={queueErr} loading={queueLoading} onGo={setTab} onReload={reloadQueue} />
+          </div>
         )}
 
         {tab === 'odds' && !loadErr && (
@@ -681,8 +729,10 @@ export default function AccountingPage() {
             onPosted={() => { reloadData(); reloadQueue() }} />
         )}
         {tab === 'bank' && !isBuyer && (
-          <BankTab unit={unit} funds={funds} subfunds={subfunds} onPosted={() => { reloadData(); reloadQueue() }} />
+          <BankTab unit={unit} funds={funds} subfunds={subfunds}
+            onPosted={() => { reloadData(); reloadQueue() }} onRules={() => setTab('rules')} />
         )}
+        {tab === 'rules' && !isBuyer && <PostingRulesTab unit={unit} />}
         {tab === 'payroll' && !isBuyer && (
           <PayrollTab unit={unit} month={month} onChanged={reloadData} />
         )}

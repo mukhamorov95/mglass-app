@@ -42,6 +42,17 @@
         "sites/zerkala"
       ],
       "port": 3100
+    },
+    {
+      "name": "pro-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "sites/pro"
+      ],
+      "port": 3200
     }
   ]
 }

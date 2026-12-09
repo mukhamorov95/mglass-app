@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { loadJson } from '@/lib/toast'
 import { INVOICE_STATE_LABEL, type InvoicePayState } from '@/lib/money/invoiceStatus'
+import { claimLabel, claimTone, type ClaimView } from '@/lib/accounting/paymentClaim'
 import { askAndPayInvoice, askAndUnpayInvoice } from './invoicePayActions'
 import type { InvoiceUpd } from '@/lib/accounting/invoiceUpd'
 import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
@@ -17,7 +18,7 @@ type Invoice = {
   id: number; no: string; payer: string | null; amount: number; vat: number
   status: string; issued_at: string; paid_at: string | null; upd: InvoiceUpd | null
   paid: number; remainder: number; derived: InvoicePayState
-  orders: number[]; author: string | null
+  orders: number[]; author: string | null; claim?: ClaimView | null
 }
 type Contract = {
   id: number; no: string; date: string; client: string | null
@@ -143,6 +144,7 @@ export function DocumentsTab() {
                       {i.orders.length ? ` · заказов ${i.orders.length}` : ''}
                     </p>
                     {st !== 'cancelled' && <UpdLine upd={i.upd} />}
+                    {st !== 'cancelled' && <ClaimLine claim={i.claim ?? null} />}
                   </div>
                   <div className="text-right flex-shrink-0">
                     <p className="text-[14px] font-mono font-semibold text-[#111110]">{RUB(i.amount)}</p>
@@ -201,6 +203,16 @@ export function DocumentsTab() {
       )}
     </div>
   )
+}
+
+// Б4: что клиент сказал про платёжку. Деньги ставит выписка — строка только помогает её найти.
+function ClaimLine({ claim }: { claim: ClaimView | null }) {
+  if (!claim) return null
+  const text = claimLabel(claim)
+  if (!text) return null
+  const tone = claimTone(claim)
+  const cls = tone === 'ok' ? 'text-emerald-700' : tone === 'warn' ? 'text-amber-800' : 'text-[#9a9a95]'
+  return <p className={`text-[12px] mt-0.5 ${cls}`}>{text}</p>
 }
 
 function UpdLine({ upd }: { upd: InvoiceUpd | null }) {

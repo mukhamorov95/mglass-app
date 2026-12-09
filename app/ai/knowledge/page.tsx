@@ -4,6 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { KNOWLEDGE_CATEGORIES, type KnowledgeCategory, type KnowledgeGap, type KnowledgeItem } from '@/lib/knowledge/aiKnowledge'
 
+// Предложения автообучения сметчика (lib/smeta/knowledge.ts) — ответ идёт в раздел «Сметы».
+const GAP_SOURCE_LABEL: Record<string, string> = {
+  avito: 'Авито', smeta: 'сметчик', 'smeta-answer': 'сметчик · ответ менеджера', 'smeta-kp': 'сметчик · правка КП менеджером',
+}
+const isSmetaGap = (source: string) => source === 'smeta' || source.startsWith('smeta-')
+
 type Tab = 'known' | 'gaps'
 type Draft = { id?: number; category: KnowledgeCategory; title: string; content: string; for_bot: boolean; gap_id?: number }
 
@@ -216,12 +222,14 @@ export default function KnowledgePage() {
                 <div className="flex-1 min-w-0">
                   <p className="text-[13px] text-[#111110]">{gap.question}</p>
                   <p className="text-[11px] text-[#b0b0aa] mt-0.5">
-                    {fmtDate(gap.created_at)} · {gap.source === 'avito' ? 'Авито' : gap.source}
+                    {fmtDate(gap.created_at)} · {GAP_SOURCE_LABEL[gap.source] ?? gap.source}
                     {gap.lead_id != null && <> · <Link href={`/crm/${gap.lead_id}`} className="underline hover:text-[#6b6b66]">диалог</Link></>}
                   </p>
                 </div>
                 <div className="flex gap-2 shrink-0">
-                  <button onClick={() => setDraft({ category: 'company', title: gap.question, content: '', for_bot: true, gap_id: gap.id })}
+                  <button onClick={() => setDraft(isSmetaGap(gap.source)
+                    ? { category: 'smeta', title: '', content: gap.question, for_bot: false, gap_id: gap.id }
+                    : { category: 'company', title: gap.question, content: '', for_bot: true, gap_id: gap.id })}
                     className="px-3 py-1.5 rounded-lg text-[12px] font-semibold bg-[#111110] text-white">Ответить</button>
                   <button onClick={() => dismissGap(gap)} className="px-3 py-1.5 rounded-lg text-[12px] text-[#6b6b66] hover:bg-[#f5f5f3]">Не нужно</button>
                 </div>
