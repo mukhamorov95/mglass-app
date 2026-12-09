@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { KIND_LINKS } from "@/content/landings";
 import { SITE } from "@/lib/site";
 import { MenuCloser } from "./MenuCloser";
 import { MESSENGERS, MessengerGlyph, MessengerLinks, PhoneGlyph } from "./Messengers";
@@ -7,9 +8,9 @@ import { Container } from "./ui";
 // Тот же каркас, что у сайта зеркал (sites/zerkala/components/layout.tsx): полоса с телефоном
 // и мессенджерами в липкой шапке, меню на <details> без JS, нижняя панель на телефоне.
 
+// Виды душевых — выпадающим списком: каждый вид — своя страница (STRUCTURE_PRO_PEREGORODKI.md, §2, «Меню»).
 const NAV = [
   { href: "/#ceny", label: "Стоимость" },
-  { href: "/razdvizhnye", label: "Раздвижные" },
   { href: "/#o-kompanii", label: "О компании" },
   { href: "/#etapy", label: "Этапы" },
   { href: "/#voprosy", label: "Вопрос/ответ" },
@@ -68,6 +69,20 @@ export function Header() {
       <Container className="flex h-16 items-center justify-between gap-4">
         <Logo />
         <nav aria-label="Основное меню" className="hidden items-center text-sm font-medium lg:flex lg:gap-5 lg:whitespace-nowrap xl:gap-6">
+          <details className="group relative">
+            <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-brass">
+              Виды душевых
+              <span aria-hidden="true" className="text-xs transition-transform group-open:rotate-180">▾</span>
+            </summary>
+            <div className="absolute left-0 top-full mt-3 w-72 rounded-2xl border border-line bg-paper p-2 shadow-lg">
+              {KIND_LINKS.map((k) => (
+                <Link key={k.href} href={k.href} className="block rounded-xl px-3 py-2 hover:bg-card">
+                  <span className="block font-semibold">{k.label}</span>
+                  <span className="block whitespace-normal text-xs font-normal text-muted">{k.text}</span>
+                </Link>
+              ))}
+            </div>
+          </details>
           {NAV.map((n) => (
             <Link key={n.href} href={n.href} className="hover:text-brass">
               {n.label}
@@ -86,6 +101,13 @@ export function Header() {
             </summary>
             <div className="absolute inset-x-0 top-full max-h-[calc(100vh-7rem)] overflow-y-auto border-b border-line bg-paper px-4 pb-8 pt-4 shadow-lg md:max-h-[calc(100vh-6.5rem)]">
               <div className="flex flex-col gap-3 text-base font-medium">
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted">Виды душевых</div>
+                {KIND_LINKS.map((k) => (
+                  <Link key={k.href} href={k.href}>
+                    {k.label}
+                  </Link>
+                ))}
+                <div className="mt-2 text-xs font-semibold uppercase tracking-wider text-muted">Компания</div>
                 {NAV.map((n) => (
                   <Link key={n.href} href={n.href}>
                     {n.label}
@@ -129,7 +151,9 @@ export function Footer() {
           <div className="mb-3 font-semibold text-ink">Душевые на заказ</div>
           <ul className="space-y-2">
             <li><Link href="/" className="hover:text-ink">Стеклянные душевые перегородки</Link></li>
-            <li><Link href="/razdvizhnye" className="hover:text-ink">Раздвижные душевые перегородки</Link></li>
+            {KIND_LINKS.map((k) => (
+              <li key={k.href}><Link href={k.href} className="hover:text-ink">{k.label}</Link></li>
+            ))}
             <li>
               <a href={SITE.mirrorsUrl} target="_blank" rel="noopener" className="hover:text-ink">
                 Зеркала на заказ в Москве ↗

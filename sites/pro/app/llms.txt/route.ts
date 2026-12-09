@@ -1,5 +1,6 @@
 import { SITE, abs } from "@/lib/site";
 import { PRICES, PRICE_TERMS } from "@/content/prices.generated";
+import { LANDINGS } from "@/content/landings";
 
 export const dynamic = "force-static";
 
@@ -31,6 +32,7 @@ export function GET() {
     "",
     `- [Душевые перегородки на заказ](${abs("/")}): виды (в нишу, угловые, walk-in), стекло и фурнитура, цены «от», расчёт онлайн, вопросы и ответы`,
     `- [Раздвижные душевые перегородки](${abs("/razdvizhnye")}): верхнеподвесная фурнитура без рельсов на полу, цена изделия от ${rub(min(sliding, "from"))}`,
+    ...LANDINGS.map((l) => `- [${l.h1}](${abs(`/${l.slug}`)}): ${l.description}`),
     `- [Контакты](${abs("/kontakty")}): телефон, мессенджеры, адрес производства, часы работы`,
     "",
     "## Дополнительно",
