@@ -128,8 +128,10 @@ export function parseLead(body: unknown): ParsedLead {
 
   // Telegram читает сообщение как HTML: «&» или «<» в комментарии клиента без
   // экранирования дают 400 «can't parse entities», и заявка до владельца не доходит.
+  // «Перезвоните мне» из виджета связи — человек ждёт звонка, а не ответа когда-нибудь.
+  const callback = source.startsWith('widget-')
   const message = [
-    '🔔 Заявка с сайта',
+    callback ? `📞 Просят перезвонить · ${source.slice(7)}` : '🔔 Заявка с сайта',
     name ? `Имя: ${name}` : null,
     `Телефон: ${phone}`,
     configLine ? `Душевая: ${configLine}` : null,

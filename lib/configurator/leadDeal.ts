@@ -10,7 +10,11 @@ import { syncNextContact } from '@/lib/crm/dealTasksSync'
 const LABELS: Record<string, string> = {
   'configurator-3d': 'Сайт · 3D-конструктор',
   'site-pro': 'Сайт mglass.pro · квиз',
+  'widget-zerkala': 'Сайт зеркал · «Перезвоните мне»',
+  'widget-pro': 'Сайт mglass.pro · «Перезвоните мне»',
+  'widget-peregorodki': 'Сайт перегородок · «Перезвоните мне»',
 }
+export const isCallbackLead = (source: string) => source.startsWith('widget-')
 export const sourceLabel = (source: string) => LABELS[source] ?? `Сайт · ${source}`
 
 type Lead = { name: string; phone: string; source: string; comment?: string }
@@ -42,7 +46,7 @@ export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ de
     client_name: lead.name || null,
     phone: lead.phone,
     phone_key: pk,
-    title: lead.source === 'site-pro' ? 'Заявка с mglass.pro' : 'Заявка с сайта',
+    title: isCallbackLead(lead.source) ? 'Просят перезвонить — заявка с сайта' : lead.source === 'site-pro' ? 'Заявка с mglass.pro' : 'Заявка с сайта',
     tags: ['Сайт'],
     source: 'site',
     system_of_record: 'app',
@@ -59,7 +63,7 @@ export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ de
   // Правило 10.1: у новой сделки сразу есть следующий шаг — связаться сейчас.
   const writes = await Promise.all([
     svc.from('deal_notes').insert({ deal_id: id, text: note, author_name: label }),
-    svc.from('deal_tasks').insert({ deal_id: id, title: 'Связаться по заявке с сайта', kind: 'call', due_at: now, created_by_name: label }),
+    svc.from('deal_tasks').insert({ deal_id: id, title: isCallbackLead(lead.source) ? 'Перезвонить: клиент оставил номер на сайте' : 'Связаться по заявке с сайта', kind: 'call', due_at: now, created_by_name: label }),
   ])
   for (const w of writes) if (w.error) console.error('[configurator/lead] deal extras:', w.error.message)
   await syncNextContact(svc, id)

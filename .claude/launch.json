@@ -53,6 +53,20 @@
         "sites/pro"
       ],
       "port": 3200
+    },
+    {
+      "name": "widget-static",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "3310",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "public"
+      ],
+      "port": 3310
     }
   ]
 }
