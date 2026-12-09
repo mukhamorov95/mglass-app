@@ -219,6 +219,20 @@ export const AGENTS: AgentDef[] = [
     status: 'agent_settings',
   },
   {
+    key: 'smetchik', name: 'Сметчик B2B и B2C', emoji: '🧮',
+    role: 'Смета по сделке: строки себестоимости по фото, замерам и чертежам → черновик КП; цену считает код по формуле сметчика',
+    kind: 'on-demand', writesOutside: false,
+    formula: {
+      model: 'Claude во вкладке «Сметчик B2B и B2C» (подписка владельца, без ключа API)',
+      instruction: 'docs/smetchik/AGENT.md + методика docs/smetchik/PLAN.md',
+      tools: 'коннектор M-Glass: smeta_queue, deal_brief, deal_images, smeta_ask, smeta_estimate, smeta_rules, smeta_learn',
+      loop: 'очередь → пакет сделки → фото → вопросы менеджеру → смета → черновик КП (менеджер проверяет)',
+      memory: 'раздел «Сметы» на /ai/knowledge — общий для всей программы; пополняется сам: слово владельца сразу, поправки менеджеров — после «да»',
+      check: 'цену считает priceDealLines (lib/smeta), модель только строки себестоимости; эталоны __tests__/smeta',
+    },
+    status: 'agent_settings',
+  },
+  {
     key: 'scan-design', name: 'Сканер дизайн-проектов', emoji: '🔍',
     role: 'Находит зеркала и стекло в PDF дизайн-проекта и выписывает позиции',
     kind: 'on-demand', writesOutside: false,
