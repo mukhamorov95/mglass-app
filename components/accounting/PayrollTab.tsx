@@ -5,6 +5,8 @@
 // отдельной строкой: это долг государству, а не человеку.
 
 import { useCallback, useEffect, useState } from 'react'
+import { applyFilters, EMPTY_FILTERS, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 
 type Item = { id: number; kind: string; amount: number; note: string | null }
 type Person = {
@@ -25,6 +27,7 @@ export function PayrollTab({ unit, month, onChanged }: {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [form, setForm] = useState<{ kind: string; amount: string; note: string }>({ kind: 'оклад', amount: '', note: '' })
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
 
   const load = useCallback(async () => {
     if (!month) return
@@ -65,10 +68,19 @@ export function PayrollTab({ unit, month, onChanged }: {
 
   if (loading) return <p className="text-[13px] text-[#9a9a95] py-6 text-center">Загрузка…</p>
 
+  // Фильтр по людям: имя или фонд, сумма начисленного, состояние расчёта. Карточки сверху
+  // считаются по видимым людям — иначе «долг людям» не сходится со списком под ним.
+  const shownPeople = applyFilters(people, filters, p => ({
+    text: [p.name, p.fund],
+    amount: p.accrued,
+    status: p.debt > 0.5 ? 'debt' : p.debt < -0.5 ? 'over' : 'closed',
+  }))
+  const visiblePeople = shownPeople.rows
+
   // «Долг людям» — сумма только положительных остатков: переплаты не гасят чужой долг.
   // Но тогда плашка не равна сумме колонки, поэтому переплату показываем рядом, а не
   // прячем; неразнесённые выплаты — тоже деньги, которые уже ушли (аудит итогов, A7).
-  const totals = people.reduce((t, p) => ({
+  const totals = visiblePeople.reduce((t, p) => ({
     accrued: t.accrued + p.accrued, paid: t.paid + p.paid,
     debt: t.debt + Math.max(0, p.debt),
     overpaid: t.overpaid + Math.max(0, -p.debt),
@@ -100,11 +112,22 @@ export function PayrollTab({ unit, month, onChanged }: {
         </div>
       )}
 
+      {people.length > 0 && (
+        <ListFilters value={filters} onChange={setFilters} dates={false}
+          statuses={[{ value: 'debt', label: 'должны' }, { value: 'over', label: 'переплата' }, { value: 'closed', label: 'закрыто' }]}
+          placeholder="Человек или фонд"
+          shown={visiblePeople.length} total={people.length} unknown={shownPeople.unknown}
+          unknownLabel="нет суммы начислений" />
+      )}
+
       <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-hidden">
         {people.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">
           В зарплатных фондах нет подфондов-людей
         </p>}
-        {people.map(p => {
+        {people.length > 0 && visiblePeople.length === 0 && (
+          <p className="px-4 py-8 text-center text-[13px] text-[#9a9a95]">Под фильтр не подошёл ни один человек</p>
+        )}
+        {visiblePeople.map(p => {
           const isOpen = open === p.subfund_id
           return (
             <div key={p.subfund_id} className="border-t border-[#f0f0ee] first:border-t-0">

@@ -8,6 +8,8 @@
 // Заявки НИКОГДА не удаляются (правило владельца).
 
 import { useEffect, useState, useCallback, useMemo } from 'react'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 import { createClient } from '@/lib/supabase-browser'
 import { finWeekOf } from '@/lib/finweek'
 import { sumsOf, proposalLimits, paymentCheck, type PayLike } from '@/lib/finplan/requests'
@@ -49,6 +51,8 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   cancelled: { label: 'отменена',    cls: 'bg-red-100 text-red-700' },
   paid:      { label: 'оплачена',    cls: 'bg-emerald-100 text-emerald-800' },
 }
+
+const STATUS_OPTIONS = Object.entries(STATUS_META).map(([value, m]) => ({ value, label: m.label }))
 
 type Shared = { unit: 'ip' | 'ooo'; funds: Fund[]; subfunds: Subfund[]; isFin: boolean; myName: string; myRole?: string }
 
@@ -104,9 +108,17 @@ export function RequestsTab({ unit, funds, subfunds, isFin, myName }: Shared) {
   const [payFor, setPayFor] = useState<number | null>(null)
   const [pay, setPay] = useState({ amount: '', date: '', account: '' })
   const [assign, setAssign] = useState<Record<number, { fund: number; sub: number }>>({})
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 3500) }
 
   const outFunds = funds.filter(f => f.unit === unit && f.fund_class !== 'income')
+  // Фильтр списка заявок (09.12.2026): контрагент/комментарий/автор, сумма, статус, дата подачи.
+  const shownReqs = applyFilters(reqs, filters, r => ({
+    text: [r.counterparty, r.comment, r.created_by_name, r.justification, funds.find(f => f.id === r.fund_id)?.name],
+    amount: Number(r.amount),
+    status: r.status,
+    date: r.created_at,
+  }))
 
   async function save() {
     const amt = num(amount)
@@ -236,8 +248,18 @@ export function RequestsTab({ unit, funds, subfunds, isFin, myName }: Shared) {
 
       <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-hidden">
         <p className="px-4 pt-3 pb-2 text-[13px] font-semibold text-[#111110]">Заявки</p>
+        {reqs.length > 0 && (
+          <div className="px-4 pb-2">
+            <ListFilters value={filters} onChange={setFilters} statuses={STATUS_OPTIONS}
+              placeholder="Контрагент, комментарий, автор, фонд"
+              shown={shownReqs.rows.length} total={reqs.length} unknown={shownReqs.unknown} />
+          </div>
+        )}
         {reqs.length === 0 && <p className="px-4 pb-4 text-[13px] text-[#9a9a95]">Пока пусто</p>}
-        {reqs.map(r => {
+        {reqs.length > 0 && shownReqs.rows.length === 0 && (
+          <p className="px-4 pb-4 text-[13px] text-[#9a9a95]">Под фильтр не подошла ни одна заявка</p>
+        )}
+        {shownReqs.rows.map(r => {
           const f = funds.find(x => x.id === r.fund_id)
           const s = subfunds.find(x => x.id === r.subfund_id)
           const m = STATUS_META[r.status] ?? STATUS_META.pending
@@ -333,6 +355,7 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
   const [free, setFree] = useState<FundFree[]>([])
   const [draft, setDraft] = useState<Record<number, string>>({})
   const [msg, setMsg] = useState<string | null>(null)
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 4000) }
 
   useEffect(() => {
@@ -360,7 +383,17 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
     return m
   }, [weekReqs])
   const freeBy = useMemo(() => new Map(free.map(f => [f.fund_id, f])), [free])
-  const totalAsk = weekReqs.filter(r => r.status === 'pending').reduce((s, r) => s + Number(r.amount), 0)
+  // Фильтр прячет строки, но НЕ трогает деньги фонда («в фонде», «одобрено», «свободно»):
+  // это остаток фонда, а не итог списка, и решение по заявке принимается по нему.
+  const shownWeek = applyFilters(weekReqs, filters, r => ({
+    text: [r.counterparty, r.comment, r.created_by_name, r.justification, funds.find(f => f.id === r.fund_id)?.name],
+    amount: Number(r.amount),
+    status: r.status,
+    date: r.created_at,
+  }))
+  const visibleIds = new Set(shownWeek.rows.map(r => r.id))
+  const askRows = filtersActive(filters) ? shownWeek.rows : weekReqs
+  const totalAsk = askRows.filter(r => r.status === 'pending').reduce((s, r) => s + Number(r.amount), 0)
 
   async function decide(r: Req, patch: Record<string, unknown>, ok: string) {
     const { data, error } = await sb.from('payment_requests')
@@ -415,7 +448,8 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
         <div className="flex items-baseline justify-between gap-3 flex-wrap">
           <div>
             <p className="text-[11px] uppercase tracking-widest text-[#9a9a95]">Комитет · ждут решения</p>
-            <p className="text-[22px] font-bold">{weekReqs.filter(r => r.status === 'pending').length} на {RUB(totalAsk)}</p>
+            <p className="text-[22px] font-bold">{askRows.filter(r => r.status === 'pending').length} на {RUB(totalAsk)}</p>
+            {filtersActive(filters) && <p className="text-[12px] text-[#c9c9c4]">по фильтру; деньги фондов ниже — за всю неделю</p>}
             {unassigned > 0 && <p className="text-[12px] text-amber-300">ещё {unassigned} без фонда — финотдел разносит во вкладке «Заявки»</p>}
           </div>
           <p className="text-[12px] text-[#c9c9c4]">
@@ -432,11 +466,20 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
         )}
       </div>
 
+      {weekReqs.length > 0 && (
+        <ListFilters value={filters} onChange={setFilters} statuses={STATUS_OPTIONS}
+          placeholder="Контрагент, комментарий, автор, фонд"
+          shown={shownWeek.rows.length} total={weekReqs.length} unknown={shownWeek.unknown} />
+      )}
+
       {byFund.size === 0 && (
         <div className="bg-white rounded-xl border border-[#e4e4e0] p-8 text-center text-[13px] text-[#9a9a95]">Заявок этой недели нет</div>
       )}
+      {byFund.size > 0 && visibleIds.size === 0 && (
+        <div className="bg-white rounded-xl border border-[#e4e4e0] p-8 text-center text-[13px] text-[#9a9a95]">Под фильтр не подошла ни одна заявка недели</div>
+      )}
 
-      {[...byFund.entries()].map(([fundId, list]) => {
+      {[...byFund.entries()].filter(([, list]) => list.some(r => visibleIds.has(r.id))).map(([fundId, list]) => {
         const f = funds.find(x => x.id === fundId)
         const ff = freeBy.get(fundId)
         const approvedHere = list.filter(r => r.status === 'approved').reduce((s, r) => s + Number(r.approved_amount ?? r.amount), 0)
@@ -454,7 +497,7 @@ export function CommitteeTab({ unit, funds, isFin, myName, myRole }: Shared) {
                 </p>
               ) : <p className="text-[12px] text-[#9a9a95]">фонд не участвует в распределении</p>}
             </div>
-            {list.map(r => {
+            {list.filter(r => visibleIds.has(r.id)).map(r => {
               const lim = limits.get(r.id)
               const val = draft[r.id] ?? (lim ? String(lim.max) : String(r.amount))
               const m = STATUS_META[r.status] ?? STATUS_META.pending

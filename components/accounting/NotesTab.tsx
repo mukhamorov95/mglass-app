@@ -7,6 +7,8 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase-browser'
+import { applyFilters, EMPTY_FILTERS, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 
 type Item = { text: string; kind: string; done?: boolean; task_id?: number }
 type TaskState = { status: string; result_note: string | null }
@@ -40,6 +42,7 @@ export function NotesTab({ unit }: { unit: 'ip' | 'ooo' }) {
   const [textMode, setTextMode] = useState(false)
   const [text, setText] = useState('')
   const recRef = useRef<MediaRecorder | null>(null)
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const chunksRef = useRef<Blob[]>([])
 
   const load = useCallback(async () => {
@@ -100,6 +103,13 @@ export function NotesTab({ unit }: { unit: 'ip' | 'ooo' }) {
     await load()
   }
 
+  // Записей накапливается до сотни: поиск по словам из расшифровки, автору, статусу и дате.
+  const shownNotes = applyFilters(notes, filters, n => ({
+    text: [n.transcript, n.summary, n.created_by_name, ...n.items.map(i => i.text)],
+    status: n.status,
+    date: n.created_at,
+  }))
+
   return (
     <div className="space-y-3">
       <div className="bg-white rounded-xl border border-[#e4e4e0] p-5 text-center">
@@ -136,13 +146,27 @@ export function NotesTab({ unit }: { unit: 'ip' | 'ooo' }) {
         {err && <p className="text-[12px] text-red-600 mt-2">{err}</p>}
       </div>
 
+      {notes.length > 0 && (
+        <ListFilters value={filters} onChange={setFilters} amounts={false}
+          statuses={Object.entries(STATUS_META).map(([value, m]) => ({ value, label: m.label }))}
+          placeholder="Слова из записи, автор"
+          shown={shownNotes.rows.length} total={notes.length} unknown={shownNotes.unknown}
+          unknownLabel="нет даты" />
+      )}
+
+      {notes.length > 0 && shownNotes.rows.length === 0 && (
+        <div className="bg-white rounded-xl border border-[#e4e4e0] p-8 text-center text-[13px] text-[#9a9a95]">
+          Под фильтр не подошла ни одна запись
+        </div>
+      )}
+
       {notes.length === 0 && (
         <div className="bg-white rounded-xl border border-[#e4e4e0] p-8 text-center text-[13px] text-[#9a9a95]">
           Пока ничего не записано
         </div>
       )}
 
-      {notes.map(n => {
+      {shownNotes.rows.map(n => {
         const st = STATUS_META[n.status] ?? STATUS_META.new
         return (
           <div key={n.id} className="bg-white rounded-xl border border-[#e4e4e0] overflow-hidden">

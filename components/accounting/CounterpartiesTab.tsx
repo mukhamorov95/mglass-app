@@ -6,6 +6,8 @@
 // и есть то, что нужно увидеть.
 
 import { useCallback, useEffect, useState } from 'react'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from './ListFilters'
 
 type Row = {
   name: string; ordered: number; paidPurchase: number; paidCash: number
@@ -19,7 +21,7 @@ const DD = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(2, 4)}`
 export function CounterpartiesTab({ unit, from }: { unit: 'ip' | 'ooo'; from: string }) {
   const [items, setItems] = useState<Row[]>([])
   const [totals, setTotals] = useState<Totals | null>(null)
-  const [q, setQ] = useState('')
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
@@ -37,19 +39,34 @@ export function CounterpartiesTab({ unit, from }: { unit: 'ip' | 'ooo'; from: st
 
   if (loading) return <p className="text-[13px] text-[#9a9a95] py-6 text-center">Загрузка…</p>
 
-  const list = q.trim()
-    ? items.filter(i => i.name.toLowerCase().includes(q.trim().toLowerCase()))
-    : items
+  // Сумма фильтра — сальдо по модулю: «кому должны больше 100 000» и «кому переплатили».
+  const shown = applyFilters(items, filters, i => ({
+    text: [i.name],
+    amount: i.balance,
+    status: i.balance > 1 ? 'debt' : i.balance < -1 ? 'prepaid' : 'closed',
+    date: i.lastOp,
+  }))
+  const list = shown.rows
+  const active = filtersActive(filters)
+  // Карточки сверху при фильтре считаются по видимым строкам, иначе итог не сходится со списком.
+  const view: Totals | null = !active ? totals : {
+    ordered: list.reduce((s, r) => s + r.ordered, 0),
+    paidPurchase: list.reduce((s, r) => s + r.paidPurchase, 0),
+    paidCash: list.reduce((s, r) => s + r.paidCash, 0),
+    debt: list.reduce((s, r) => s + Math.max(0, r.balance), 0),
+    prepaid: list.reduce((s, r) => s + Math.max(0, -r.balance), 0),
+    openRequests: list.reduce((s, r) => s + r.openRequests, 0),
+  }
 
   return (
     <div className="space-y-3">
-      {totals && (
+      {view && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {([
-            ['Заказано', totals.ordered, null],
-            ['Оплачено в закупках', totals.paidPurchase, null],
-            ['Ушло деньгами', totals.paidCash, null],
-            ['Долг поставщикам', totals.debt, (totals.prepaid ?? 0) > 0 ? `наша предоплата ${RUB(totals.prepaid ?? 0)}` : null],
+            ['Заказано', view.ordered, null],
+            ['Оплачено в закупках', view.paidPurchase, null],
+            ['Ушло деньгами', view.paidCash, null],
+            ['Долг поставщикам', view.debt, (view.prepaid ?? 0) > 0 ? `наша предоплата ${RUB(view.prepaid ?? 0)}` : null],
           ] as const).map(([label, v, hint]) => (
             <div key={label} className="bg-white rounded-xl border border-[#e4e4e0] px-3 py-2.5">
               <p className="text-[11px] uppercase tracking-widest text-[#9a9a95]">{label}</p>
@@ -60,8 +77,11 @@ export function CounterpartiesTab({ unit, from }: { unit: 'ip' | 'ooo'; from: st
         </div>
       )}
 
-      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск по контрагенту"
-        className="w-full border border-[#e4e4e0] rounded-lg px-3 py-2 text-[14px] outline-none focus:border-[#111110]" />
+      <ListFilters value={filters} onChange={setFilters}
+        statuses={[{ value: 'debt', label: 'должны мы' }, { value: 'prepaid', label: 'наша предоплата' }, { value: 'closed', label: 'закрыто' }]}
+        placeholder="Поиск по контрагенту"
+        shown={list.length} total={items.length} unknown={shown.unknown}
+        unknownLabel="нет последнего платежа" />
 
       <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-x-auto">
         <table className="w-full text-[13px]">
