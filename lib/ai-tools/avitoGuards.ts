@@ -167,3 +167,26 @@ export function polishReply(text: string, previousBotTexts: string[] = []): Poli
   if (out) out = dropRepeatedFacts(out, previousBotTexts)
   return { text: out, leaked: stripped.leaked, changed: out !== original }
 }
+
+// Обещания от своего имени (09.12.2026): в тени Иван писал «вернусь до 18:00», «пришлю
+// расчёт завтра», «исправлю договор» — сделать это он не может, и срок сорвётся. Правило в
+// персоне просит, а здесь код убирает: предложение с таким обещанием заменяется передачей
+// менеджеру. «Уточню у менеджера» и «передам менеджеру» — не обещание срока, их не трогаем.
+const PROMISE_VERB = /(^|[^а-яё])(верну(сь|ться)|пришл(ю|ём)|наберу|позвоню|перезвоню|свяжусь|исправлю|подготовлю|направлю|отправлю|пересчита(ю|ем)|посчита(ю|ем)|напишу)([^а-яё]|$)/i
+const PROMISE_TIME = /(до\s+\d{1,2}[:.]\d{2}|сегодня\s+до|завтра\s+до|до\s+конца\s+дня|в\s+течение\s+(часа|дня))/i
+export const HAND_OVER = 'Передам менеджеру — он свяжется.'
+
+export function stripPromises(text: string): { text: string; hits: number } {
+  const parts = text.match(/[^.!?…]+[.!?…]*\s*/g) ?? [text]
+  let hits = 0
+  const out: string[] = []
+  for (const p of parts) {
+    if (PROMISE_VERB.test(p) || PROMISE_TIME.test(p)) {
+      hits++
+      if (!out.some(o => o.includes(HAND_OVER))) out.push(HAND_OVER + ' ')
+      continue
+    }
+    out.push(p)
+  }
+  return { text: hits ? out.join('').replace(/\s+/g, ' ').trim() : text, hits }
+}

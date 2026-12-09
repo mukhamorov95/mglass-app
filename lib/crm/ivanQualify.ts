@@ -13,11 +13,11 @@ export type QualEvent = { kind: string; direction: string | null; text: string |
 
 // Переписка для Ивана: входящие — слова клиента, исходящие — наша сторона. Звонки без
 // расшифровки текста не несут и в диалог не идут.
-export function dialogFromEvents(events: QualEvent[]): DialogMsg[] {
+export function dialogFromEvents(events: QualEvent[], max = MAX_MESSAGES): DialogMsg[] {
   return [...events]
     .filter(e => e.kind === 'message' && (e.text ?? '').trim() && (e.direction === 'in' || e.direction === 'out'))
     .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))
-    .slice(-MAX_MESSAGES)
+    .slice(-max)
     .map(e => ({ from: e.direction === 'in' ? 'client' as const : 'manager' as const, text: e.text!.trim().slice(0, 1500) }))
 }
 

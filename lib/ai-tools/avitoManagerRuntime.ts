@@ -20,7 +20,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import {
   guardPrices, extractPhone, shouldHandOver, mergeClientBurst,
-  replyBudget, fitsReply, trimReply, polishReply, type DialogMsg,
+  replyBudget, fitsReply, trimReply, polishReply, stripPromises, type DialogMsg,
 } from './avitoGuards'
 import { FLAG_BY_KEY, MODEL_FLAGS, type LeadFlags } from '@/lib/avito/flags'
 import { scoreLead } from '@/lib/avito/scoreLead'
@@ -54,6 +54,7 @@ export type ManagerTurn = {
   flags: LeadFlags
   followUp: { inDays: number | null; note: string | null }
   price_guard_hits?: number
+  promise_hits?: number
   knowledge_gap: string | null
   budget: number
   shortened: 'none' | 'rewrite' | 'trim'
@@ -62,6 +63,13 @@ export type ManagerTurn = {
   // В тексте была служебная разметка вызова инструмента — до клиента она не дошла.
   leak_blocked: boolean
 }
+
+const CONTEXT_RULES = `КЛИЕНТ И ЕГО СДЕЛКИ (из CRM; клиенту не пересказывай, названия этапов не называй):
+- Есть открытая сделка дальше первичной заявки — это наш клиент в работе. Не квалифицируй его заново и не спрашивай, какое изделие нужно: оно известно.
+- Вопросы о статусе заказа, сроках, монтаже, договоре, счёте, оплате, бонусе — ты на них не отвечаешь по существу: коротко скажи, что передаёшь ответственному менеджеру (по имени, если оно есть ниже), и поставь needs_human.
+- Изделие, размеры и адрес из сделки считай известными.
+
+`
 
 const PERSONA = `Ты — Иван, AI-помощник отдела продаж M-Glass в чате Авито. Пишешь как опытный продавец в мессенджере: коротко, по делу, по-человечески.
 
@@ -215,7 +223,7 @@ function quotesRange(text: string, r: PriceRange): boolean {
 export async function runAvitoManager(
   history: DialogMsg[],
   known: LeadKnown,
-  opts: { examples?: ManagerExample[]; knowledge?: string; flags?: LeadFlags; priceRange?: PriceRange | null } = {},
+  opts: { examples?: ManagerExample[]; knowledge?: string; flags?: LeadFlags; priceRange?: PriceRange | null; context?: string | null } = {},
 ): Promise<ManagerTurn> {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const lastClient = [...history].reverse().find(m => m.from === 'client')?.text ?? ''
@@ -241,6 +249,10 @@ export async function runAvitoManager(
   const spec = readSpecFromText(clientText)
   const briefFlags: LeadFlags = { ...(opts.flags ?? {}) }
   if (briefFlags.b2b) Object.assign(briefFlags, spec.flags)
+  // Клиент и его сделки из CRM (решение владельца 09.12.2026: «дать историю чата и сделку,
+  // изделие, этап, ответственного»). Без этого Иван спрашивал «что нужно — душевая?» у клиентов
+  // посреди монтажа.
+  if (opts.context?.trim()) systemBlocks.push({ type: 'text', text: CONTEXT_RULES + opts.context.trim() })
   systemBlocks.push({ type: 'text', text: turnBrief(briefFlags, known, budget, briefFlags.b2b ? spec.known : [], opts.priceRange ?? null) })
 
   const messages: Anthropic.MessageParam[] = mergeClientBurst(history)
@@ -294,6 +306,10 @@ export async function runAvitoManager(
     if (!fitsReply(reply, budget)) { reply = trimReply(reply, budget); shortened = 'trim' }
   }
 
+  // Обещания сроков и действий от своего имени — код заменяет передачей менеджеру.
+  const promises = stripPromises(reply)
+  reply = promises.text
+
   // Страж: сумма, которой нет в базе знаний, до клиента не уходит.
   const range = opts.priceRange ?? null
   const guarded = guardPrices(reply, [...knowledgeAmounts(knowledge), ...(range ? [range.low, range.high] : [])])
@@ -332,6 +348,7 @@ export async function runAvitoManager(
       note: input.follow_up?.note ? String(input.follow_up.note).slice(0, 200) : null,
     },
     price_guard_hits: guarded.replaced,
+    promise_hits: promises.hits,
     knowledge_gap: typeof input.knowledge_gap === 'string' && input.knowledge_gap.trim() ? input.knowledge_gap.trim().slice(0, 300) : null,
     budget,
     shortened,
