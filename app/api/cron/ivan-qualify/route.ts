@@ -1,0 +1,89 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createServiceClient } from '@/lib/supabase-service'
+import { runAvitoManager } from '@/lib/ai-tools/avitoManagerRuntime'
+import { loadBotKnowledge, recordKnowledgeGap } from '@/lib/knowledge/aiKnowledge'
+import { priceRangeForDialog } from '@/lib/avito/priceRange'
+import { quickCalc } from '@/lib/quickCalc'
+import { scoreLead } from '@/lib/avito/scoreLead'
+import { isShadowMode } from '@/lib/avito/shadow'
+import { dialogFromEvents, missingCore, needsRun, NEW_DAYS, MAX_PER_RUN, type QualEvent } from '@/lib/crm/ivanQualify'
+import { markAgentRun } from '@/lib/agentMemory'
+
+export const maxDuration = 300
+
+// Иван квалифицирует новые обращения «Входящих» в тени (решение владельца 09.12.2026:
+// «пусть ничего пока не уходит»). Только чтение переписки и запись в ivan_qualifications:
+// из этого крона не уходит ни одного сообщения клиенту и ни одного запроса в amoCRM.
+// Выключатель — тот же, что у тени на переписках: ai_settings.ivan_shadow.
+
+export async function GET(req: NextRequest) {
+  const secret = process.env.CRON_SECRET
+  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
+  const svc = createServiceClient()
+  if (!(await isShadowMode(svc))) return NextResponse.json({ ok: true, shadow: false })
+
+  const since = new Date(Date.now() - NEW_DAYS * 86_400_000).toISOString()
+  const { data: recent, error } = await svc.from('activities')
+    .select('contact_id, occurred_at').eq('kind', 'message').eq('direction', 'in').not('text', 'is', null)
+    .gte('occurred_at', since).order('occurred_at', { ascending: false }).limit(1000)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  const lastIn = new Map<number, string>()
+  for (const r of (recent ?? []) as { contact_id: number; occurred_at: string }[]) if (!lastIn.has(r.contact_id)) lastIn.set(r.contact_id, r.occurred_at)
+
+  // Новые — у кого нет ни одного события раньше окна.
+  const ids = [...lastIn.keys()]
+  const old = new Set<number>()
+  for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50)
+    const { data, error: e } = await svc.from('activities').select('contact_id').in('contact_id', part).lt('occurred_at', since).limit(1000)
+    if (e) return NextResponse.json({ error: e.message }, { status: 500 })
+    for (const r of (data ?? []) as { contact_id: number }[]) old.add(r.contact_id)
+  }
+  const fresh = ids.filter(id => !old.has(id))
+
+  const { data: done } = fresh.length
+    ? await svc.from('ivan_qualifications').select('contact_id, based_on_at').in('contact_id', fresh)
+    : { data: [] }
+  const based = new Map(((done ?? []) as { contact_id: number; based_on_at: string }[]).map(d => [d.contact_id, d.based_on_at]))
+  const queue = fresh.filter(id => needsRun(lastIn.get(id)!, based.get(id) ?? null)).slice(0, MAX_PER_RUN)
+
+  const stat = { newContacts: fresh.length, queued: queue.length, done: 0, errors: 0 }
+  let knowledge: string | null = null
+  for (const id of queue) {
+    try {
+      const { data: ev, error: e } = await svc.from('activities').select('kind, direction, text, occurred_at')
+        .eq('contact_id', id).order('occurred_at', { ascending: false }).limit(120)
+      if (e) throw new Error(e.message)
+      const history = dialogFromEvents((ev ?? []) as QualEvent[])
+      if (!history.some(m => m.from === 'client')) continue
+      knowledge ??= await loadBotKnowledge(svc)
+      const range = await priceRangeForDialog(history, {}, false, quickCalc)
+      const turn = await runAvitoManager(history, {}, { knowledge, priceRange: range })
+      const sc = scoreLead(turn.flags)
+      const { error: w } = await svc.from('ivan_qualifications').upsert({
+        contact_id: id, based_on_at: lastIn.get(id)!, messages_used: history.length,
+        product: turn.extracted.product ?? null, sizes: turn.extracted.sizes ?? null,
+        city: turn.extracted.city ?? null, phone: turn.extracted.phone ?? null,
+        flags: turn.flags, heat: sc.heat, readiness: sc.readiness, core_done: sc.coreDone, core_total: sc.coreTotal,
+        reason: sc.reason, missing: missingCore(turn.flags), draft: turn.reply,
+        needs_human: turn.needs_human, disqualified: sc.disqualified,
+        model_score: turn.score, score_reason: turn.score_reason, updated_at: new Date().toISOString(),
+      }).select('contact_id')
+      if (w) throw new Error(w.message)
+      if (turn.knowledge_gap) await recordKnowledgeGap(svc, { question: turn.knowledge_gap, source: 'ivan-qualify' })
+      stat.done++
+    } catch (e) {
+      console.error('[ivan-qualify]', id, (e as Error).message)
+      stat.errors++
+    }
+  }
+
+  if (stat.done || stat.errors) {
+    await markAgentRun('ivan', stat.errors ? 'warn' : 'info',
+      `Квалификация новых обращений: ${stat.done}${stat.errors ? `, ошибок ${stat.errors}` : ''}`, { name: 'Иван' })
+  }
+  return NextResponse.json({ ok: true, ...stat })
+}
