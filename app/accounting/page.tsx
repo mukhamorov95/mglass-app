@@ -24,6 +24,7 @@ import { loadJson, sendOrToast, toast } from '@/lib/toast'
 import { confirmDialog, promptDialog } from '@/lib/dialog'
 import { readPaged } from '@/lib/money/paged'
 import { queueCounts, queueTotal, type Count, type QueueSnapshot } from '@/lib/accounting/queue'
+import { ACCOUNTING_GROUPS, groupOfTab, tabItem } from '@/lib/accounting/sections'
 import { fundPlan, parsePlan } from '@/lib/accounting/fundPlan'
 import { writeFailure } from '@/lib/rlsWrite'
 import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
@@ -419,34 +420,62 @@ export default function AccountingPage() {
               ))}
             </div>
           </div>
-          <div className="flex gap-1 mt-3 -mb-px overflow-x-auto no-scrollbar">
-            {(isBuyer
-              ? ([['requests', 'Заявки на оплату']] as const)
-              : ([['queue', 'Ждут действия'], ['audit', '✅ Проверка'], ['bank', 'Выписка'], ['unposted', 'К проведению'], ['docs', 'Документы'], ['odds', 'ОДДС'], ['finweek', 'Финнеделя'], ['entry', 'Ввод операций'], ['payroll', 'Зарплата'], ['taxes', 'Налоги'], ['partners', 'Контрагенты'], ['requests', 'Заявки'], ['committee', 'Комитет'], ['notes', '🎙 Предложения']] as const)
-            ).map(([k, label]) => (
-              <Fragment key={k}>
-                <button onClick={() => setTab(k)}
-                  className={`px-3.5 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap flex-shrink-0 ${tab === k ? 'border-[#111110] text-[#111110]' : 'border-transparent text-[#9a9a95]'}`}>
-                  {label}
-                  <TabBadge value={tabCount(k)} tone={k === 'queue' ? 'dark' : 'amber'} />
-                </button>
-                {/* Реестр УПД и отгрузки — отдельные страницы (ORDER_PANEL_ROUTE этап 8,
-                    ACCOUNTING_FLOW_ROUTE Б3), закупщику закрыты. */}
-                {k === 'docs' && (
-                  <>
-                    <Link href="/accounting/upd"
-                      className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
-                      УПД ↗
-                    </Link>
-                    <Link href="/accounting/shipments"
-                      className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
-                      Отгрузки ↗
-                    </Link>
-                  </>
-                )}
-              </Fragment>
-            ))}
-          </div>
+          {/* У1: два этажа вместо ленты из 14 вкладок. Верхний — группы по вопросу,
+              с которым приходит человек; нижний — экраны выбранной группы с подсказкой. */}
+          {isBuyer ? (
+            <div className="flex gap-1 mt-3 -mb-px">
+              <button onClick={() => setTab('requests')}
+                className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-[#111110] text-[#111110]">
+                Заявки на оплату
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-1 mt-3 overflow-x-auto no-scrollbar">
+                {ACCOUNTING_GROUPS.map(g => {
+                  const here = g.items.some(i => i.key === tab)
+                  const n = g.items.reduce((acc, i) => {
+                    const v = tabCount(i.key)
+                    return acc + (typeof v === 'number' ? v : 0)
+                  }, 0)
+                  return (
+                    <button key={g.key}
+                      onClick={() => { if (!here) setTab(g.items[0].key) }}
+                      className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium whitespace-nowrap flex-shrink-0 ${here ? 'bg-[#111110] text-white' : 'bg-[#f0f0ec] text-[#6b6b66]'}`}>
+                      {g.title}
+                      {n > 0 && <span className={`ml-1.5 text-[11px] ${here ? 'text-white/70' : 'text-[#9a9a95]'}`}>{n}</span>}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="flex gap-1 mt-2 -mb-px overflow-x-auto no-scrollbar">
+                {groupOfTab(tab).items.map(i => (
+                  <Fragment key={i.key}>
+                    <button onClick={() => setTab(i.key)} title={i.hint}
+                      className={`px-3.5 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap flex-shrink-0 ${tab === i.key ? 'border-[#111110] text-[#111110]' : 'border-transparent text-[#9a9a95]'}`}>
+                      {i.label}
+                      <TabBadge value={tabCount(i.key)} tone={i.key === 'queue' ? 'dark' : 'amber'} />
+                    </button>
+                    {/* Реестр УПД и отгрузки — отдельные страницы (ORDER_PANEL_ROUTE этап 8,
+                        ACCOUNTING_FLOW_ROUTE Б3), закупщику закрыты. */}
+                    {i.key === 'docs' && (
+                      <>
+                        <Link href="/accounting/upd"
+                          className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
+                          УПД ↗
+                        </Link>
+                        <Link href="/accounting/shipments"
+                          className="px-3.5 py-2 text-[13px] font-medium border-b-2 border-transparent text-[#9a9a95] hover:text-[#111110] whitespace-nowrap flex-shrink-0">
+                          Отгрузки ↗
+                        </Link>
+                      </>
+                    )}
+                  </Fragment>
+                ))}
+              </div>
+              <p className="text-[12px] text-[#9a9a95] mt-1.5 mb-2">{tabItem(tab)?.hint ?? ''}</p>
+            </>
+          )}
         </div>
       </div>
 
