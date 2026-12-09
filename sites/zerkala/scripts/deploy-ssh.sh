@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Выкладка out/ на хостинг reg.ru по SSH-ключу (решение владельца 08.12.2026).
+# Выкладка out/ по SSH-ключу (решение владельца 08.12.2026). С 09.12.2026 сайт на нашем сервере
+# Рег.облака (nginx — deploy/nginx-mglass-zerkala.conf), ключ — DEPLOY_KEY в zerkala.env.
 # Без флага — только показывает, что изменится; заливает с --apply.
 # Хост, пользователь и каталог сайта — в ~/.config/mglass-deploy/zerkala.env, не в репозитории.
 # Каждая новая страница выходит на сайт только после отдельного «да» владельца на её текст.
@@ -28,9 +29,10 @@ if ! git diff --quiet HEAD origin/main -- . || [ -n "$(git status --porcelain --
   [ "$APPLY" = 1 ] && { echo "Выкладка только из смерженного main"; exit 1; }
 fi
 
-SSH=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$CONF_DIR/regru_zerkala"
+KEY="${DEPLOY_KEY:-$CONF_DIR/regru_zerkala}"
+SSH=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$KEY"
      -o UserKnownHostsFile="$CONF_DIR/known_hosts" -o StrictHostKeyChecking=yes)
-RSYNC=(rsync -rlzc --itemize-changes -e "${SSH[*]}")
+RSYNC=(rsync -rlzc --delete-after --exclude=.htaccess --itemize-changes -e "${SSH[*]}")
 TARGET="$DEPLOY_USER@$DEPLOY_HOST:${DEPLOY_PATH:?}/"
 
 if [ "$APPLY" = 0 ]; then
