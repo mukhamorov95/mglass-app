@@ -52,7 +52,7 @@ export async function loadDealBrief(svc: SupabaseClient, dealId: number): Promis
   }
 }
 
-export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_name, missing, questions, lines, items, cost, price_target, price_min, margin_target, margin_min, rates_as_of, estimate_note, estimated_by, estimated_at, kp_id, created_at, updated_at'
+export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_name, missing, questions, lines, items, cost, price_target, price_min, margin_target, margin_min, rates_as_of, estimate_note, estimated_by, estimated_at, kp_id, created_at, updated_at, agent_fired_at, agent_run_at, agent_error'
 
 // «Передать сметчику»: снимок пакета и проверка агента продаж. Повторная заявка,
 // пока прежняя ждёт, не плодит дубль — обновляет пакет.
