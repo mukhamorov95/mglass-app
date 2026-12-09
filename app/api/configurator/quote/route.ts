@@ -16,7 +16,10 @@ export async function POST(req: NextRequest) {
   if (!body?.model || !body.dims || !M_MODELS.some(m => m.code === body.model)) {
     return withCors({ error: 'model + dims обязательны' }, { status: 400 })
   }
-  const { price, smeta, advice, clientTotal, complete, provenance } = await serverQuote(body)
+  // Доставка в цену не входит ни на сайте, ни здесь: по умолчанию сметчик её добавлял,
+  // и одна и та же душевая в конструкторе выходила на ~7 900 ₽ дороже таблицы mglass.pro.
+  const base = { ...body, withDelivery: body.withDelivery === true }
+  const { price, smeta, advice, clientTotal, complete, provenance } = await serverQuote(base)
 
   // Полная разбивка (себестоимость стекла и фурнитуры, маржа, налог, строки
   // комплекта) — только внутренним ролям. Раньше развилка стояла на «вошёл или
@@ -29,9 +32,17 @@ export async function POST(req: NextRequest) {
     const { data: prof } = await sb.from('users').select('role').eq('id', user.id).maybeSingle()
     full = canSeeKitCost(prof?.role as string | null | undefined)
   }
-  const res: QuoteResponse = full
-    ? { full: true, price, smeta, advice, provenance }
-    : { full: false, total: clientTotal, clientFrom: clientPriceFrom(clientTotal), complete, advice, provenance }
+  if (full) return withCors({ full: true, price, smeta, advice, provenance } satisfies QuoteResponse)
+
+  // Клиенту — две цены, как в таблице сайта: изделие (стекло, фурнитура, чертёж; ставит сам
+  // по схеме) и под ключ (+ замер и монтаж по Москве и области). Один движок, одни умолчания.
+  const product = await serverQuote({ ...base, withMeasure: false, withInstall: false })
+  const turnkey = await serverQuote({ ...base, withMeasure: true, withInstall: true })
+  const res: QuoteResponse = {
+    full: false, total: product.clientTotal, clientFrom: clientPriceFrom(product.clientTotal),
+    turnkey: turnkey.clientTotal, turnkeyFrom: clientPriceFrom(turnkey.clientTotal),
+    complete: product.complete && turnkey.complete, advice, provenance,
+  }
   return withCors(res)
 }
 

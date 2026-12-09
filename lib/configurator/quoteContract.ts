@@ -40,7 +40,7 @@ export type OptionsResponse = KitChoices          // что предложить
 // price — себестоимость материалов по комплекту (и старая цена «маржа + налог» для сверки);
 // smeta — цена сметчиком от ИП при цели и минимуме маржи. Клиенту уходит smeta.priceTarget.
 export type QuoteFull = { full: true; price: KitPriceResult; smeta: SmetaQuote; advice: QuoteAdvice[]; provenance: PriceProvenance }
-export type QuotePublic = { full: false; total: number; clientFrom: number; complete: boolean; advice: QuoteAdvice[]; provenance: PriceProvenance }
+export type QuotePublic = { full: false; total: number; clientFrom: number; turnkey: number; turnkeyFrom: number; complete: boolean; advice: QuoteAdvice[]; provenance: PriceProvenance }
 export type QuoteResponse = QuoteFull | QuotePublic
 
 // Вариант приходит от геометрии и уходит в геометрию — прайс его только передаёт.

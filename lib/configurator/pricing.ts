@@ -367,9 +367,9 @@ export function computePrice(
   }
 }
 
-// Клиенту — округлённая «от N ₽» (вниз до сотен).
+// Вверх до 100 ₽, как таблица цен сайта: витрина не обещает меньше, чем посчитал движок.
 export function clientPriceFrom(total: number): number {
-  return Math.floor(total / 100) * 100
+  return Math.ceil(total / 100) * 100
 }
 
 // Суммарный погонаж (для показа в спецификации).
