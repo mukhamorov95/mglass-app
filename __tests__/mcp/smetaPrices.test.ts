@@ -38,3 +38,26 @@ describe('smeta_prices', () => {
     expect(matches('Монтаж зеркала', 'клей')).toBe(false)
   })
 })
+
+describe('smeta_prices: подсветка, лофт, рама', () => {
+  const full = {
+    ...data,
+    lighting: [{ component_type: 'sensor', name: 'Сенсорный выключатель для зеркал', unit: 'шт', cost_price: 150 }],
+    loftRates: [
+      { key: 'weld_m2', label: 'Работа сварщика', value: 1500 },
+      { key: 'glazing_m2', label: 'Остекление и сборка — НЕ ПРИМЕНЯЕТСЯ', value: 500 },
+    ],
+    frameRates: [{ key: 'painting', label: 'Покраска порошковая (RAL)', value: 4000, unit: '₽' }],
+  }
+  it('находит комплектующие подсветки, ставки лофта и рамы', () => {
+    const p = collectPrices(full, 'подсветка сенсорный лофт сварщика рама покраска')
+    expect(p.map(r => r.source)).toEqual(expect.arrayContaining(['lighting', 'loft_rate', 'frame_rate']))
+  })
+  it('ставки «НЕ ПРИМЕНЯЕТСЯ» не отдаёт', () => {
+    expect(collectPrices(full, 'лофт').some(r => /НЕ ПРИМЕНЯЕТСЯ/.test(r.name))).toBe(false)
+  })
+  it('зеркало из materials помечено запасным: основная закупка — матрица', () => {
+    const m = collectPrices({ ...data, materials: [{ name: 'Зеркало серебро 4мм', category: 'зеркало', unit: 'м²', cost_price: 1200, is_v2_only: false }] }, 'зеркало серебро')
+    expect(m.find(r => r.source === 'material')?.note).toContain('запасной')
+  })
+})

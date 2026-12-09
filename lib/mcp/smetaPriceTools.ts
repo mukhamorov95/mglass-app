@@ -10,7 +10,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import type { ToolDef } from './tools'
 
 export type PriceRow = {
-  source: 'glass_matrix' | 'facet' | 'material' | 'service' | 'b2b_service'
+  source: 'glass_matrix' | 'facet' | 'material' | 'service' | 'b2b_service' | 'lighting' | 'loft_rate' | 'frame_rate'
   name: string
   cost: number
   unit: string
@@ -22,6 +22,8 @@ type FacetRow = { type_mm: number; cost_price: number | null; transport_cost: nu
 type MaterialRow = { name: string; category: string | null; unit: string | null; cost_price: number | null; is_v2_only: boolean | null }
 type ServiceRow = { name: string; unit: string | null; cost_price: number | null }
 type B2bServiceRow = { name: string; unit_label: string | null; cost_price: number | null }
+type LightingRow = { component_type: string | null; name: string; unit: string | null; cost_price: number | null }
+type RateRow = { key: string; label: string | null; value: number | null; unit?: string | null }
 
 const THICK = [4, 5, 6, 8, 10, 12]
 const n = (v: unknown) => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
@@ -38,7 +40,10 @@ export function matches(text: string, query: string): boolean {
 }
 
 export function collectPrices(
-  data: { matrix: MatrixRow[]; facets: FacetRow[]; materials: MaterialRow[]; services: ServiceRow[]; b2bServices: B2bServiceRow[] },
+  data: {
+    matrix: MatrixRow[]; facets: FacetRow[]; materials: MaterialRow[]; services: ServiceRow[]; b2bServices: B2bServiceRow[]
+    lighting?: LightingRow[]; loftRates?: RateRow[]; frameRates?: RateRow[]
+  },
   query: string,
 ): PriceRow[] {
   const out: PriceRow[] = []
@@ -62,7 +67,12 @@ export function collectPrices(
   for (const m of data.materials) {
     const cost = n(m.cost_price)
     if (!cost || cost <= 0 || !matches(`${m.name} ${m.category ?? ''}`, query)) continue
-    out.push({ source: 'material', name: m.name, cost, unit: m.unit ?? 'шт', ...(m.is_v2_only ? { note: 'строка нового расчёта (живой калькулятор её пока не видит)' } : {}) })
+    // Стекло и зеркало: основной источник — матрица закупки (как в калькуляторе),
+    // строка materials — запасная. Помечаем, чтобы сметчик не спрашивал «какую брать».
+    const glassy = m.category === 'зеркало' && /^зеркало/i.test(m.name) || m.category === 'стекло'
+    const note = glassy ? 'запасной источник: основная закупка — строка матрицы (Зеркало/Стекло … мм)'
+      : m.is_v2_only ? 'строка нового расчёта (живой калькулятор её пока не видит)' : undefined
+    out.push({ source: 'material', name: m.name, cost, unit: m.unit ?? 'шт', ...(note ? { note } : {}) })
   }
   for (const s of data.services) {
     const cost = n(s.cost_price)
@@ -72,6 +82,22 @@ export function collectPrices(
     const cost = n(s.cost_price)
     if (cost && cost > 0 && matches(s.name, query)) out.push({ source: 'b2b_service', name: s.name, cost, unit: s.unit_label ?? 'шт' })
   }
+  for (const c of data.lighting ?? []) {
+    const cost = n(c.cost_price)
+    const name = `Подсветка: ${c.name}`
+    if (cost && cost > 0 && matches(`${name} ${c.component_type ?? ''}`, query)) out.push({ source: 'lighting', name, cost, unit: c.unit ?? 'шт' })
+  }
+  for (const r of data.loftRates ?? []) {
+    const cost = n(r.value)
+    const label = r.label ?? r.key
+    if (!cost || cost <= 0 || /НЕ ПРИМЕНЯЕТСЯ|шаг/i.test(label)) continue
+    if (matches(`Лофт ${label}`, query)) out.push({ source: 'loft_rate', name: `Лофт: ${label}`, cost, unit: r.unit ?? '' })
+  }
+  for (const r of data.frameRates ?? []) {
+    const cost = n(r.value)
+    const label = r.label ?? r.key
+    if (cost && cost > 0 && matches(`Металлическая рама зеркала ${label}`, query)) out.push({ source: 'frame_rate', name: `Рама зеркала: ${label}`, cost, unit: 'за раму' })
+  }
   return out
 }
 
@@ -79,24 +105,28 @@ export const SMETA_PRICE_TOOLS: ToolDef[] = [
   {
     name: 'smeta_prices',
     title: 'Справочник закупочных цен',
-    description: 'Себестоимость из справочников приложения: стекло и зеркало по толщине (₽/м², закупка), фацет по ширине (₽/п.м у подрядчика), материалы и комплектующие, услуги (монтаж, пескоструй, обработка). query — слова через пробел («зеркало серебро фацет клей»); пусто — весь справочник. Вызывай ДО smeta_ask: менеджеру задавай вопрос о цене только если её здесь нет. Строку сметы, взятую отсюда, помечай как из прайса.',
+    description: 'Себестоимость из справочников приложения: стекло и зеркало по толщине (₽/м², закупка — основной источник), фацет по ширине (₽/п.м у подрядчика), материалы, комплектующие подсветки, ставки лофта и металлической рамы зеркала, услуги (монтаж, пескоструй, обработка). Зеркало и лофт-каркас целиком считай через factory_cost, отсюда — монтаж, доставка, стекло лофта и то, чего нет в калькуляторах. query — слова через пробел («зеркало серебро фацет клей»); пусто — весь справочник. Вызывай ДО smeta_ask: менеджеру задавай вопрос о цене только если её здесь нет. Строку сметы, взятую отсюда, помечай как из прайса.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
     readOnly: true,
     async run(a) {
       const db = createServiceClient()
-      const [matrix, facets, materials, services, b2b] = await Promise.all([
+      const [matrix, facets, materials, services, b2b, lighting, loftRates, frameRates] = await Promise.all([
         db.from('glass_price_matrix').select('*'),
         db.from('facet_prices').select('type_mm, cost_price, transport_cost').eq('active', true),
         db.from('materials').select('name, category, unit, cost_price, is_v2_only').eq('active', true),
         db.from('services').select('name, unit, cost_price').eq('active', true),
         db.from('b2b_services').select('name, unit_label, cost_price').eq('active', true),
+        db.from('mirror_lighting_components').select('component_type, name, unit, cost_price').eq('active', true),
+        db.from('loft_rates').select('key, label, value'),
+        db.from('mirror_frame_rates').select('key, label, value, unit'),
       ])
-      for (const r of [matrix, facets, materials, services, b2b]) if (r.error) throw new Error(r.error.message)
+      for (const r of [matrix, facets, materials, services, b2b, lighting, loftRates, frameRates]) if (r.error) throw new Error(r.error.message)
       const query = typeof a.query === 'string' ? a.query : ''
       const prices = collectPrices({
         matrix: (matrix.data ?? []) as MatrixRow[], facets: (facets.data ?? []) as FacetRow[],
         materials: (materials.data ?? []) as MaterialRow[], services: (services.data ?? []) as ServiceRow[],
         b2bServices: (b2b.data ?? []) as B2bServiceRow[],
+        lighting: (lighting.data ?? []) as LightingRow[], loftRates: (loftRates.data ?? []) as RateRow[], frameRates: (frameRates.data ?? []) as RateRow[],
       }, query)
       return { query, found: prices.length, prices: prices.slice(0, 120), ...(prices.length === 0 ? { hint: 'Цены нет в справочниках — спроси менеджера через smeta_ask.' } : {}) }
     },

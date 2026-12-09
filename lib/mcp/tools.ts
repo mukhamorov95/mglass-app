@@ -22,6 +22,7 @@ import { OWNER_TASK_TOOLS } from './ownerTaskTools'
 import { reportSmeta, SMETA_KNOWLEDGE_TOOLS } from './smetaKnowledgeTools'
 import { SMETCHIK_RUN_TOOLS } from './smetchikRunTools'
 import { SMETA_PRICE_TOOLS } from './smetaPriceTools'
+import { FACTORY_COST_TOOLS } from './factoryCostTools'
 import { formatSmetaRules, loadSmetaRules } from '@/lib/smeta/knowledge'
 
 type Args = Record<string, unknown>
@@ -622,6 +623,6 @@ TOOLS.splice(TOOLS.findIndex(t => !t.readOnly), 0, ...CALC_TOOLS)
 TOOLS.push(...OWNER_TASK_TOOLS)
 TOOLS.splice(TOOLS.findIndex(t => t.name === 'smeta_estimate') + 1, 0, ...SMETA_KNOWLEDGE_TOOLS)
 TOOLS.splice(TOOLS.findIndex(t => t.name === 'smeta_queue') + 1, 0, ...SMETCHIK_RUN_TOOLS)
-TOOLS.splice(TOOLS.findIndex(t => t.name === 'deal_images') + 1, 0, ...SMETA_PRICE_TOOLS)
+TOOLS.splice(TOOLS.findIndex(t => t.name === 'deal_images') + 1, 0, ...SMETA_PRICE_TOOLS, ...FACTORY_COST_TOOLS)
 
 export const TOOL_BY_NAME = new Map(TOOLS.map(t => [t.name, t]))
