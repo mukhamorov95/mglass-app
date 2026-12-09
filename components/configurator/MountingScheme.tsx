@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { buildFromModel, type Assembly, type MDims, type MVariant } from '@/components/configurator/scene/assembly'
+import { buildFromModel, type Assembly, type HardwareChoice, type MDims, type MVariant } from '@/components/configurator/scene/assembly'
 import type { MModel } from '@/lib/configurator/arrangement'
 
 // «Монтажная схема» рядом с 3D — как лист конструктора в заказе 0245: вид спереди с
@@ -41,11 +41,14 @@ export function schemeData(a: Assembly) {
   return { segs, legend }
 }
 
-export function MountingScheme({ model, dims, thickness, variant, finishHex }: {
-  model: MModel; dims: MDims; thickness: number; variant?: MVariant; finishHex: string
+export function MountingScheme({ model, dims, thickness, variant, finishHex, choice }: {
+  model: MModel; dims: MDims; thickness: number; variant?: MVariant; finishHex: string; choice?: HardwareChoice
 }) {
   // Схема — с закрытой дверью: на листе дверь закрыта, открывание показано дугой.
+  // Выбор клиента (кноб или скоба) берётся только для условного знака — геометрию узлов
+  // схема строит без паспортов, чтобы знак стоял на кромке, а не в центре детали.
   const a = useMemo(() => buildFromModel(model, dims, thickness, false, {}, variant ?? {}), [model, dims, thickness, variant])
+  const handleShape = choice?.handle ?? 'handle-bar'
   const { segs, legend } = useMemo(() => schemeData(a), [a])
   const hw = finishHex
   const W = a.niche.w, D = a.niche.depth, H = Math.max(...a.glass.map(g => g.pos[1] + g.size[1] / 2), dims.height / MM)
@@ -66,7 +69,18 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex }: {
   const totalW = sides.length ? sides[sides.length - 1].x1 : W
   const EW = 520, EH = 420, pad = 48
   const s = Math.min((EW - pad * 2) / Math.max(totalW, 0.3), (EH - pad * 2) / Math.max(H, 0.3))
-  const X = (x: number) => pad + x * s, Y = (y: number) => EH - pad - y * s
+  const ox = Math.max(0, (EW - pad * 2 - totalW * s) / 2)
+  const X = (x: number) => pad + ox + x * s, Y = (y: number) => EH - pad - y * s
+  // Знаки фурнитуры — в миллиметрах детали, но не мельче читаемого: на узкой схеме петля в
+  // натуральный масштаб была бы точкой.
+  const u = Math.min(0.42, Math.max(0.2, s * 0.0016))
+  const doorEdge = (hx: number, key: string) => {
+    const g = a.glass.find(q => key.startsWith(`${q.key}-`) && q.role === 'door')
+    if (!g) return hx
+    const [l, rr] = fx(g)
+    return Math.abs(hx - l) < Math.abs(hx - rr) ? l : rr
+  }
+  const atWall = (x: number) => (x < 0.03 && a.niche.walls.left) || (x > W - 0.03 && a.niche.walls.right)
 
 
   // ── План: стёкла отрезками, стены штриховкой, дуга открывания двери ──
@@ -128,6 +142,10 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex }: {
             <pattern id="ms-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="6" stroke="#b8b8b2" strokeWidth="1.5" />
             </pattern>
+            <linearGradient id="ms-glass" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#eef7f6" />
+              <stop offset="1" stopColor="#dcecec" />
+            </linearGradient>
           </defs>
           {a.niche.walls.left && <rect x={X(0) - 14} y={Y(H) - 10} width={14} height={H * s + 10} fill="url(#ms-hatch)" />}
           {a.niche.walls.right && <rect x={X(W)} y={Y(H) - 10} width={14} height={H * s + 10} fill="url(#ms-hatch)" />}
@@ -137,7 +155,8 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex }: {
             return (
               <g key={g.key}>
                 <rect x={X(x0)} y={Y(y1)} width={(x1 - x0) * s} height={(y1 - y0) * s}
-                  fill={g.role === 'door' ? '#e6f3f4' : '#f1f7f7'} stroke="#111110" strokeWidth="1" strokeDasharray={g.role === 'door' ? undefined : '0'} />
+                  fill="url(#ms-glass)" stroke={INK} strokeWidth="1.2" />
+                <Glint x={X(x0)} y={Y(y1)} w={(x1 - x0) * s} h={(y1 - y0) * s} />
                 <circle cx={X((x0 + x1) / 2)} cy={Y((y0 + y1) / 2 + 0.25)} r="13" fill="#fff" stroke="#111110" />
                 <text x={X((x0 + x1) / 2)} y={Y((y0 + y1) / 2 + 0.25) + 5} textAnchor="middle" fontSize="14" fill="#111110">{segNo(g.key)}</text>
               </g>
@@ -145,19 +164,29 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex }: {
           })}
           {a.metal.filter(m => Math.abs(Math.sin(m.rotY)) < 0.2).map(m => (
             m.kind === 'post'
-              ? <rect key={m.key} x={X(m.pos[0]) - 2} y={Y(m.pos[1] + m.size[1] / 2)} width={4} height={m.size[1] * s} fill={hw} />
-              : <rect key={m.key} x={X(m.pos[0] - m.size[0] / 2)} y={Y(m.pos[1]) - (m.kind === 'rail' ? 3 : 2)} width={m.size[0] * s} height={m.kind === 'rail' ? 6 : 4} fill={hw} />
+              ? <rect key={m.key} x={X(m.pos[0]) - 2.5} y={Y(m.pos[1] + m.size[1] / 2)} width={5} height={m.size[1] * s} fill={hw} stroke={INK} strokeWidth="0.6" />
+              : <rect key={m.key} x={X(m.pos[0] - m.size[0] / 2)} y={Y(m.pos[1]) - (m.kind === 'rail' ? 3.5 : 2.5)} width={m.size[0] * s} height={m.kind === 'rail' ? 7 : 5} rx={m.kind === 'rail' ? 2 : 0} fill={hw} stroke={INK} strokeWidth="0.6" />
           ))}
           {a.hardware.filter(h => !h.mirrorOf && Math.abs(Math.sin(h.rotY)) < 0.2 && h.model !== 'cap').map(h => {
-            const handle = h.model === 'sd210' || h.model === 'kupe'
-            return handle
-              ? <rect key={h.key} x={X(h.pos[0]) - 2.5} y={Y(h.pos[1] + 0.115)} width={5} height={0.23 * s} rx="2" fill={hw} />
-              : <rect key={h.key} x={X(h.pos[0]) - 6} y={Y(h.pos[1]) - 8} width={12} height={16} rx="2" fill={hw} />
+            const cy = Y(h.pos[1])
+            if (h.model === 'balge' || h.model === 'dessau') {
+              const ex = doorEdge(h.pos[0], h.key)
+              return <HingeGlyph key={h.key} x={X(ex)} y={cy} u={u} fill={hw} wall={atWall(ex)} wallLeft={ex < W / 2} />
+            }
+            if (h.model === 'sd210') return handleShape === 'handle-knob'
+              ? <KnobGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
+              : <BarHandleGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
+            if (h.model === 'kupe') return <rect key={h.key} x={X(h.pos[0]) - 20 * u} y={cy - 70 * u} width={40 * u} height={140 * u} rx={20 * u} fill={hw} stroke={INK} strokeWidth="0.8" />
+            if (h.model === 'roller') return (
+              <g key={h.key}><circle cx={X(h.pos[0])} cy={cy} r={22 * u} fill={hw} stroke={INK} strokeWidth="0.8" /><circle cx={X(h.pos[0])} cy={cy} r={6 * u} fill="#fff" stroke={INK} strokeWidth="0.6" /></g>
+            )
+            return <ClampGlyph key={h.key} x={X(h.pos[0])} y={cy} u={u} fill={hw} />
           })}
           {sides.map(sd => (
             <g key={`s-${sd.g.key}`}>
               <rect x={X(sd.x0)} y={Y(sd.y1)} width={(sd.x1 - sd.x0) * s} height={(sd.y1 - sd.y0) * s}
-                fill={sd.g.role === 'door' ? '#e6f3f4' : '#f1f7f7'} stroke="#111110" strokeWidth="1" />
+                fill="url(#ms-glass)" stroke={INK} strokeWidth="1.2" />
+              <Glint x={X(sd.x0)} y={Y(sd.y1)} w={(sd.x1 - sd.x0) * s} h={(sd.y1 - sd.y0) * s} />
               <line x1={X(sd.x0) - 6} y1={Y(0)} x2={X(sd.x1) + 6} y2={Y(0)} stroke="#111110" strokeWidth="1.5" />
               <circle cx={X((sd.x0 + sd.x1) / 2)} cy={Y((sd.y0 + sd.y1) / 2 + 0.25)} r="13" fill="#fff" stroke="#111110" />
               <text x={X((sd.x0 + sd.x1) / 2)} y={Y((sd.y0 + sd.y1) / 2 + 0.25) + 5} textAnchor="middle" fontSize="14" fill="#111110">{segNo(sd.g.key)}</text>
@@ -199,6 +228,7 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex }: {
               <path d={`M ${PX(d.q[0])} ${PY(d.q[1])} A ${d.len * ps} ${d.len * ps} 0 0 ${arcSweep(d)} ${PX(d.o[0])} ${PY(d.o[1])}`} />
             </g>
           ))}
+          {doorArcs.map((d, i) => <circle key={`hp-${i}`} cx={PX(d.p[0])} cy={PY(d.p[1])} r="5" fill={hw} stroke={INK} strokeWidth="1" />)}
           <defs><marker id="ms-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e8553a" /></marker></defs>
           {slides.map((sl, i) => (
             <line key={i} x1={PX(sl.from[0] + sl.in[0])} y1={PY(sl.from[1] + sl.in[1])} x2={PX(sl.to[0] + sl.in[0])} y2={PY(sl.to[1] + sl.in[1])}
@@ -222,12 +252,87 @@ function arcSweep(d: { p: [number, number]; q: [number, number]; o: [number, num
 }
 
 function Dim({ x1, x2, y, t }: { x1: number; x2: number; y: number; t: string }) {
+  // Размерная линия по ЕСКД: выносные засечки под 45°, число над линией.
   return (
-    <g stroke="#6b6b66">
+    <g stroke="#6b6b66" strokeWidth="0.9">
       <line x1={x1} y1={y} x2={x2} y2={y} />
-      <line x1={x1} y1={y - 5} x2={x1} y2={y + 5} />
-      <line x1={x2} y1={y - 5} x2={x2} y2={y + 5} />
-      <text x={(x1 + x2) / 2} y={y - 4} textAnchor="middle" fontSize="12" fill="#4b4b47" stroke="none">{t}</text>
+      <line x1={x1} y1={y - 6} x2={x1} y2={y + 6} />
+      <line x1={x2} y1={y - 6} x2={x2} y2={y + 6} />
+      <line x1={x1 - 4} y1={y + 4} x2={x1 + 4} y2={y - 4} strokeWidth="1.6" />
+      <line x1={x2 - 4} y1={y + 4} x2={x2 + 4} y2={y - 4} strokeWidth="1.6" />
+      <text x={(x1 + x2) / 2} y={y - 5} textAnchor="middle" fontSize="12" fill="#4b4b47" stroke="none">{t}</text>
+    </g>
+  )
+}
+
+const INK = '#3d3d39'
+
+// Блик на стекле — две короткие диагонали в углу, как на архитектурном листе.
+function Glint({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
+  const k = Math.min(w, h) * 0.18
+  return (
+    <g stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.9">
+      <line x1={x + w * 0.14} y1={y + h * 0.1 + k} x2={x + w * 0.14 + k} y2={y + h * 0.1} />
+      <line x1={x + w * 0.14} y1={y + h * 0.1 + k * 1.7} x2={x + w * 0.14 + k * 1.7} y2={y + h * 0.1} />
+    </g>
+  )
+}
+
+// Петля: две створки по обе стороны кромки, ось-цилиндр и винты. У стены вместо второй
+// створки — монтажная пластина на стене.
+function HingeGlyph({ x, y, u, fill, wall, wallLeft }: { x: number; y: number; u: number; fill: string; wall: boolean; wallLeft: boolean }) {
+  const lw = 62 * u, lh = 56 * u, bw = 14 * u, bh = 66 * u, gap = 3 * u
+  const leaf = (dir: 1 | -1) => {
+    const lx = dir > 0 ? x + bw / 2 + gap : x - bw / 2 - gap - lw
+    const sx = lx + lw / 2
+    return (
+      <g>
+        <rect x={lx} y={y - lh / 2} width={lw} height={lh} rx={8 * u} fill={fill} stroke={INK} strokeWidth="0.9" />
+        <circle cx={sx} cy={y - lh * 0.22} r={4.5 * u} fill="#fff" stroke={INK} strokeWidth="0.6" />
+        <circle cx={sx} cy={y + lh * 0.22} r={4.5 * u} fill="#fff" stroke={INK} strokeWidth="0.6" />
+      </g>
+    )
+  }
+  const glassDir: 1 | -1 = wallLeft ? 1 : -1
+  return (
+    <g>
+      {wall
+        ? <rect x={wallLeft ? x - bw / 2 - 10 * u : x + bw / 2} y={y - 44 * u} width={10 * u} height={88 * u} rx={2 * u} fill={fill} stroke={INK} strokeWidth="0.9" />
+        : leaf(-1)}
+      {wall ? leaf(glassDir) : leaf(1)}
+      <rect x={x - bw / 2} y={y - bh / 2} width={bw} height={bh} rx={bw / 2} fill={fill} stroke={INK} strokeWidth="0.9" />
+      <line x1={x} y1={y - bh / 2 + 3 * u} x2={x} y2={y + bh / 2 - 3 * u} stroke={INK} strokeWidth="0.5" opacity="0.6" />
+    </g>
+  )
+}
+
+// Ручка-скоба: штанга на двух стойках, вид спереди.
+function BarHandleGlyph({ x, y, u, fill }: { x: number; y: number; u: number; fill: string }) {
+  const L = 300 * u, d = 19 * u, c = 210 * u
+  return (
+    <g>
+      <rect x={x - d / 2} y={y - L / 2} width={d} height={L} rx={d / 2} fill={fill} stroke={INK} strokeWidth="0.9" />
+      {[-1, 1].map(k => <circle key={k} cx={x} cy={y + k * c / 2} r={d * 0.75} fill={fill} stroke={INK} strokeWidth="0.9" />)}
+    </g>
+  )
+}
+
+function KnobGlyph({ x, y, u, fill }: { x: number; y: number; u: number; fill: string }) {
+  return (
+    <g>
+      <circle cx={x} cy={y} r={26 * u} fill={fill} stroke={INK} strokeWidth="0.9" />
+      <circle cx={x} cy={y} r={14 * u} fill="none" stroke={INK} strokeWidth="0.6" opacity="0.7" />
+    </g>
+  )
+}
+
+// Крепление стекла к стене или к стеклу: прижимная скоба с винтом.
+function ClampGlyph({ x, y, u, fill }: { x: number; y: number; u: number; fill: string }) {
+  const w = 44 * u, h = 44 * u
+  return (
+    <g>
+      <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={6 * u} fill={fill} stroke={INK} strokeWidth="0.9" />
+      <circle cx={x} cy={y} r={6 * u} fill="#fff" stroke={INK} strokeWidth="0.6" />
     </g>
   )
 }
