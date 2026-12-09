@@ -52,12 +52,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     svc.from('commercial_proposals').select('total, created_at').eq('deal_id', dealId).order('created_at', { ascending: true }),
     svc.from('contracts').select('total, created_at').eq('deal_id', dealId).order('created_at', { ascending: true }),
     svc.from('deal_payments').select('amount').eq('deal_id', dealId),
-    svc.from('site_leads').select('id, created_at, config').eq('deal_id', dealId).order('created_at', { ascending: false }).limit(20),
+    svc.from('site_leads').select('id, created_at, config, comment, source').eq('deal_id', dealId).order('created_at', { ascending: false }).limit(20),
   ])
   // Ш3: заявки 3D-конструктора этой сделки — что клиент собрал, открывается тем же расчётом.
-  const siteLeads = ((leads ?? []) as { id: number; created_at: string; config: unknown }[]).map(l => {
+  // Квиз и формы без состава (09.12) — менеджеру показываем текст заявки: изделие, размеры, канал связи.
+  const siteLeads = ((leads ?? []) as { id: number; created_at: string; config: unknown; comment: string | null; source: string | null }[]).map(l => {
     const c = parseLeadConfig(l.config)
-    return { id: Number(l.id), created_at: l.created_at, line: c ? leadConfigLine(c) : null }
+    return { id: Number(l.id), created_at: l.created_at, line: c ? leadConfigLine(c) : null, note: c ? null : (l.comment || null), source: l.source }
   })
   const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
   const art = emptyArtifacts()

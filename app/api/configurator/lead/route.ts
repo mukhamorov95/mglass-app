@@ -58,9 +58,8 @@ export async function POST(req: NextRequest) {
     const { data, error } = await svc.from('site_leads').insert({ ...parsed.row, ip, config: parsed.config }).select('id').single()
     if (error) console.error('[configurator/lead] site_leads insert:', error.message)
     else leadId = Number(data.id)
-    // Ш3: заявка 3D-конструктора со составом заводит сделку у нас (решение 11, 02.10).
-    // Остальные формы сайта сделку не заводят — о них решения не было.
-    if (parsed.config && leadId) {
+    // Каждая заявка с сайта заводит сделку у нас (3D — решение 11 от 02.10, остальные — 09.12).
+    if (leadId) {
       deal = await dealForLead(svc, parsed.row)
       if (deal) {
         const { error: linkErr } = await svc.from('site_leads').update({ deal_id: deal.dealId }).eq('id', leadId).select('id')
