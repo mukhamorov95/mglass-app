@@ -23,6 +23,7 @@ type Resp = { linked: boolean; orders: Order[]; updError?: string | null }
 type Inv = {
   id: number; no: string; issuedAt: string; amount: number; paid: number; remainder: number; status: 'paid' | 'partial' | 'unpaid'
   orders: { id: number; no: string }[]; paymentDoc: { name: string; at: string | null } | null
+  claim?: { no: string | null; date: string | null; amount: number | null } | null
 }
 type InvResp = { canCombine: boolean; invoices: Inv[] }
 
@@ -109,6 +110,31 @@ export default function PartnerDocumentsPage() {
     } catch { toast.error('Платёжка не приложена', { detail: 'Сеть недоступна — попробуйте ещё раз' }) }
     finally { setUploading(null) }
   }
+  // Б4: реквизиты платёжки со слов клиента — бухгалтерия ищет по ним платёж в выписке.
+  const [claimOpen, setClaimOpen] = useState<number | null>(null)
+  const [claimForm, setClaimForm] = useState<{ no: string; date: string; amount: string }>({ no: '', date: '', amount: '' })
+  const [claimSaving, setClaimSaving] = useState(false)
+  function openClaim(i: Inv) {
+    setClaimOpen(i.id)
+    setClaimForm({ no: i.claim?.no ?? '', date: i.claim?.date ?? '', amount: i.claim?.amount != null ? String(i.claim.amount) : '' })
+  }
+  async function saveClaim(invId: number) {
+    setClaimSaving(true)
+    try {
+      const fd = new FormData()
+      fd.append('no', claimForm.no); fd.append('date', claimForm.date); fd.append('amount', claimForm.amount)
+      const r = await fetch(`/api/partner/invoices/${invId}/payment-doc`, { method: 'POST', body: fd })
+      const d = await r.json().catch(() => ({})) as { ok?: boolean; error?: string }
+      if (!r.ok || !d.ok) { toast.error('Реквизиты не сохранены', { detail: d.error ?? `Ошибка ${r.status}` }); return }
+      setInv(prev => prev && { ...prev, invoices: prev.invoices.map(i => i.id === invId ? { ...i, claim: {
+        no: claimForm.no.trim() || null, date: claimForm.date || null,
+        amount: claimForm.amount.trim() ? Number(claimForm.amount.replace(',', '.')) : null,
+      } } : i) })
+      setClaimOpen(null)
+      toast.success('Реквизиты платёжки сохранены', { detail: 'Бухгалтерия найдёт по ним платёж в выписке. Оплатой счёт делают деньги.' })
+    } catch { toast.error('Реквизиты не сохранены', { detail: 'Сеть недоступна — попробуйте ещё раз' }) }
+    finally { setClaimSaving(false) }
+  }
   const updUnknown = !!data?.updError
   const managerSendsInvoice = all.some(o => o.invoice === 'manager')
   // Что скачивается из строки сразу файлом: КП всегда, счёт — свой или общий, УПД — выданный.
@@ -171,12 +197,36 @@ export default function PartnerDocumentsPage() {
                       {i.paymentDoc && i.status !== 'paid' && (
                         <span className="pill p-sub">Платёжка приложена{i.paymentDoc.at ? ` ${fmtDate(i.paymentDoc.at)}` : ''} — ждём поступления</span>
                       )}
+                      {i.claim?.no && i.status !== 'paid' && (
+                        <span className="pill p-sub">Платёжка № {i.claim.no}{i.claim.date ? ` от ${fmtDate(i.claim.date)}` : ''} — ищем в выписке</span>
+                      )}
                     </div>
+                    {claimOpen === i.id && (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
+                        <div className="fld" style={{ width: 130 }}>
+                          <input placeholder="№ платёжки" value={claimForm.no} maxLength={20}
+                            onChange={e => setClaimForm(f => ({ ...f, no: e.target.value }))} />
+                        </div>
+                        <div className="fld" style={{ width: 160 }}>
+                          <input type="date" value={claimForm.date}
+                            onChange={e => setClaimForm(f => ({ ...f, date: e.target.value }))} />
+                        </div>
+                        <div className="fld" style={{ width: 130 }}>
+                          <input inputMode="decimal" placeholder="сумма, ₽" value={claimForm.amount}
+                            onChange={e => setClaimForm(f => ({ ...f, amount: e.target.value }))} />
+                        </div>
+                        <button className="dl" disabled={claimSaving} onClick={() => void saveClaim(i.id)}>{claimSaving ? 'Сохраняю…' : 'Сохранить'}</button>
+                        <button className="dl" onClick={() => setClaimOpen(null)}>Отмена</button>
+                      </div>
+                    )}
                   </div>
                   <div className="dset">
                     <DownloadMenu items={[{ label: 'Счёт', href: `/partner/invoices/${i.id}` }]} />
                     <Link className="dl" href={`/partner/invoices/${i.id}`}>Открыть счёт</Link>
                     {i.paymentDoc && <a className="dl" href={`/api/partner/invoices/${i.id}/payment-doc`} target="_blank" rel="noreferrer">Платёжка</a>}
+                    {i.status !== 'paid' && claimOpen !== i.id && (
+                      <button className="dl" onClick={() => openClaim(i)}>{i.claim?.no ? 'Правка реквизитов' : '№ платёжки'}</button>
+                    )}
                     {i.status !== 'paid' && (
                       <label className="dl" style={{ cursor: uploading === i.id ? 'wait' : 'pointer' }}>
                         {uploading === i.id ? 'Загружаю…' : i.paymentDoc ? 'Заменить платёжку' : '📎 Приложить платёжку'}

@@ -142,7 +142,7 @@ describe('фильтры экрана: пересчёт отгрузки и кл
   const order = (p: Partial<ViewOrder>): ViewOrder => ({
     orderId: 1, orderNo: '05858', clientName: 'Шовер Гласс', clientOrderNo: null,
     linesKnown: true, lines: [], pieces: 2, weightKg: null, amount: 1000, orderTotal: 1000,
-    invoiceNo: null, invoiceDate: null, paid: 1000, cash: false, upd: null, ...p,
+    invoiceNo: null, invoiceDate: null, paid: 1000, cash: false, upd: null, claim: null, ...p,
   })
 
   it('шапка отгрузки пересчитывается по оставшимся заказам', () => {
@@ -172,5 +172,20 @@ describe('фильтры экрана: пересчёт отгрузки и кл
     expect(orderStateKey(order({ paid: 400 }))).toBe('partial')
     expect(orderStateKey(order({ paid: 1000 }))).toBe('paid_no_upd')
     expect(orderStateKey(order({ paid: 1000, upd: { number: 1, year: 2026, date: '2026-12-01' } }))).toBe('paid_upd')
+  })
+})
+
+describe('платёжка клиента в отгрузках (Б4)', () => {
+  it('реквизиты со слов клиента попадают в строку заказа', () => {
+    const out = build({ invoices: [
+      { id: 228, invoice_no: '05858', issued_at: '2026-11-05', order_ids: [5858], amount: 11190, payment_doc_no: ' 1007 ', payment_doc_date: '2026-11-17' },
+    ] })
+    const o = out.find(s2 => s2.id === 23)!.orders.find(x => x.orderId === 5858)!
+    expect(o.claim).toEqual({ no: '1007', date: '2026-11-17' })
+  })
+
+  it('без реквизитов — null, а не пустая строка', () => {
+    const o = build().find(s2 => s2.id === 23)!.orders.find(x => x.orderId === 5858)!
+    expect(o.claim).toBe(null)
   })
 })
