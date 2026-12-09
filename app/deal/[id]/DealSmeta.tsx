@@ -61,7 +61,7 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
         const j = await r.json().catch(() => ({})) as { missing?: MissingItem[] }
         const blocking = (j.missing ?? []).filter(m => m.blocking)
         if (blocking.length) toast.error('Передано, но сметчику не хватает данных', { detail: blocking.map(m => m.label).join('; ') })
-        else toast.success('Передано сметчику', { detail: 'Он считает сам — смета и черновик КП появятся здесь, обычно за 3–7 минут.' })
+        else toast.success('Передано сметчику', { detail: 'Он считает сам — смета и черновик КП появятся здесь, обычно за 1–3 минуты.' })
         setOpen(false); setNote(''); await load(); onKp()
       }
     } finally { setBusy(false) }
@@ -135,7 +135,7 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
           {last.request_note && <p className="text-[12.5px] text-[#4b4b47]">«{last.request_note}»</p>}
           {last.status === 'requested' && (
             last.agent_error ? <p className="text-[12.5px] text-[#a15c07]">{last.agent_error}</p>
-            : last.agent_run_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик считает · взял в {when(last.agent_run_at).slice(-5)}. Обычно 3–7 минут.</p>
+            : last.agent_run_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик считает · взял в {when(last.agent_run_at).slice(-5)}. Обычно 1–3 минуты.</p>
             : last.agent_fired_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик запущен в {when(last.agent_fired_at).slice(-5)} — начнёт через 1–2 минуты.</p>
             : <p className="text-[12.5px] text-[#6b6b66]">В очереди — сметчик возьмёт при ближайшей проверке (раз в час, 8–22).</p>
           )}

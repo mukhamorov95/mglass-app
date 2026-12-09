@@ -486,7 +486,7 @@ export const TOOLS: ToolDef[] = [
         loadSmetaRules(db),
       ])
       // Правила сметчика из базы приложения едут в каждый пакет — их не надо помнить во вкладке.
-      return { brief, missing: briefMissing(brief), request: open ?? null, smeta_rules: formatSmetaRules(rules) || null }
+      return { brief, missing: briefMissing(brief, (open as { request_note?: string | null } | null)?.request_note), request: open ?? null, smeta_rules: formatSmetaRules(rules) || null }
     },
   },
   {
