@@ -25,6 +25,8 @@ import { readPaged } from '@/lib/money/paged'
 import { queueCounts, queueTotal, type Count, type QueueSnapshot } from '@/lib/accounting/queue'
 import { fundPlan, parsePlan } from '@/lib/accounting/fundPlan'
 import { writeFailure } from '@/lib/rlsWrite'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from '@/components/accounting/ListFilters'
 
 type Fund = { id: number; unit: string; flow: string; fund_class: string; name: string; percent: number | null; sort: number; active: boolean }
 type Subfund = { id: number; fund_id: number; name: string; sort: number; active: boolean }
@@ -94,6 +96,8 @@ export default function AccountingPage() {
   const [fCp, setFCp] = useState('')
   const [fComment, setFComment] = useState('')
   const [saving, setSaving] = useState(false)
+  // Фильтры списка операций месяца (пожелание Алёны 09.12.2026).
+  const [entryFilters, setEntryFilters] = useState<Filters>(EMPTY_FILTERS)
 
   useEffect(() => {
     const d = new Date()
@@ -204,6 +208,13 @@ export default function AccountingPage() {
   }
   const unitFunds = useMemo(() => funds.filter(f => f.unit === unit), [funds, unit])
   const unitEntries = useMemo(() => entries.filter(e => e.unit === unit), [entries, unit])
+  const shownEntries = applyFilters(unitEntries, entryFilters, e => ({
+    text: [e.counterparty, e.comment, e.account, funds.find(f => f.id === e.fund_id)?.name, subfunds.find(x => x.id === e.subfund_id)?.name],
+    amount: Number(e.amount),
+    status: e.kind,
+    date: e.entry_date,
+  }))
+
   const sumFund = useCallback((fundId: number) => unitEntries.filter(e => e.fund_id === fundId).reduce((s, e) => s + Number(e.amount), 0), [unitEntries])
   const sumSub = useCallback((subId: number) => unitEntries.filter(e => e.subfund_id === subId).reduce((s, e) => s + Number(e.amount), 0), [unitEntries])
 
@@ -617,9 +628,21 @@ export default function AccountingPage() {
             </div>
 
             <div className="bg-white rounded-xl border border-[#e4e4e0] overflow-hidden">
-              <p className="px-4 pt-3 pb-2 text-[13px] font-semibold text-[#111110]">Последние операции · {month && monthLabel(month)}</p>
+              <p className="px-4 pt-3 pb-2 text-[13px] font-semibold text-[#111110]">Операции · {month && monthLabel(month)}</p>
+              {unitEntries.length > 0 && (
+                <div className="px-4 pb-2">
+                  <ListFilters value={entryFilters} onChange={setEntryFilters}
+                    statuses={[{ value: 'in', label: 'приход' }, { value: 'out', label: 'расход' }]}
+                    placeholder="Контрагент, комментарий, фонд"
+                    shown={shownEntries.rows.length} total={unitEntries.length} unknown={shownEntries.unknown} />
+                </div>
+              )}
               {unitEntries.length === 0 && <p className="px-4 pb-4 text-[13px] text-[#9a9a95]">Пока пусто</p>}
-              {unitEntries.slice(0, 25).map(e => {
+              {unitEntries.length > 0 && shownEntries.rows.length === 0 && (
+                <p className="px-4 pb-4 text-[13px] text-[#9a9a95]">Под фильтр не подошла ни одна операция месяца</p>
+              )}
+              {/* Без фильтра список длинный — показываем 25 последних; с фильтром всё, что нашлось. */}
+              {(filtersActive(entryFilters) ? shownEntries.rows : shownEntries.rows.slice(0, 25)).map(e => {
                 const fund = funds.find(f => f.id === e.fund_id)
                 const sub = subfunds.find(s => s.id === e.subfund_id)
                 return (

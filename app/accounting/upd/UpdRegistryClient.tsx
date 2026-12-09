@@ -6,7 +6,9 @@ import { toast, loadJson, responseError, NETWORK_ERROR } from '@/lib/toast'
 import { confirmDialog } from '@/lib/dialog'
 import { moscowDate, nextUpdNumber } from '@/lib/b2b/updView'
 import type { UpdSeriesState } from '@/lib/b2b/updRegistry'
-import type { UpdRegistryRow, UpdRegistryTotals } from '@/lib/b2b/updRegistryCsv'
+import { updRegistryTotals, type UpdRegistryRow, type UpdRegistryTotals } from '@/lib/b2b/updRegistryCsv'
+import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
+import { ListFilters } from '@/components/accounting/ListFilters'
 import type { UpdQueue } from '@/lib/b2b/updQueue'
 import { clientTookLabel, daysUntaken, EMPTY_SUMMARY, type UpdDownloadSummary } from '@/lib/b2b/updDownloads'
 
@@ -47,9 +49,9 @@ const tookTone = (d: Data['downloads'], r: UpdRegistryRow): string => {
 }
 
 // Сколько документов периода клиенты ещё не забрали. null — журнал не ведётся, цифры нет.
-function untakenCount(data: Data): number | null {
+function untakenCount(data: Data, rows: UpdRegistryRow[]): number | null {
   if (data.downloads == null) return null
-  return data.rows.filter(r => r.id != null && !(data.downloads![r.id]?.client)).length
+  return rows.filter(r => r.id != null && !(data.downloads![r.id]?.client)).length
 }
 
 const money2 = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -80,6 +82,8 @@ export default function UpdRegistryClient() {
   const [error, setError] = useState<string | null>(null)
   const [seriesYear, setSeriesYear] = useState(() => Number(moscowDate().slice(0, 4)))
   const [startInput, setStartInput] = useState('')
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
+  const [queueFilters, setQueueFilters] = useState<Filters>(EMPTY_FILTERS)
   const [saving, setSaving] = useState(false)
 
   const { from, to } = monthBounds(month)
@@ -136,7 +140,25 @@ export default function UpdRegistryClient() {
     }
   }
 
+  // Фильтр реестра: итог пересчитывается по видимым строкам, иначе в подвале одна сумма,
+  // а в таблице другая. Выгрузка остаётся за месяц целиком — её читает книга продаж.
+  const regFiltered = applyFilters(data?.rows ?? [], filters, r => ({
+    text: [r.number, r.buyer_name, r.buyer_inn, r.buyer_kpp, r.order_number, r.b2b_order_id],
+    amount: Number(r.sum_inc_vat),
+    status: data?.downloads == null ? undefined : (r.id != null && data.downloads[r.id]?.client ? 'took' : 'untaken'),
+    date: r.doc_date,
+  }))
+  const regActive = filtersActive(filters)
+  const regRows = regFiltered.rows
+  const regTotals = regActive ? updRegistryTotals(regRows) : data?.totals ?? null
+
   const q = data?.queue ?? null
+  const queueFiltered = applyFilters(q?.rows ?? [], queueFilters, r => ({
+    text: [r.ref, r.client],
+    amount: Number(r.total),
+    date: r.shippedDay,
+  }))
+
   const exportHref = (format: 'csv' | 'xlsx') => `/api/accounting/upd?from=${from}&to=${to}&format=${format}`
 
   return (
@@ -247,6 +269,14 @@ export default function UpdRegistryClient() {
               {data.pendingSql ? 'Реестр появится после SQL владельца.' : `За ${monthTitle(month)} УПД из приложения не выдавались.`}
             </p>
           ) : data && (
+            <>
+            <div className="mt-3">
+              <ListFilters value={filters} onChange={setFilters}
+                statuses={data.downloads == null ? undefined : [{ value: 'took', label: 'клиент забрал' }, { value: 'untaken', label: 'не забрал' }]}
+                placeholder="Покупатель, ИНН, № УПД, № заказа"
+                shown={regRows.length} total={data.rows.length} unknown={regFiltered.unknown}
+                unknownLabel="нет статуса или даты" />
+            </div>
             <div className="mt-3 -mx-4 sm:mx-0 overflow-x-auto">
               <table className="w-full min-w-[760px] text-[13px]">
                 <thead>
@@ -264,7 +294,7 @@ export default function UpdRegistryClient() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.map(r => (
+                  {regRows.map(r => (
                     <tr key={`${r.year}-${r.number}`} className="border-b border-[#f0f0ec] align-top">
                       <td className="py-2 pl-4 sm:pl-0 pr-2 font-semibold text-[#111110] tabular-nums">{r.number}</td>
                       <td className="py-2 pr-2 tabular-nums">{fmtDay(r.doc_date)}</td>
@@ -282,21 +312,25 @@ export default function UpdRegistryClient() {
                     </tr>
                   ))}
                 </tbody>
-                {data.totals && (
+                {regTotals && (
                   <tfoot>
                     <tr className="font-semibold text-[#111110]">
                       <td colSpan={4} className="py-2 pl-4 sm:pl-0 pr-2">
-                        Итого: {data.totals.count} УПД{untakenCount(data) != null ? ` · не забрали клиенты: ${untakenCount(data)}` : ''}
+                        {regActive ? 'По фильтру' : 'Итого'}: {regTotals.count} УПД{untakenCount(data, regRows) != null ? ` · не забрали клиенты: ${untakenCount(data, regRows)}` : ''}
                       </td>
-                      <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(data.totals.sumNoVat)}</td>
-                      <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(data.totals.vat)}</td>
-                      <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(data.totals.sumIncVat)}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(regTotals.sumNoVat)}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(regTotals.vat)}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">{money2(regTotals.sumIncVat)}</td>
                       <td colSpan={3} />
                     </tr>
                   </tfoot>
                 )}
               </table>
             </div>
+            {regActive && regRows.length === 0 && (
+              <p className="text-[13px] text-[#6b6b66] mt-3">Под фильтр не подошёл ни один УПД этого месяца.</p>
+            )}
+            </>
           )}
         </section>
 
@@ -310,8 +344,15 @@ export default function UpdRegistryClient() {
             {q.rows.length === 0 ? (
               <p className="text-[13px] text-[#6b6b66] mt-3">Все отгрузки с ИНН закрыты УПД.</p>
             ) : (
+              <>
+              <div className="mt-3">
+                <ListFilters value={queueFilters} onChange={setQueueFilters}
+                  placeholder="Клиент, № заказа"
+                  shown={queueFiltered.rows.length} total={q.rows.length} unknown={queueFiltered.unknown}
+                  unknownLabel="нет суммы или даты отгрузки" />
+              </div>
               <ul className="mt-3 divide-y divide-[#f0f0ec]">
-                {q.rows.map(r => (
+                {queueFiltered.rows.map(r => (
                   <li key={r.id} className="py-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[13px]">
                     <span className="font-semibold text-[#111110] tabular-nums">{r.ref}</span>
                     <span className="text-[#111110]">{r.client}</span>
@@ -321,6 +362,10 @@ export default function UpdRegistryClient() {
                   </li>
                 ))}
               </ul>
+              {filtersActive(queueFilters) && queueFiltered.rows.length === 0 && (
+                <p className="text-[13px] text-[#6b6b66] mt-3">Под фильтр не подошёл ни один заказ из ожидающих.</p>
+              )}
+              </>
             )}
             {(q.noInn > 0 || q.undated > 0) && (
               <p className="text-[12px] text-[#6b6b66] mt-3">

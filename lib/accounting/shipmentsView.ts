@@ -233,3 +233,39 @@ export function periodTotals(shipments: ViewShipment[]) {
     ordersWithoutAmount: shipments.reduce((s, x) => s + x.ordersWithoutAmount, 0),
   }
 }
+
+/**
+ * Пересчёт отгрузки по подмножеству заказов — для фильтров на экране (09.12.2026).
+ * Шапка отгрузки не должна называть сумму и число заказов, которых в списке не видно:
+ * отфильтрованный список с итогом «как было» — это две разные цифры об одном.
+ */
+export function recountShipment(s: ViewShipment, orders: ViewOrder[]): ViewShipment {
+  const withAmount = orders.filter(o => o.amount != null)
+  const weights = orders.map(o => o.weightKg).filter((v): v is number => v != null)
+  return {
+    ...s,
+    orders,
+    ordersCount: orders.length,
+    pieces: orders.reduce((n, o) => n + o.pieces, 0),
+    piecesKnown: orders.some(o => o.linesKnown),
+    weightKg: weights.length ? Math.round(weights.reduce((n, v) => n + v, 0) * 10) / 10 : null,
+    amount: withAmount.length ? Math.round(withAmount.reduce((n, o) => n + (o.amount as number), 0) * 100) / 100 : null,
+    ordersWithoutAmount: orders.length - withAmount.length,
+  }
+}
+
+/** Ключ состояния заказа в отгрузке — им фильтруют список и по нему же он подписан. */
+export function orderStateKey(o: ViewOrder): string {
+  if (o.cash) return 'cash'
+  if (o.paid == null || o.paid <= 0) return 'unpaid'
+  if (o.orderTotal != null && o.paid + 1 < o.orderTotal) return 'partial'
+  return o.upd ? 'paid_upd' : 'paid_no_upd'
+}
+
+export const ORDER_STATE_OPTIONS = [
+  { value: 'unpaid', label: 'не оплачен' },
+  { value: 'partial', label: 'оплачен частично' },
+  { value: 'paid_no_upd', label: 'оплачен, УПД не выписан' },
+  { value: 'paid_upd', label: 'оплачен, УПД выписан' },
+  { value: 'cash', label: 'наличными (УПД не нужен)' },
+]
