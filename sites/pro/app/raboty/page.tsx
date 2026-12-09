@@ -7,7 +7,7 @@ import { worksOf } from "@/content/photos";
 import { breadcrumbSchema, pageMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 
-const TITLE = "Наши работы: стеклянные душевые перегородки в Москве — фото объектов | MGLASS";
+const TITLE = "Фото работ: стеклянные душевые перегородки в Москве | MGLASS";
 const DESCRIPTION = `Фото душевых перегородок, которые мы изготовили и установили: без поддона (walk-in), двери в нишу, угловые и шторки на ванну. ${SITE.serviceArea}, закалённое стекло 8 мм.`;
 
 export const metadata = pageMetadata({ path: "/raboty", title: TITLE, description: DESCRIPTION });

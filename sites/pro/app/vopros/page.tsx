@@ -5,7 +5,7 @@ import { FAQ_GROUPS } from "@/content/pages";
 import { TOPIC_LINKS } from "@/content/landings";
 import { breadcrumbSchema, faqSchema, pageMetadata } from "@/lib/seo";
 
-const TITLE = "Вопросы о душевых перегородках из стекла: цены, стекло, монтаж, уход | MGLASS";
+const TITLE = "Вопросы о стеклянных душевых перегородках: цены, монтаж, уход | MGLASS";
 const DESCRIPTION = "Короткие ответы на частые вопросы о стеклянных душевых перегородках: сколько стоят, какое стекло выбрать, как проходит замер и монтаж, какая гарантия и как ухаживать за стеклом.";
 
 export const metadata = pageMetadata({ path: "/vopros", title: TITLE, description: DESCRIPTION });

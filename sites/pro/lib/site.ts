@@ -88,6 +88,16 @@ export const FACTS = {
     source: "контакты mglass.pro + карточка «MGlass.ru» на Яндекс Картах (org 160929264216)",
     confirmed: true,
   },
+  // Внешние профили компании — в sameAs разметки Organization: нейросети и поиск склеивают
+  // компанию по одинаковым названию, адресу и телефону на разных площадках (маршрут SEO/GEO, С6).
+  // Видимой ссылкой на сайте — после обновления карточки 2ГИС (там старый номер и рубрика «Перегородки»).
+  profiles: {
+    value: {
+      twoGis: "https://2gis.ru/mytishchi/firm/70000001093964296",
+    },
+    source: "2ГИС, карточка «Mglass. ru», открыта 09.12.2026: адрес 1-й Силикатный пер., 12Б/1, Мытищи совпал, телефон — рабочий мобильный менеджера (docs/LEAD_DAY_NOTES_ROUTE.md); «да» владельца на профили на сайтах 09.12.2026",
+    confirmed: true,
+  },
   // Номер 925 подключён к CRM через Wazzup (WhatsApp «MGlass 1», Telegram, MAX). Готовый текст
   // «Пишу с сайта mglass.pro» — по нему CRM узнаёт источник сделки (распознавание — PR 1394).
   messengers: {
@@ -125,6 +135,7 @@ export const SITE = {
   hours: FACTS.hours.value,
   address: FACTS.address.value,
   messengers: FACTS.messengers.value,
+  profiles: FACTS.profiles.value,
   // Счётчик заказов за год — из «Продаж M-Glass» (crm_sales), обновляется раз в неделю
   // скриптом scripts/site-pro-stats.ts в mglass-app. Руками не правится.
   stats: STATS,
@@ -154,7 +165,7 @@ export const SITE = {
   // Цены «от» считает движок душевых приложения (content/prices.generated.ts).
   // «Да» владельца на цены квиза и тексты — 08.12.2026 вечером, вместе с переключением домена.
   pricesApproved: true,
-  contentUpdated: "2026-12-09",
+  contentUpdated: "2026-12-10",
 };
 
 export function unconfirmedFacts(): string[] {
