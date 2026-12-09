@@ -45,6 +45,8 @@ export type AgentDef = {
   cronJob?: string
   /** Чьи функции агент забрал при чистке дублей. */
   absorbed?: string
+  /** Расписание агента Claude Code (облачная задача по расписанию, не крон Vercel) — для карточки. */
+  schedule?: string
 }
 
 export const AGENTS: AgentDef[] = [
@@ -259,6 +261,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'docs/CRM_LEVELS.md, отчёт в приложение (scripts/agent-report.mjs)',
       check: 'npx vitest run __tests__/crm + ревьюер инвариантов',
     },
+    schedule: 'Каждый день в 07:37 МСК — утренний обход (облачная задача «Агент CRM — утренний обход»)',
     status: 'agent_settings',
   },
   {
@@ -285,6 +288,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'scripts/evals/ivan/cases.jsonl — растущий набор случаев',
       check: 'жёсткие правила проверяет код (scripts/evals/ivan/grade.ts)',
     },
+    schedule: 'Каждый день в 07:55 МСК — разбор черновиков Ивана за сутки (облачная задача «Контролёр Ивана — день»)',
     status: 'agent_settings',
   },
   {
@@ -298,6 +302,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'content/marketing/objects/<slug>/card.md (docs/marketing/HANDOFF.md)',
       check: 'проверка get_text: в чертеже нет имени, адреса, телефона',
     },
+    schedule: 'Пробный запуск 09.12 — изучение: что нужно для работы. Дальше — по вызову',
     status: 'agent_settings',
   },
   {
@@ -363,6 +368,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'экран /marketing',
       check: 'тесты channels.ts на каждый новый признак канала',
     },
+    schedule: 'По будням в 07:43 МСК — заявки по каналам, выводы и рекомендации; по понедельникам — итог недели',
     status: 'agent_settings',
   },
   {
@@ -376,6 +382,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'отчёт в приложение (scripts/agent-report.mjs)',
       check: 'в поиске + исключённые = карта сайта',
     },
+    schedule: 'По понедельникам в 07:49 МСК — карты сайтов, страницы, входы с поиска',
     status: 'agent_settings',
   },
   {
@@ -389,6 +396,7 @@ export const AGENTS: AgentDef[] = [
       memory: 'план недели в отчёте (scripts/agent-report.mjs plan)',
       check: 'план утверждает владелец',
     },
+    schedule: 'По понедельникам в 08:13 МСК — план недели по отчётам аналитика и SEO',
     status: 'agent_settings',
   },
 ]
