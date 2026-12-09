@@ -138,9 +138,9 @@ describe('обещания в текстах объявлений', () => {
 
 describe('цена целевого действия', () => {
   it('ручной режим пишется двумя тегами', () => {
-    const xml = buildFeed([ad({ promo: { mode: 'Manual', options: '|8|100' } })])
+    const xml = buildFeed([ad({ promo: { mode: 'Manual', options: 'Москва|8|100' } })])
     expect(xml).toContain('<Promo>Manual</Promo>')
-    expect(xml).toContain('<PromoManualOptions>|8|100</PromoManualOptions>')
+    expect(xml).toContain('<PromoManualOptions>Москва|8|100</PromoManualOptions>')
   })
 
   it('автоматический режим пишет свой тег', () => {
@@ -163,12 +163,23 @@ describe('цена целевого действия', () => {
   })
 
   it('дробная цена не проходит — Авито берёт только целые', () => {
-    expect(validateAd(ad({ promo: { mode: 'Manual', options: '|8.5|100' } })))
+    expect(validateAd(ad({ promo: { mode: 'Manual', options: 'Москва|8.5|100' } })))
       .toContain('цена целевого действия не целое число')
   })
 
   it('ставка фида задана с лимитом', () => {
     expect(validateAd(ad({ promo: PROMO }))).toEqual([])
+  })
+
+  it('пустой регион не проходит проверку', () => {
+    expect(validateAd(ad({ promo: { mode: 'Manual', options: '|8|100' } })).join(' '))
+      .toContain('без региона')
+  })
+
+  it('регион в ставке заполнен — пустой Авито отклоняет ошибкой 1706', () => {
+    // Отчёт автозагрузки 648443568 от 08.12.2026: «|8|100» без региона — «Не до конца
+    // заполнен параметр PromoManualOption», ставка не работала.
+    expect(PROMO.options.split('|')[0]).not.toBe('')
   })
 })
 
