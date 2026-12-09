@@ -74,7 +74,10 @@ export function validateAd(ad: FeedAd): string[] {
       if (parts.length !== 3) {
         errors.push(`PromoManualOptions должен быть «Регион|Цена|Лимит»: ${ad.promo.options}`)
       } else {
-        const [, priceRaw, limitRaw] = parts
+        const [regionRaw, priceRaw, limitRaw] = parts
+        // Пустой регион Авито считает незаполненным параметром (ошибка 1706) везде, где
+        // в категории регион вообще можно указать — то есть во всех наших рубриках.
+        if (!regionRaw.trim()) errors.push('PromoManualOptions без региона: Авито отклонит ставку (1706)')
         const price = Number(priceRaw)
         const limit = Number(limitRaw)
         if (!/^\d+$/.test(priceRaw)) errors.push('цена целевого действия не целое число')
