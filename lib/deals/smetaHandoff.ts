@@ -74,6 +74,7 @@ export type SmetaLineInput = {
   amount: number            // ₽ как платим
   group?: Group             // монтаж и доставка — свои группы
   own?: boolean             // своя операция цеха на окладе: видна, но не переменная
+  defectIncluded?: boolean  // брак уже в цене (изделие у ООО, factory_cost): второй раз не считаем
   how?: string
 }
 
@@ -109,7 +110,7 @@ export function priceDealLines(
 
   const targetPct = rates.margin.target.product
   const minPct = rates.margin.min
-  const core: CostLine[] = lines.map((l, i) => ({ key: `l${i}`, label: l.label, group: l.group ?? 'product', amount: l.amount, own: l.own, how: l.how }))
+  const core: CostLine[] = lines.map((l, i) => ({ key: `l${i}`, label: l.label, group: l.group ?? 'product', amount: l.amount, own: l.own, defectIncluded: l.defectIncluded, how: l.how }))
   const est = estimate({
     entity: 'ip', tax: rates.tax, lines: core, percents: rates.percents, defectPct: rates.defectPct,
     margin: { target: { product: targetPct, install: targetPct, delivery: targetPct }, min: minPct, floor: rates.margin.floor },
@@ -118,7 +119,8 @@ export function priceDealLines(
   // Брак — доля переменных изделий; раскладываем на позиции-изделия пропорционально.
   const defect = est.lines.find(l => l.key === 'defect')?.amount ?? 0
   const variable = lines.filter(l => !l.own)
-  const productTotal = variable.filter(l => (l.group ?? 'product') === 'product').reduce((s, l) => s + l.amount, 0)
+  const takesDefect = (l: SmetaLineInput) => (l.group ?? 'product') === 'product' && !l.defectIncluded
+  const productTotal = variable.filter(takesDefect).reduce((s, l) => s + l.amount, 0)
 
   // Позиции в порядке первого упоминания. У ИП входного НДС нет: costNet = сумме строк.
   const order: string[] = []
@@ -127,7 +129,7 @@ export function priceDealLines(
     if (!byItem.has(l.item)) { order.push(l.item); byItem.set(l.item, { cost: 0, group: l.group ?? 'product' }) }
     const it = byItem.get(l.item)!
     it.cost += l.amount
-    if ((l.group ?? 'product') === 'product') it.cost += productTotal > 0 ? defect * l.amount / productTotal : 0
+    if (takesDefect(l)) it.cost += productTotal > 0 ? defect * l.amount / productTotal : 0
     // Позиция с изделием — изделие; монтаж/доставка только если вся позиция из них.
     if ((l.group ?? 'product') === 'product') it.group = 'product'
   }

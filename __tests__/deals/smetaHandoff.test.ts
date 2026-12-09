@@ -75,6 +75,16 @@ describe('смета сметчика по сделке — цену счита�
     expect(s.items[1].sum).toBe(noDefect.items[1].sum)
     expect(s.items[0].sum).toBeGreaterThan(noDefect.items[0].sum)
   })
+  it('изделие у ООО (defect_included): брак второй раз не начисляется', () => {
+    const ooo: SmetaLineInput[] = [{ item: 'Зеркало 800×1000', label: 'Изделие у ООО (B2B −20%)', amount: 5000, defectIncluded: true }]
+    const a = priceDealLines(ooo, IP_RATES)
+    const b = priceDealLines(ooo, { ...IP_RATES, defectPct: 0 })
+    expect(a.items[0].sum).toBe(b.items[0].sum)
+    expect(a.estimate.lines.some(l => l.key === 'defect')).toBe(false)
+    // В смешанной смете брак — только на свои закупки.
+    const mixed = priceDealLines([...ooo, { item: 'Зеркало 800×1000', label: 'Кронштейн', amount: 1000 }], IP_RATES)
+    expect(mixed.estimate.lines.find(l => l.key === 'defect')?.amount).toBe(Math.round(1000 * IP_RATES.defectPct! / 100))
+  })
   it('своя операция цеха видна, но в цену не идёт', () => {
     const withOwn = priceDealLines([...lines, { item: SHOWER, label: 'Кромка (цех)', amount: 4000, own: true }], IP_RATES)
     expect(withOwn.priceTarget).toBe(s.priceTarget)
