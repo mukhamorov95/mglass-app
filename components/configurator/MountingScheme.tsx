@@ -21,7 +21,7 @@ const HW_LABEL: Record<string, string> = {
 }
 const ROLE_LABEL: Record<string, string> = { fixed: 'Неподвижное стекло', door: 'Дверь', return: 'Боковое стекло' }
 
-export function schemeData(a: Assembly) {
+export function schemeData(a: Assembly, handleShape?: string) {
   // Нумерация как на листе конструктора: слева направо по плану.
   const segs: Seg[] = a.glass.map(g => {
     const d = dirOf(g.rotY), L = g.size[0] / 2
@@ -33,7 +33,7 @@ export function schemeData(a: Assembly) {
   for (const h of a.hardware) if (!h.mirrorOf) count[h.model] = (count[h.model] ?? 0) + 1
   const legend = [
     ...segs.slice().sort((p, q) => p.n - q.n).map(s => `${s.n} — ${ROLE_LABEL[s.role] ?? 'Стекло'}, ${r(s.w)} мм`),
-    ...Object.entries(count).map(([m, q]) => `${HW_LABEL[m] ?? m} — ${q} шт.`),
+    ...Object.entries(count).map(([m, q]) => `${m === 'sd210' && handleShape === 'handle-knob' ? 'Ручка-кноб' : HW_LABEL[m] ?? m} — ${q} шт.`),
     ...(a.metal.some(m => m.kind === 'rail') ? ['Штанга-стабилизатор 30×10'] : []),
     ...(a.metal.some(m => m.kind === 'profile' || m.kind === 'post') ? ['Профиль П-образный по стене и полу'] : []),
     ...(a.glass.some(g => g.role === 'door') ? ['Уплотнители: магнитный и нижний'] : []),
@@ -49,7 +49,7 @@ export function MountingScheme({ model, dims, thickness, variant, finishHex, cho
   // схема строит без паспортов, чтобы знак стоял на кромке, а не в центре детали.
   const a = useMemo(() => buildFromModel(model, dims, thickness, false, {}, variant ?? {}), [model, dims, thickness, variant])
   const handleShape = choice?.handle ?? 'handle-bar'
-  const { segs, legend } = useMemo(() => schemeData(a), [a])
+  const { segs, legend } = useMemo(() => schemeData(a, handleShape), [a, handleShape])
   const hw = finishHex
   const W = a.niche.w, D = a.niche.depth, H = Math.max(...a.glass.map(g => g.pos[1] + g.size[1] / 2), dims.height / MM)
 
