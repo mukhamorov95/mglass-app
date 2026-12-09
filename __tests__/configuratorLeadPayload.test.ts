@@ -54,7 +54,7 @@ describe('parseLead — состав из 3D-конструктора', () => {
     glassAreaM2: 4.2, sections: 2,
     choice: { hinge: 'abc-123', 'Bad Role': 'x' }, qtyChoice: { hinge: 3, handle: 99 },
     variant: { mount: 'perp90', glassSpan: 'opening' },
-    priceFrom: 74100,
+    priceFrom: 74100, priceTurnkey: 101900,
   }
 
   it('берёт только белый список: модель, размеры, стекло, цвет, выбор, цену «от»', () => {
@@ -64,9 +64,9 @@ describe('parseLead — состав из 3D-конструктора', () => {
     expect(r.config).toEqual({
       model: 'М7', name: 'Угловая распашная', dims: { width: 1200, width2: 900, height: 2000, doorWidth: 600 }, tier: 'budget',
       glass: { id: 'clear', label: 'Прозрачное М1' }, finish: { id: 'black', label: 'Чёрный матовый' },
-      choice: { hinge: 'abc-123' }, qtyChoice: { hinge: 3 }, variant: { mount: 'perp90' }, priceFrom: 74100,
+      choice: { hinge: 'abc-123' }, qtyChoice: { hinge: 3 }, variant: { mount: 'perp90' }, priceFrom: 74100, priceTurnkey: 101900,
     })
-    expect(r.message).toContain('Душевая: М7 Угловая распашная · 1200×900×2000 мм · Прозрачное М1 · Чёрный матовый · видел «от 74 100 ₽»')
+    expect(r.message).toContain('Душевая: М7 Угловая распашная · 1200×900×2000 мм · Прозрачное М1 · Чёрный матовый · видел: изделие 74 100 ₽, под ключ 101 900 ₽')
     expect(r.row.comment).toContain('Конструктор: М7')
     expect(r.row.source).toBe('configurator-3d')
   })

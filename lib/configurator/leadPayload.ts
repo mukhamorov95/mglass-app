@@ -30,6 +30,7 @@ export type LeadConfig = {
   qtyChoice: Record<string, number>
   variant: { mount?: 'perp90' | 'diag45' | 'stabilizer' | 'ceiling'; profileFrame?: 'partial' | 'perimeter' }
   priceFrom: number | null
+  priceTurnkey: number | null
 }
 
 export type ParsedLead =
@@ -75,10 +76,12 @@ export function parseLeadConfig(raw: unknown): LeadConfig | null {
   const vr = obj(c.variant), variant: LeadConfig['variant'] = {}
   if (MOUNTS.has(String(vr.mount))) variant.mount = vr.mount as LeadConfig['variant']['mount']
   if (vr.profileFrame === 'partial' || vr.profileFrame === 'perimeter') variant.profileFrame = vr.profileFrame
-  const pf = typeof c.priceFrom === 'number' && Number.isFinite(c.priceFrom) && c.priceFrom > 0 && c.priceFrom < 10_000_000 ? Math.round(c.priceFrom) : null
+  const money = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000 ? Math.round(v) : null
+  const pf = money(c.priceFrom)
+  const pt = money(c.priceTurnkey)
   return {
     model: model.code, name: model.name, dims, tier: c.tier === 'premium' ? 'premium' : 'budget',
-    glass, finish, choice, qtyChoice, variant, priceFrom: pf,
+    glass, finish, choice, qtyChoice, variant, priceFrom: pf, priceTurnkey: pt,
   }
 }
 
@@ -88,7 +91,7 @@ export function leadConfigLine(c: LeadConfig): string {
   return [
     `${c.model} ${c.name}`, `${size} мм`, c.glass.label, c.finish.label,
     c.tier === 'premium' ? 'премиум' : null,
-    c.priceFrom ? `видел «от ${rub(c.priceFrom)}»` : null,
+    c.priceFrom ? `видел: изделие ${rub(c.priceFrom)}${c.priceTurnkey ? `, под ключ ${rub(c.priceTurnkey)}` : ''}` : null,
   ].filter(Boolean).join(' · ')
 }
 

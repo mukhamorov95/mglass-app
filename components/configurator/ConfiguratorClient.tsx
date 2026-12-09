@@ -13,7 +13,7 @@ import type { SmetaQuote } from '@/lib/configurator/smetaQuote'
 import type { QuoteAdvice } from '@/lib/configurator/quoteContract'
 import type { KpConfig } from '@/lib/kp/configurator'
 
-type Quote = { full: boolean; price?: KitPriceResult; smeta?: SmetaQuote; advice?: QuoteAdvice[]; total?: number; clientFrom?: number; complete?: boolean }
+type Quote = { full: boolean; price?: KitPriceResult; smeta?: SmetaQuote; advice?: QuoteAdvice[]; total?: number; clientFrom?: number; turnkeyFrom?: number; complete?: boolean }
 
 // Фотографии моделей общие с «Расчётом» менеджера (public/models). Второй набор
 // картинок для сайта разошёлся бы с первым на первой же замене.
@@ -243,7 +243,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
     const id = setTimeout(() => {
       fetch('/api/configurator/quote', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-        body: JSON.stringify({ model: code, dims, thickness: THICKNESS, tier, glassType: glassId, finishId, choice, qtyChoice, variant: mVariant, ...(hingesPerDoor ? { hingesPerDoor } : {}) }),
+        body: JSON.stringify({ model: code, dims, thickness: THICKNESS, tier, glassType: glassId, finishId, choice, qtyChoice, variant: mVariant, withDelivery: false, ...(hingesPerDoor ? { hingesPerDoor } : {}) }),
       }).then(r => (r.ok ? r.json() : null)).then(q => { if (q) setQuote(q) }).catch(() => {})
     }, 250)
     return () => { clearTimeout(id); ctrl.abort() }
@@ -252,7 +252,8 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
   const smeta = quote?.smeta ?? null
   const advice = quote?.advice ?? []
   // Цена клиенту — сметчиком от ИП при цели маржи (решение владельца 08.12.2026).
-  const clientFrom = quote?.clientFrom ?? (smeta?.priceTarget != null ? Math.floor(smeta.priceTarget / 100) * 100 : null)
+  const clientFrom = quote?.clientFrom ?? (smeta?.priceTarget != null ? Math.ceil(smeta.priceTarget / 100) * 100 : null)
+  const turnkeyFrom = quote?.turnkeyFrom ?? null
   const att = doorAttachment(model)
   const rub = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
   const c = model.constraints
@@ -306,7 +307,7 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
       finish: { id: finish.id, label: finish.label },
       glassAreaM2: quantities.glassM2, sections: quantities.sections,
       choice, qtyChoice, variant: mVariant, ...(hingesPerDoor ? { hingesPerDoor } : {}),
-      priceFrom: clientFrom ?? 0,
+      priceFrom: clientFrom ?? 0, priceProduct: clientFrom ?? 0, priceTurnkey: turnkeyFrom ?? 0,
     }
     setLeadForm(f => ({ ...f, sending: true, error: null }))
     try {
@@ -654,15 +655,29 @@ export function ConfiguratorClient({ variant = 'internal', initialModel, initial
 
           {embed ? (
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4">
-              <div className="flex items-baseline justify-between">
-                <span className="text-[13px] text-[#6b6b66]">Цена</span>
-                <span className="text-[22px] font-semibold text-[#111110] font-mono">
-                  {quote?.complete === false ? 'по запросу' : clientFrom != null ? `от ${rub(clientFrom)}` : '…'}
-                </span>
-              </div>
-              <p className="text-[11px] text-[#9a9a95] mt-1">
-                {quote?.complete === false ? 'Точную цену рассчитает менеджер под вашу комплектацию.' : 'Предварительно. Точную цену рассчитает менеджер.'}
-              </p>
+              {quote?.complete === false ? (
+                <>
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-[13px] text-[#6b6b66]">Цена</span>
+                    <span className="text-[22px] font-semibold text-[#111110] font-mono">по запросу</span>
+                  </div>
+                  <p className="text-[11px] text-[#9a9a95] mt-1">Такую комплектацию посчитает менеджер — оставьте телефон.</p>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-[14px] font-medium text-[#111110]">Изделие</span>
+                    <span className="text-[20px] font-semibold text-[#111110] font-mono">{clientFrom != null ? rub(clientFrom) : '…'}</span>
+                  </div>
+                  <p className="text-[12px] text-[#6b6b66]">Стекло, фурнитура и чертёж — ставите сами по нашей схеме</p>
+                  <div className="flex items-baseline justify-between gap-3 mt-3 pt-3 border-t border-[#e4e4e0]">
+                    <span className="text-[14px] font-medium text-[#111110]">Под ключ</span>
+                    <span className="text-[20px] font-semibold text-[#111110] font-mono">{turnkeyFrom != null ? rub(turnkeyFrom) : '…'}</span>
+                  </div>
+                  <p className="text-[12px] text-[#6b6b66]">Плюс замер и монтаж — Москва и область</p>
+                  <p className="text-[11px] text-[#9a9a95] mt-3">Цена для ваших размеров. Доставка отдельно. Окончательную фиксируем после замера.</p>
+                </>
+              )}
             </div>
           ) : price ? (
             <div className="bg-white border border-[#e4e4e0] rounded-xl p-4">
