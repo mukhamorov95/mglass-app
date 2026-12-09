@@ -11,10 +11,11 @@ import { rowEffect, searchInvoices, type OpenInvoice } from '@/lib/accounting/ba
 import { applyFilters, EMPTY_FILTERS, filtersActive, type Filters } from '@/lib/accounting/listFilter'
 import { ListFilters } from './ListFilters'
 import StatementUpload from './StatementUpload'
+import BatchPost from './BatchPost'
 
 type Fund = { id: number; unit: string; fund_class: string; name: string }
 type Subfund = { id: number; fund_id: number; name: string }
-type Suggest = { fund_id: number; subfund_id: number | null; account: string | null; from: 'история' | 'заявка' } | null
+type Suggest = { fund_id: number; subfund_id: number | null; account: string | null; from: 'правило' | 'история' | 'заявка'; rule_id?: number; auto?: boolean } | null
 type RowInvoice = { id: number; no: string; payer: string | null; amount: number; orders: number[]; remainder?: number; paid?: number }
 type Row = {
   id: number; op_date: string; amount: number; direction: 'in' | 'out'
@@ -40,8 +41,8 @@ type PostAnswer = {
 const RUB = (n: number) => Math.round(n).toLocaleString('ru-RU') + ' ₽'
 const DD = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`
 
-export function BankTab({ unit, funds, subfunds, onPosted }: {
-  unit: 'ip' | 'ooo'; funds: Fund[]; subfunds: Subfund[]; onPosted: () => void
+export function BankTab({ unit, funds, subfunds, onPosted, onRules }: {
+  unit: 'ip' | 'ooo'; funds: Fund[]; subfunds: Subfund[]; onPosted: () => void; onRules?: () => void
 }) {
   const [rows, setRows] = useState<Row[]>([])
   const [invoices, setInvoices] = useState<OpenInvoice[]>([])
@@ -146,6 +147,10 @@ export function BankTab({ unit, funds, subfunds, onPosted }: {
   return (
     <div className="space-y-3">
       <StatementUpload onLoaded={() => reload()} />
+
+      {status === 'new' && (
+        <BatchPost unit={unit} onRules={onRules} onDone={() => { reload(); onPosted() }} />
+      )}
 
       <div className="flex bg-[#f0f0ec] rounded-[10px] p-[3px] w-fit">
         {([['new', 'Новые'], ['posted', 'Проведённые'], ['skipped', 'Пропущенные']] as const).map(([k, label]) => (

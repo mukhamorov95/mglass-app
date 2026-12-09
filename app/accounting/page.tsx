@@ -25,6 +25,7 @@ import { confirmDialog, promptDialog } from '@/lib/dialog'
 import { readPaged } from '@/lib/money/paged'
 import { queueCounts, queueTotal, type Count, type QueueSnapshot } from '@/lib/accounting/queue'
 import { ACCOUNTING_GROUPS, groupOfTab, tabItem } from '@/lib/accounting/sections'
+import PostingRulesTab from '@/components/accounting/PostingRulesTab'
 import { MEM_KEYS, safeMonth, safeTab, safeUnit } from '@/lib/accounting/screenMemory'
 import { fundPlan, parsePlan } from '@/lib/accounting/fundPlan'
 import { writeFailure } from '@/lib/rlsWrite'
@@ -62,7 +63,7 @@ const shiftMonth = (ym: string, d: number) => {
 export default function AccountingPage() {
   const sb = createClient()
   // Стартовая вкладка — «Ждут действия»: бухгалтер входит в свою очередь, а не в ОДДС.
-  const [tab, setTab] = useState<'queue' | 'odds' | 'finweek' | 'entry' | 'unposted' | 'bank' | 'payroll' | 'taxes' | 'partners' | 'docs' | 'audit' | 'requests' | 'committee' | 'notes'>('queue')
+  const [tab, setTab] = useState<'queue' | 'odds' | 'finweek' | 'entry' | 'unposted' | 'bank' | 'rules' | 'payroll' | 'taxes' | 'partners' | 'docs' | 'audit' | 'requests' | 'committee' | 'notes'>('queue')
   const [queue, setQueue] = useState<QueueSnapshot | null>(null)
   const [queueErr, setQueueErr] = useState<string | null>(null)
   const [queueLoading, setQueueLoading] = useState(true)
@@ -728,8 +729,10 @@ export default function AccountingPage() {
             onPosted={() => { reloadData(); reloadQueue() }} />
         )}
         {tab === 'bank' && !isBuyer && (
-          <BankTab unit={unit} funds={funds} subfunds={subfunds} onPosted={() => { reloadData(); reloadQueue() }} />
+          <BankTab unit={unit} funds={funds} subfunds={subfunds}
+            onPosted={() => { reloadData(); reloadQueue() }} onRules={() => setTab('rules')} />
         )}
+        {tab === 'rules' && !isBuyer && <PostingRulesTab unit={unit} />}
         {tab === 'payroll' && !isBuyer && (
           <PayrollTab unit={unit} month={month} onChanged={reloadData} />
         )}
