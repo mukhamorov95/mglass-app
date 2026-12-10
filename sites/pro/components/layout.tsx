@@ -201,8 +201,8 @@ export function MobileActionBar() {
           </div>
         </details>
       )}
-      <a href="#zayavka" className="flex min-h-12 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
-        Рассчитать
+      <a href="/#zayavka" data-mg-callback="" className="flex min-h-12 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
+        Перезвоните
       </a>
     </div>
   );
