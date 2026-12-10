@@ -1,9 +1,8 @@
-import { after, NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { requireDealActor, canSeeDeal } from '@/lib/b2c/dealScope'
 import { ESTIMATE_COLS, answerSmetaQuestions, requestSmeta } from '@/lib/deals/smetaServer'
 import { SmetaInputError } from '@/lib/deals/smetaHandoff'
-import { fireSmetchik } from '@/lib/deals/smetchikFire'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,9 +12,7 @@ export const dynamic = 'force-dynamic'
 //          в КП — только позиции и цены (kpContentFromSmeta), сделку клиент не открывает.
 //   POST  — «Передать сметчику»: пакет сделки из CRM + проверка, чего не хватает.
 //   PATCH — ответы менеджера на вопросы сметчика { answers: { <номер вопроса>: текст } }.
-// Смету по строкам отдаёт сметчик через коннектор Claude (lib/mcp/tools.ts → smeta_estimate).
-// Заявка и полные ответы сразу запускают сметчика — задачу «Сметчик» в Claude владельца
-// (lib/deals/smetchikFire.ts, подписка без кредитов API); не запустился — подберёт расписание.
+// Заявка хранится в CRM до захвата отдельным фоновым сметчиком.
 
 const COST_ROLES = new Set(['admin', 'ceo', 'commercial', 'cfo', 'manager', 'buyer'])
 
@@ -50,12 +47,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await guard((await params).id)
   if (g instanceof NextResponse) return g
-  const body = await req.json().catch(() => ({})) as { note?: unknown }
+  const body = await req.json().catch(() => ({})) as { note?: unknown; requestKey?: unknown }
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 1000) : null
+  const key = body.requestKey ?? null
+  if (key !== null && (typeof key !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key))) {
+    return NextResponse.json({ error: 'Некорректный ключ заявки' }, { status: 400 })
+  }
   try {
-    const r = await requestSmeta(g.svc, g.dealId, { id: g.actor.userId, name: g.actor.name }, note)
-    const est = r.estimate as { id: number }
-    after(() => fireSmetchik(createServiceClient(), est.id, g.dealId).then(() => undefined, () => undefined))
+    const r = await requestSmeta(g.svc, g.dealId, { id: g.actor.userId, name: g.actor.name }, note, key as string | null)
     return NextResponse.json({ estimate: { ...(r.estimate as Record<string, unknown>), cost: undefined, lines: undefined }, missing: r.missing })
   } catch (e) {
     const msg = (e as Error).message
@@ -77,8 +76,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   try {
     const e = await answerSmetaQuestions(g.svc, g.dealId, answers, g.actor.name)
     // На все вопросы ответили — заявка снова в очереди, сметчик считает дальше.
-    const est = e as { id: number; status: string }
-    if (est.status === 'requested') after(() => fireSmetchik(createServiceClient(), est.id, g.dealId).then(() => undefined, () => undefined))
     return NextResponse.json({ estimate: { ...(e as Record<string, unknown>), cost: undefined, lines: undefined } })
   } catch (e) {
     const msg = (e as Error).message
