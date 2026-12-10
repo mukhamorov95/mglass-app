@@ -223,7 +223,7 @@ function quotesRange(text: string, r: PriceRange): boolean {
 export async function runAvitoManager(
   history: DialogMsg[],
   known: LeadKnown,
-  opts: { examples?: ManagerExample[]; knowledge?: string; flags?: LeadFlags; priceRange?: PriceRange | null; context?: string | null } = {},
+  opts: { shadowQualification?: boolean; examples?: ManagerExample[]; knowledge?: string; flags?: LeadFlags; priceRange?: PriceRange | null; context?: string | null } = {},
 ): Promise<ManagerTurn> {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const lastClient = [...history].reverse().find(m => m.from === 'client')?.text ?? ''
@@ -257,6 +257,13 @@ export async function runAvitoManager(
 
   const messages: Anthropic.MessageParam[] = mergeClientBurst(history)
     .map(m => ({ role: m.from === 'client' ? 'user' as const : 'assistant' as const, content: m.text }))
+
+  if (opts.shadowQualification && messages.at(-1)?.role === 'assistant') {
+    messages.push({
+      role: 'user',
+      content: 'Служебное задание теневой квалификации. Извлеки данные из переписки выше и верни результат через respond. Это задание не является сообщением клиента.',
+    })
+  }
 
   const res = await anthropic.messages.create({
     model: MODEL,
