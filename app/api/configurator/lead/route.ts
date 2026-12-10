@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { sendMessage, type InlineKeyboard } from '@/lib/telegram'
 import { withCors, corsPreflight } from '@/lib/configurator/cors'
 import { parseLead } from '@/lib/configurator/leadPayload'
-import { dealForLead, isCallbackLead } from '@/lib/configurator/leadDeal'
+import { linkSiteLead, isCallbackLead } from '@/lib/configurator/leadDeal'
 import { startCallback, type CallbackStatus } from '@/lib/contactWidget/startCallback'
 import { appUrl } from '@/lib/appUrl'
 
@@ -62,11 +62,8 @@ export async function POST(req: NextRequest) {
     else leadId = Number(data.id)
     // Каждая заявка с сайта заводит сделку у нас (3D — решение 11 от 02.10, остальные — 09.12).
     if (leadId) {
-      deal = await dealForLead(svc, parsed.row)
-      if (deal) {
-        const { error: linkErr } = await svc.from('site_leads').update({ deal_id: deal.dealId }).eq('id', leadId).select('id')
-        if (linkErr) console.error('[configurator/lead] site_leads link:', linkErr.message)
-      }
+      try { deal = await linkSiteLead(svc, leadId, parsed.row) }
+      catch { console.error('[configurator/lead] CRM delivery failed', { leadId }) }
     }
     // «Перезвоните мне» (В2): звоним до уведомления — клиент ждёт звонка, а не сообщения владельцу.
     if (isCallbackLead(parsed.row.source)) callback = await startCallback(svc, parsed.row.phone, deal?.dealId ?? null)
@@ -76,12 +73,13 @@ export async function POST(req: NextRequest) {
 
   const keyboard: InlineKeyboard = []
   if (parsed.config && leadId) keyboard.push([{ text: 'Открыть расчёт', url: appUrl(`/calculator/build?lead=${leadId}`) }])
-  if (deal) keyboard.push([{ text: deal.created ? `Сделка №${deal.dealId}` : `Сделка №${deal.dealId} (клиент уже был)`, url: appUrl(`/deal/${deal.dealId}`) }])
+  if (deal) keyboard.push([{ text: deal.created ? `Сделка №${deal.dealId}` : `Сделка №${deal.dealId} (клиент уже был)`, url: appUrl(`/crm/deal/${deal.dealId}`) }])
   const callbackLine = callback?.status === 'calling' ? '\n☎️ АТС уже соединяет менеджера с клиентом'
     : callback?.status === 'failed' ? '\n⚠️ АТС не смогла позвонить — перезвоните вручную'
     : callback?.status === 'closed' ? `\n🌙 Вне рабочего времени — клиенту обещано: ${callback.label ?? 'в рабочее время'}` : ''
-  await notifyOwners(parsed.message + callbackLine, keyboard.length ? keyboard : undefined)
+  await notifyOwners(parsed.message + callbackLine + (deal ? '' : '\n⚠️ Заявка не привязана к сделке CRM'), keyboard.length ? keyboard : undefined)
 
+  if (!leadId) return withCors({ error: 'Не удалось сохранить заявку. Попробуйте позже.' }, { status: 503 })
   return withCors(callback ? { ok: true, callback } : { ok: true })
 }
 

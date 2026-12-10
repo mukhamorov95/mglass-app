@@ -1,5 +1,6 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { FIRST_STAGE } from '@/lib/crmStages'
 import { phoneKey } from '@/lib/b2c/phoneKey'
 import { syncNextContact } from '@/lib/crm/dealTasksSync'
 
@@ -8,6 +9,7 @@ import { syncNextContact } from '@/lib/crm/dealTasksSync'
 // решение владельца 09.12 («заявки квиза — к нам в CRM»). Телефон уже есть в живой сделке
 // приложения — вторую не заводим: повторное обращение ложится в последнюю сделку заметкой.
 const LABELS: Record<string, string> = {
+  envybox: 'Сайт · Envybox',
   'configurator-3d': 'Сайт · 3D-конструктор',
   'site-pro': 'Сайт mglass.pro · квиз',
   'widget-zerkala': 'Сайт зеркал · «Перезвоните мне»',
@@ -43,7 +45,7 @@ export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ de
 
   const now = new Date().toISOString()
   const { data, error } = await svc.from('deals').insert({
-    client_name: lead.name || null,
+    client_name: lead.name.trim(),
     phone: lead.phone,
     phone_key: pk,
     title: isCallbackLead(lead.source) ? 'Просят перезвонить — заявка с сайта' : lead.source === 'site-pro' ? 'Заявка с mglass.pro' : 'Заявка с сайта',
@@ -52,6 +54,7 @@ export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ de
     system_of_record: 'app',
     segment: 'b2c',
     contact_id: contactId,
+    stage: FIRST_STAGE,
     stage_changed_at: now,
     created_by_name: label,
   }).select('id').single()
@@ -68,4 +71,12 @@ export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ de
   for (const w of writes) if (w.error) console.error('[configurator/lead] deal extras:', w.error.message)
   await syncNextContact(svc, id)
   return { dealId: id, created: true }
+}
+
+export async function linkSiteLead(svc: SupabaseClient, leadId: number, lead: Lead) {
+  const deal = await dealForLead(svc, lead)
+  if (!deal) throw new Error('deal_not_created')
+  const { error } = await svc.from('site_leads').update({ deal_id: deal.dealId }).eq('id', leadId).select('id').single()
+  if (error) throw new Error('lead_not_linked')
+  return deal
 }

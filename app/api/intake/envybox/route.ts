@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
+import { linkSiteLead } from '@/lib/configurator/leadDeal'
 import { bodyToObject, parseEnvybox } from '@/lib/crm/envybox'
 
 // Э1 розничной CRM: заявки Envybox приходят к нам, а не только в amoCRM. Адрес вебхука
@@ -32,8 +33,12 @@ export async function POST(req: Request) {
   if (!lead) {
     status = 'failed'; error = 'no_phone'
   } else {
-    const { error: insErr } = await sb.from('site_leads').insert(lead)
-    if (insErr) { status = 'failed'; error = insErr.message.slice(0, 500) }
+    const { data: row, error: insErr } = await sb.from('site_leads').insert(lead).select('id').single()
+    if (insErr || !row) { status = 'failed'; error = 'lead_not_saved' }
+    else {
+      try { await linkSiteLead(sb, row.id, lead) }
+      catch { status = 'failed'; error = 'deal_not_linked' }
+    }
   }
   await sb.from('inbound_events').update({ status, error, processed_at: new Date().toISOString() }).eq('id', event.id)
   // Пакет в журнале: даже неразобранную заявку поднимем оттуда, поэтому провайдеру — 200.
