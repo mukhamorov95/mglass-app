@@ -1,5 +1,6 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { assignSiteDeal } from '@/lib/crm/siteDealOwner'
 import { FIRST_STAGE } from '@/lib/crmStages'
 import { phoneKey } from '@/lib/b2c/phoneKey'
 import { syncNextContact } from '@/lib/crm/dealTasksSync'
@@ -33,6 +34,16 @@ export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ de
     if (Number.isFinite(id) && id > 0) {
       const { error } = await svc.from('deal_notes').insert({ deal_id: id, text: `Повторная заявка\n${note}`, author_name: label })
       if (error) console.error('[configurator/lead] repeat note:', error.message)
+      if (isCallbackLead(lead.source)) {
+        const title = 'Перезвонить: клиент оставил номер на сайте'
+        const open = await svc.from('deal_tasks').select('id').eq('deal_id',id).eq('title',title).is('done_at',null).limit(1).maybeSingle()
+        if (open.error) throw open.error
+        if (!open.data) {
+          const task = await svc.from('deal_tasks').insert({deal_id:id,title,kind:'call',due_at:new Date().toISOString(),created_by_name:label})
+          if (task.error) throw task.error
+          await syncNextContact(svc,id)
+        }
+      }
       return { dealId: id, created: false }
     }
   }
@@ -78,5 +89,7 @@ export async function linkSiteLead(svc: SupabaseClient, leadId: number, lead: Le
   if (!deal) throw new Error('deal_not_created')
   const { error } = await svc.from('site_leads').update({ deal_id: deal.dealId }).eq('id', leadId).select('id').single()
   if (error) throw new Error('lead_not_linked')
+  try { await assignSiteDeal(svc, deal.dealId) }
+  catch { console.error('[configurator/lead] assignment pending', { dealId: deal.dealId }) }
   return deal
 }

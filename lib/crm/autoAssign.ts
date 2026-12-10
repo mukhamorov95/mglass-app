@@ -16,7 +16,6 @@ type Cand = { id: number; amo_checked_at: string | null; contact_channels: { kin
 export type AssignResult = { candidates: number; assigned: { contactId: number; owner: string; rule: string }[]; deferred: string | null }
 
 export async function runAutoAssign(sb: SupabaseClient, nowMs = Date.now(), persist = true): Promise<AssignResult> {
-  const nowSec = Math.floor(nowMs / 1000)
   const since = new Date(nowMs - NEW_WINDOW_DAYS * 86_400_000).toISOString()
 
   const { data: raw, error } = await sb.from('contacts')
@@ -35,6 +34,31 @@ export async function runAutoAssign(sb: SupabaseClient, nowMs = Date.now(), pers
   const queue = ready.filter(c => wrote.has(c.id)).slice(0, BATCH)
   if (queue.length === 0) return { candidates: 0, assigned: [], deferred: null }
 
+  const { sellers, log, states } = await loadSellerQueue(sb, nowMs)
+
+  const assigned: AssignResult['assigned'] = []
+  for (const c of queue) {
+    const d = decide({ known: null, sellers: states() })
+    if (d.status !== 'decided') return { candidates: queue.length, assigned, deferred: d.reason }
+    const owner = sellers.find(s => s.id === d.userId)!
+    if (persist) {
+      const { data: upd, error: wErr } = await sb.from('contacts')
+        .update({ owner_user_id: owner.uuid, owner_source: 'auto', updated_at: new Date(nowMs).toISOString() })
+        .eq('id', c.id).is('owner_user_id', null).select('id')
+      if (wErr) throw new Error(`Не закрепить клиента ${c.id}: ${wErr.message}`)
+      if (!upd?.length) continue // успели закрепить руками или amo-кроном
+      const { error: lErr } = await sb.from('contact_assignments')
+        .insert({ contact_id: c.id, owner_user_id: owner.uuid, rule: d.rule, reason: d.reason })
+      if (lErr) throw new Error(`Не записать журнал: ${lErr.message}`)
+    }
+    log.push({ owner_user_id: owner.uuid, assigned_at: new Date(nowMs).toISOString() })
+    assigned.push({ contactId: c.id, owner: owner.name, rule: d.rule })
+  }
+  return { candidates: queue.length, assigned, deferred: null }
+}
+
+export async function loadSellerQueue(sb: SupabaseClient, nowMs: number) {
+  const nowSec = Math.floor(nowMs / 1000)
   const { data: sched, error: sErr } = await sb.from('manager_schedules')
     .select('amo_user_id, name, starts_on, work_from, work_to, work_days').eq('is_seller', true)
   if (sErr) throw new Error(`Не прочитать графики: ${sErr.message}`)
@@ -57,9 +81,7 @@ export async function runAutoAssign(sb: SupabaseClient, nowMs = Date.now(), pers
   if (tErr) throw new Error(`Не прочитать журнал: ${tErr.message}`)
   const log = (today ?? []) as { owner_user_id: string; assigned_at: string }[]
 
-  const assigned: AssignResult['assigned'] = []
-  for (const c of queue) {
-    const states: SellerState[] = sellers.map(s => {
+    const states = (): SellerState[] => sellers.map(s => {
       const sh = shiftState(s, nowSec, nowSec) // «нет в amo с начала смены» здесь не проверяем: клиент не из amo
       const mineLog = log.filter(l => l.owner_user_id === s.uuid)
       const own = people.filter(p => p.owner === s.uuid)
@@ -70,21 +92,5 @@ export async function runAutoAssign(sb: SupabaseClient, nowMs = Date.now(), pers
         lastAssignedAt: mineLog.length ? Math.max(...mineLog.map(l => Date.parse(l.assigned_at) / 1000)) : null,
       }
     })
-    const d = decide({ known: null, sellers: states })
-    if (d.status !== 'decided') return { candidates: queue.length, assigned, deferred: d.reason }
-    const owner = sellers.find(s => s.id === d.userId)!
-    if (persist) {
-      const { data: upd, error: wErr } = await sb.from('contacts')
-        .update({ owner_user_id: owner.uuid, owner_source: 'auto', updated_at: new Date(nowMs).toISOString() })
-        .eq('id', c.id).is('owner_user_id', null).select('id')
-      if (wErr) throw new Error(`Не закрепить клиента ${c.id}: ${wErr.message}`)
-      if (!upd?.length) continue // успели закрепить руками или amo-кроном
-      const { error: lErr } = await sb.from('contact_assignments')
-        .insert({ contact_id: c.id, owner_user_id: owner.uuid, rule: d.rule, reason: d.reason })
-      if (lErr) throw new Error(`Не записать журнал: ${lErr.message}`)
-    }
-    log.push({ owner_user_id: owner.uuid, assigned_at: new Date(nowMs).toISOString() })
-    assigned.push({ contactId: c.id, owner: owner.name, rule: d.rule })
-  }
-  return { candidates: queue.length, assigned, deferred: null }
+  return { sellers, log, states, dayStart }
 }
