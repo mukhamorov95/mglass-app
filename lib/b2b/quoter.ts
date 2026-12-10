@@ -1,4 +1,4 @@
-import { calcItem, effectiveItemTotal, type B2BRates } from '@/lib/b2bCalculator'
+import { calcItem, effectiveItemTotal, type B2BRates, type B2BOrderItem } from '@/lib/b2bCalculator'
 import { discountForMaterial } from './clientPrices'
 import type { B2BMaterial } from '@/lib/types'
 import {
@@ -19,6 +19,7 @@ export type QuoterDeps = {
   materials: B2BMaterial[]
   rates: B2BRates
   /** Скидка клиента. Новому с Авито — ноль; партнёрская ставится отдельно. */
+  onItem?: (item: B2BOrderItem) => void
   discountPercent?: number
 }
 
@@ -145,7 +146,9 @@ export function quote(spec: QuoteSpec, deps: QuoterDeps, selections: Record<numb
       true,                     // минимальная цена строки применяется
       deps.rates,
     )
-    const sum = effectiveItemTotal({ ...item, localId: `q${line.n}` }, discountForMaterial(material, discount))
+    const orderItem = { ...item, localId: `q${line.n}`, clientPriced: !!(material as B2BMaterial & { clientPriced?: boolean }).clientPriced }
+    const sum = effectiveItemTotal(orderItem, discountForMaterial(material, discount))
+    deps.onItem?.(orderItem)
     // Последняя застава: ноль здесь означает, что справочник подвёл, а не что
     // работа бесплатна. Такую «смету» отправлять нельзя ни клиенту, ни менеджеру
     // как цену — заявка уходит человеку.

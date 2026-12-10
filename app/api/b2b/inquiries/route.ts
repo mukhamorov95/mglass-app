@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic'
 // 20261002_b2b_inquiries.sql): владелец видит весь поток, сотрудник — свои и назначенные.
 // Гейт роли здесь тот же, что у страницы: /api не наследует гейт экрана.
 
-const COLS = 'id, created_at, updated_at, source, contact_name, company, phone, request, chat_url, listing, status, answered_at, closed_at, lost_reason, b2b_client_id, b2b_order_id, created_by, assigned_to, avito_chat_id, last_message_at, triage_segment, triage_tier, triage_units, triage_repeat, triage_gaps, triaged_at'
+const COLS = 'id, created_at, updated_at, source, contact_name, company, phone, request, chat_url, listing, status, answered_at, closed_at, lost_reason, b2b_client_id, b2b_order_id, created_by, assigned_to, avito_chat_id, last_message_at, ivan_questions, ivan_quote_id, triage_segment, triage_tier, triage_units, triage_repeat, triage_gaps, triaged_at'
 
 async function gate() {
   const sb = await createClient()
@@ -94,6 +94,13 @@ export async function PATCH(req: NextRequest) {
     if (!isInquiryStatus(body.status)) return NextResponse.json({ error: 'Неизвестный статус' }, { status: 400 })
     const reason = typeof body.lost_reason === 'string' ? body.lost_reason.trim().slice(0, 300) || null : null
     patch = statusPatch(inq, body.status, new Date().toISOString(), reason)
+  } else if (body.action === 'clarify') {
+    const answer = typeof body.answer === 'string' ? body.answer.trim() : ''
+    if (!answer || answer.length > 1000 || !inq.request || inq.ivan_quote_id) return NextResponse.json({ error: 'Проверьте текст и состояние заявки' }, { status: 400 })
+    const { data, error } = await g.sb.from('b2b_inquiries').update({request: inq.request + '\n' + answer})
+      .eq('id',id).eq('request',String(body.original)).is('ivan_quote_id',null).select(COLS).maybeSingle()
+    if (error || !data) return NextResponse.json({ error: 'Заявка изменилась. Обновите список.' }, { status: 409 })
+    return NextResponse.json({ inquiry: data })
   } else if (body.action === 'edit') {
     const n = normalizeInquiryInput((body.fields ?? {}) as Record<string, unknown>)
     if (!n.ok) return NextResponse.json({ error: n.error }, { status: 400 })

@@ -84,7 +84,7 @@ export default function InquiriesClient() {
     setQuoting(null)
     if (!r) return
     const j = await r.json().catch(() => null) as QuoteView | null
-    if (j) setQuotes(prev => ({ ...prev, [id]: j }))
+    if (j) { setQuotes(prev => ({ ...prev, [id]: j })); if (Object.keys(selections).length) await load() }
   }
 
   async function create() {
@@ -289,6 +289,19 @@ export default function InquiriesClient() {
                   )}
                   {i.request && <p className="text-[13px] text-[#111110] mt-2 whitespace-pre-line line-clamp-4">{i.request}</p>}
 
+                  {i.ivan_quote_id && <Link href={`/b2b-quotes/${i.ivan_quote_id}/kp`} className="text-sm underline">Смета Ивана · открыть черновик КП №{i.ivan_quote_id}</Link>}
+                  {!!i.ivan_questions?.length && <div className="mt-2 text-sm">
+                    <p>Иван уточняет: {i.ivan_questions.join(' ')}</p>
+                    <form onSubmit={async e => {
+                      e.preventDefault()
+                      const form = e.currentTarget
+                      const answer = String(new FormData(form).get('clarification') ?? '').trim()
+                      if (answer && await patch(i.id, { action: 'clarify', answer, original: i.request }, 'Уточнение передано Ивану')) form.reset()
+                    }}>
+                      <input name="clarification" required maxLength={1000} placeholder="Ответ по заявке" className={input}/>
+                      <button disabled={busy === i.id} className="underline">Передать уточнение</button>
+                    </form>
+                  </div>}
                   <div className="flex gap-1.5 mt-3 flex-wrap items-center">
                     {i.status === 'new' && <Act onClick={() => setStatus(i, 'answered')} disabled={busy === i.id} dark>Ответил</Act>}
                     {(i.status === 'new' || i.status === 'answered') && <Act onClick={() => setStatus(i, 'quoted')} disabled={busy === i.id}>Посчитал</Act>}

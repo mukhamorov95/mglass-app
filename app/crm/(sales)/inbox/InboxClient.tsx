@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { BALL_DAYS, isBallText } from '@/lib/crm/clientSignals'
@@ -1057,6 +1058,7 @@ function SummaryPanel({ id, st, onWritten }: { id: number; st: SummaryState | nu
 type IvanQual = {
   based_on_at: string; messages_used: number; product: string | null; sizes: string | null; city: string | null; phone: string | null
   heat: 'cold' | 'warm' | 'hot' | null; readiness: number | null; core_done: number | null; core_total: number | null; reason: string | null
+  handoff_note: string | null; handoff_deal_id: number | null; handoff_inquiry_id: number | null
   missing: string[]; draft: string | null; needs_human: boolean; disqualified: boolean; updated_at: string
 }
 const HEAT: Record<string, { label: string; cls: string }> = {
@@ -1095,6 +1097,9 @@ function IvanPanel({ id }: { id: number }) {
             <dt className="text-[var(--mg-label3)]">Собрано</dt><dd>{q.core_done ?? 0} из {q.core_total ?? 6}{q.needs_human ? ' · просит человека' : ''}</dd>
             {q.missing.length > 0 && <><dt className="text-[var(--mg-label3)]">Не хватает</dt><dd className="text-[var(--mg-orange)]">{q.missing.join(' · ')}</dd></>}
           </dl>
+          {q.handoff_note && <p className="mt-2">{q.handoff_note}</p>}
+          {q.handoff_deal_id && <Link href={`/deal/${q.handoff_deal_id}`} className="underline">Смета в сделке №{q.handoff_deal_id}</Link>}
+          {q.handoff_inquiry_id && <Link href="/b2b-crm/inquiries" className="underline">Заявка B2B №{q.handoff_inquiry_id}</Link>}
           {q.draft && (
             <div className="mt-2 rounded-[10px] border border-dashed border-[var(--mg-separator)] bg-[var(--mg-fill2)] px-2.5 py-2 text-[13px]">
               <p className="mb-0.5 text-[11px] text-[var(--mg-label3)]">Иван ответил бы (не отправлено):</p>

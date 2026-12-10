@@ -31,6 +31,8 @@ export type Inquiry = {
   lost_reason: string | null
   b2b_client_id: number | null
   // Заказ B2B, которым кончилась заявка (миграция 20261207): по нему объявление → рубли.
+  ivan_quote_id?: number | null
+  ivan_questions?: string[] | null
   b2b_order_id?: number | null
   created_by: string | null
   assigned_to: string | null

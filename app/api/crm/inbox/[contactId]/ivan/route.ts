@@ -11,7 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ contact
   const hidden = await guardContact(actor, id)
   if (hidden) return hidden
   const { data, error } = await createServiceClient().from('ivan_qualifications')
-    .select('based_on_at, messages_used, product, sizes, city, phone, heat, readiness, core_done, core_total, reason, missing, draft, needs_human, disqualified, updated_at')
+    .select('based_on_at, messages_used, product, sizes, city, phone, heat, readiness, core_done, core_total, reason, missing, draft, handoff_note, handoff_deal_id, handoff_inquiry_id, needs_human, disqualified, updated_at')
     .eq('contact_id', id).maybeSingle()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ qual: data ?? null })
