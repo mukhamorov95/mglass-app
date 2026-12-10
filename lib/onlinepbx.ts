@@ -53,8 +53,8 @@ async function auth(): Promise<Session> {
   }
 }
 
-async function authOnce(): Promise<Session> {
-  const res = await fetch(`${API_BASE}/${DOMAIN}/auth.json`, {
+async function authOnce(base = API_BASE): Promise<Session> {
+  const res = await fetch(`${base}/${DOMAIN}/auth.json`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ auth_key: AUTH_KEY! }),
@@ -66,7 +66,7 @@ async function authOnce(): Promise<Session> {
   const key = j?.data?.key
   if (!keyId || !key) throw new Error('OnlinePBX auth не удалась: ' + (j?.comment || `HTTP ${res.status}`))
   const s = { keyId, key }
-  cached = { s, exp: Date.now() + 10 * 60 * 1000 }   // ключ живёт ~сессию, кэшируем 10 мин
+  if (base === API_BASE) cached = { s, exp: Date.now() + 10 * 60 * 1000 }   // ключ живёт ~сессию, кэшируем 10 мин
   return s
 }
 
@@ -117,7 +117,16 @@ async function apiPost(path: string, params: Record<string, string>, base = API_
 export async function onlinePbxCall(phone: string, ext: string): Promise<{ ok: boolean; body: Record<string, unknown> }> {
   if (!isOnlinePbxConfigured()) throw new Error('OnlinePBX не настроен (нет ONLINEPBX_DOMAIN / ONLINEPBX_API_KEY)')
   const to = normalizePhone(phone)
-  const body = await apiPost('/call/now.json', { from: ext, to })
+  // The documented HTTP API uses the issued key pair directly. Submit a call only once.
+  const base = 'https://api2.onlinepbx.ru'
+  const session = await authOnce(base)
+  const response = await fetch(`${base}/${DOMAIN}/call/now.json`, {
+    method: 'POST',
+    headers: { 'x-pbx-authentication': `${session.keyId}:${session.key}` },
+    body: new URLSearchParams({ from: ext, to }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  const body = await response.json().catch(() => ({ status: '0', comment: `HTTP ${response.status}` }))
   return { ok: String(body?.status ?? '') === '1', body }
 }
 
