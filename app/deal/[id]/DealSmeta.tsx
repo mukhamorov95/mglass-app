@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { sendOrToast, toast } from '@/lib/toast'
 import type { MissingItem, ClientItem } from '@/lib/deals/smetaHandoff'
@@ -13,6 +13,7 @@ type Est = {
   id: number; status: 'requested' | 'questions' | 'estimated' | 'kp_draft' | 'cancelled'
   request_note: string | null; requested_by_name: string | null; missing: MissingItem[]
   questions: { q: string; answer: string | null; answered_by: string | null }[] | null
+  lines?: { item: string; label: string; amount: number; own?: boolean }[]
   items: ClientItem[] | null; cost?: number | null; price_target: number | null; price_min: number | null
   margin_target: number | null; margin_min: number | null; estimate_note: string | null
   estimated_by: string | null; estimated_at: string | null; kp_id: number | null; created_at: string
@@ -24,6 +25,9 @@ const fmt = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} ₽`
 const when = (s: string) => new Date(s).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () => void }) {
+  const sending = useRef(false)
+  const requestKey = useRef<string | null>(null)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
   const [answers, setAnswers] = useState<Record<number, string>>({})
   const [uploading, setUploading] = useState(false)
   const [list, setList] = useState<Est[] | null>(null)
@@ -52,19 +56,22 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
   }, [waiting, load])
 
   async function request() {
+    if (sending.current || !list || waiting || list[0]?.status === 'questions') return
+    sending.current = true
+    requestKey.current ??= crypto.randomUUID()
     setBusy(true)
     try {
       const r = await sendOrToast('Сделка не передана сметчику', `/api/deals/${dealId}/smeta`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note, requestKey: requestKey.current }),
       }, 'Нажмите «Передать» ещё раз')
       if (r) {
         const j = await r.json().catch(() => ({})) as { missing?: MissingItem[] }
         const blocking = (j.missing ?? []).filter(m => m.blocking)
         if (blocking.length) toast.error('Передано, но сметчику не хватает данных', { detail: blocking.map(m => m.label).join('; ') })
-        else toast.success('Передано сметчику', { detail: 'Он считает сам — смета и черновик КП появятся здесь, обычно за 1–3 минуты.' })
-        setOpen(false); setNote(''); await load(); onKp()
+        else toast.success('Передано сметчику', { detail: 'Заявка в очереди. Результат появится в сделке, даже если закрыть карточку.' })
+        setOpen(false); setNote(''); await load(); requestKey.current = null; onKp()
       }
-    } finally { setBusy(false) }
+    } finally { sending.current = false; setBusy(false) }
   }
 
   // Фото или эскиз с габаритами — в файлы сделки, оттуда его читает сметчик.
@@ -104,13 +111,24 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
           <input type="file" accept="image/*,application/pdf" className="hidden" disabled={uploading}
             onChange={e => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); e.target.value = '' }} />
         </label>
-        <button onClick={() => setOpen(v => !v)}
-          className="text-[12px] font-semibold px-3 py-1.5 rounded-lg border border-[#111110] text-[#111110] hover:bg-[#111110] hover:text-white transition-colors">
-          {open ? 'Отмена' : last?.status === 'requested' || last?.status === 'questions' ? 'Обновить заявку' : 'Передать сметчику'}
+        <button disabled={busy || !list || waiting || last?.status === 'questions'} onClick={request}
+          className="text-[12px] font-semibold px-3 py-1.5 rounded-lg border border-[#111110] disabled:opacity-50">
+          {busy ? 'Передаю…' : waiting || last?.status === 'questions' ? 'Заявка передана' : 'Передать сметчику'}
         </button>
         </span>
       </div>
 
+      {list && !waiting && last?.status !== 'questions' && (<>
+        <button className="px-5 py-1 text-xs underline" onClick={() => setOpen(v => !v)}>{open ? 'Скрыть комментарий' : 'Добавить комментарий'}</button>
+        <div className="touch-pan-y select-none px-5 py-2 text-xs text-[#6b6b66]"
+          onPointerDown={e => { if (!e.isPrimary || e.button !== 0) return; swipe.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId) }}
+          onPointerCancel={() => { swipe.current = null }}
+          onPointerUp={e => {
+            const start = swipe.current
+            swipe.current = null
+            if (start && e.clientX - start.x >= 72 && Math.abs(e.clientY - start.y) <= 32) void request()
+          }}>Свайп вправо для передачи сметчику →</div></>
+      )}
       {open && (
         <div className="px-5 py-3 bg-[#fafaf9] border-b border-[#f0f0ec] space-y-2">
           <p className="text-[12px] text-[#6b6b66]">Сметчик получит всё из сделки: клиента, адрес, замер, чертёж, расчёты и договорённости. Цена считается от ИП при марже 40%, минимум 30%.</p>
@@ -135,9 +153,9 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
           {last.request_note && <p className="text-[12.5px] text-[#4b4b47]">«{last.request_note}»</p>}
           {last.status === 'requested' && (
             last.agent_error ? <p className="text-[12.5px] text-[#a15c07]">{last.agent_error}</p>
-            : last.agent_run_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик считает · взял в {when(last.agent_run_at).slice(-5)}. Обычно 1–3 минуты.</p>
-            : last.agent_fired_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик запущен в {when(last.agent_fired_at).slice(-5)} — начнёт через 1–2 минуты.</p>
-            : <p className="text-[12.5px] text-[#6b6b66]">В очереди — сметчик возьмёт при ближайшей проверке (раз в час, 8–22).</p>
+            : last.agent_run_at ? <p className="text-[12.5px] text-[#1f5fbf]">Сметчик считает · взял в {when(last.agent_run_at).slice(-5)}.</p>
+            : last.agent_fired_at ? <p className="text-[12.5px] text-[#1f5fbf]">Заявка в очереди с {when(last.agent_fired_at).slice(-5)}.</p>
+            : <p className="text-[12.5px] text-[#6b6b66]">В очереди — сметчик возьмёт при ближайшей проверке.</p>
           )}
 
           {(last.status === 'requested' || last.status === 'questions') && last.missing.length > 0 && (
@@ -178,6 +196,10 @@ export default function DealSmeta({ dealId, onKp }: { dealId: number; onKp: () =
               {seeCost && last.cost != null && <p className="flex justify-between gap-3 text-[#6b6b66]"><span>Себестоимость с браком</span><span className="tabular-nums">{fmt(Number(last.cost))}</span></p>}
             </div>
           )}
+          {seeCost && !!last.lines?.length && <details className="text-[12.5px]">
+            <summary>Из чего состоит себестоимость MGlass</summary>
+            {last.lines.map((line, i) => <p key={i}>{line.item} · {line.label} — {fmt(line.amount)}{line.own ? ' (оклад, справочно)' : ''}</p>)}
+          </details>}
           {last.items && last.items.length > 0 && (
             <div className="divide-y divide-[#f0f0ec] text-[12.5px]">
               {last.items.map(i => (

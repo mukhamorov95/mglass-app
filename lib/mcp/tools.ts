@@ -20,7 +20,7 @@ import { isWorkerAlive, loadWorkerStatus } from '@/lib/ownerTasks/worker'
 import { CALC_TOOLS } from './calcTools'
 import { OWNER_TASK_TOOLS } from './ownerTaskTools'
 import { reportSmeta, SMETA_KNOWLEDGE_TOOLS } from './smetaKnowledgeTools'
-import { SMETCHIK_RUN_TOOLS } from './smetchikRunTools'
+import { SMETCHIK_RUN_TOOLS, claimProperties, readEstimateClaim } from './smetchikRunTools'
 import { SMETA_PRICE_TOOLS } from './smetaPriceTools'
 import { FACTORY_COST_TOOLS } from './factoryCostTools'
 import { formatSmetaRules, loadSmetaRules } from '@/lib/smeta/knowledge'
@@ -531,14 +531,14 @@ export const TOOLS: ToolDef[] = [
     name: 'smeta_ask',
     title: 'Спросить менеджера',
     description: 'Уточняющие вопросы менеджеру по сделке. Цены сначала ищи в smeta_prices — о цене спрашивай, только если её там нет. Вопрос — когда по фото или пакету чего-то не понять. Вопросы появятся в карточке сделки в блоке «Сметчик»; ответ вернёт заявку в smeta_queue, ответы — в deal_brief (request.questions). Один вопрос — одна вещь, коротко и с вариантами, если они есть.',
-    inputSchema: { type: 'object', properties: { deal_id: { type: 'number' }, questions: { type: 'array', items: { type: 'string' } } }, required: ['deal_id', 'questions'] },
+    inputSchema: { type: 'object', properties: { ...claimProperties, deal_id: { type: 'number' }, questions: { type: 'array', items: { type: 'string' } } }, required: ['deal_id', 'questions'] },
     readOnly: false,
     async run(a, who) {
       const dealId = int(a.deal_id, 0, 0, Number.MAX_SAFE_INTEGER)
       if (!dealId) throw new ToolInputError('Нужен deal_id')
       const qs = Array.isArray(a.questions) ? (a.questions as unknown[]).map(q => str(q, 500)).filter((q): q is string => !!q) : []
       try {
-        const r = await askSmetaQuestions(svc(who.userId), dealId, qs, who.name ? `${who.name} (Claude)` : 'Claude')
+        const r = await askSmetaQuestions(svc(who.userId), dealId, qs, who.name ?? 'Сметчик', readEstimateClaim(a))
         await reportSmeta(`Сделка #${dealId}: ${qs.length} вопрос(а) менеджеру`, 'info')
         return { ok: true, estimate_id: (r as { id: number }).id, status: 'questions' }
       } catch (e) {
@@ -554,7 +554,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        deal_id: { type: 'number' },
+        ...claimProperties, deal_id: { type: 'number' },
         lines: {
           type: 'array',
           items: {
@@ -585,7 +585,7 @@ export const TOOLS: ToolDef[] = [
       const meta = (a.items_meta && typeof a.items_meta === 'object' ? a.items_meta : {}) as ItemMeta
       try {
         const r = await saveDealSmeta(svc(who.userId), dealId, {
-          lines, meta, note: str(a.note, 2000), makeKp: a.make_kp === true, by: who.name ? `${who.name} (Claude)` : 'Claude',
+          lines, meta, note: str(a.note, 2000), makeKp: a.make_kp === true, by: who.name ?? 'Сметчик', claim: readEstimateClaim(a),
         })
         await reportSmeta(`Смета по сделке #${dealId}: цена для цели ${Math.round(r.smeta.priceTarget).toLocaleString('ru-RU')} ₽${r.kp ? `, черновик КП №${r.kp.number}` : ''}`)
         return { ok: true, estimate_id: (r.estimate as { id: number }).id, smeta: r.smeta, kp: r.kp ? { ...r.kp, url: `/kp?edit=${r.kp.id}` } : null }

@@ -164,6 +164,7 @@ export function mirrorCost(data: MirrorPricingData, b: MirrorCostRequest): Mirro
     lightMode,
     sides: b.sides ?? { top: true, bottom: false, left: false, right: false },
     voltage: b.voltage === 24 ? 24 : 12,
+    heating: b.heating, kelvin: b.kelvin,
     control: b.control ?? 'none',
     frame: b.frame ?? 'none',
     glassCost,

@@ -65,6 +65,9 @@ async function retailMirror(a: Record<string, unknown>, w: number, h: number, qt
   const r = mirrorCost(data, {
     width: w, height: h, thickness: num(a.mirror_mm) ?? 4, quantity: qty,
     materialName: typeof a.mirror_name === 'string' && a.mirror_name ? a.mirror_name : undefined,
+    kelvin: num(a.light_kelvin) ?? undefined,
+    heating: a.heater_name != null || a.heaters_per_mirror != null
+      ? { name: String(a.heater_name ?? ''), perMirror: Number(a.heaters_per_mirror) } : undefined,
     shape, lightMode, sides, voltage: num(a.voltage) === 24 ? 24 : 12, control, frame,
   })
   const q = r.quote
@@ -106,6 +109,7 @@ async function retailMirror(a: Record<string, unknown>, w: number, h: number, qt
         { item: `Металлическая рама ${w}×${h}`, chain: chainOf(lines.filter(isFrame)) },
       ]
     : [{ item: `Зеркало ${w}×${h}`, chain }]
+  const complete = missing.length === 0 && chain.ipCost != null
   const lineLabel = `Изделие у ООО (B2B −${data.mgDiscount}%)`
   return {
     label: `Зеркало ${w}×${h}`,
@@ -113,7 +117,7 @@ async function retailMirror(a: Record<string, unknown>, w: number, h: number, qt
     source: 'Расчёт (lib/mirror/mirrorCost) → цепочка ООО → ИП (lib/mirror/mirrorChain)',
     cost_for_mglass_total: chain.ipCost?.total ?? null,
     // Готовые строки для smeta_estimate: по одной на позицию КП, брак уже в цене ООО.
-    smeta_lines: parts.map(p => ({
+    smeta_lines: !complete ? [] : parts.map(p => ({
       item: p.item, label: lineLabel, amount: p.chain.ipCost?.total ?? 0, group: 'product', defect_included: true,
       how: `производство ООО ${p.chain.production.total} ₽ → прайс ООО ${p.chain.oooPrice?.total ?? '—'} ₽ − ${data.mgDiscount}%`,
     })),
@@ -123,7 +127,7 @@ async function retailMirror(a: Record<string, unknown>, w: number, h: number, qt
     calculator_retail_min: chain.retailMin?.total ?? null,
     production_lines: lines.map(l => ({ name: l.label, total: l.amount, ...(l.own ? { own: true } : {}), how: l.how })),
     missing,
-    complete: missing.length === 0 && chain.ipCost != null,
+    complete,
   }
 }
 
@@ -180,6 +184,9 @@ export const FACTORY_COST_TOOLS: ToolDef[] = [
         quantity: { type: 'number' },
         mirror_name: { type: 'string', description: 'Зеркало: строка матрицы (Серебро, Осветлённое, Тонированное (бронза/графит)…). По умолчанию Серебро' },
         mirror_mm: { type: 'number', description: 'Толщина зеркала, по умолчанию 4' },
+        light_kelvin: { type: 'integer', minimum: 1, description: 'Температура ленты по чертежу, K' },
+        heater_name: { type: 'string', description: 'Точное название подогрева из справочника без префикса «Подсветка: »' },
+        heaters_per_mirror: { type: 'integer', minimum: 1, description: 'Количество нагревателей на одно зеркало' },
         lighting: { type: 'boolean' },
         light_sides: { type: 'string', description: 'Стороны подсветки через запятую: top,bottom,left,right. Пусто — весь периметр' },
         button: { type: 'string', enum: ['none', 'button', 'sensor', 'wave'] },

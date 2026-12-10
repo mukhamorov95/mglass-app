@@ -57,17 +57,13 @@ export const ESTIMATE_COLS = 'id, deal_id, status, request_note, requested_by_na
 
 // «Передать сметчику»: снимок пакета и проверка агента продаж. Повторная заявка,
 // пока прежняя ждёт, не плодит дубль — обновляет пакет.
-export async function requestSmeta(svc: SupabaseClient, dealId: number, who: { id: string | null; name: string | null }, note: string | null) {
+export async function requestSmeta(svc: SupabaseClient, dealId: number, who: { id: string | null; name: string | null }, note: string | null, requestKey: string | null = null) {
   const brief = await loadDealBrief(svc, dealId)
   if (!brief) throw new SmetaInputError('Сделка не найдена')
   const missing = briefMissing(brief, note)
-  const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).in('status', ['requested', 'questions'])
-    .order('created_at', { ascending: false }).limit(1).maybeSingle()
-  const row = { brief, missing, request_note: note, requested_by: who.id, requested_by_name: who.name, updated_at: new Date().toISOString() }
-  const q = open
-    ? svc.from('deal_estimates').update(row).eq('id', (open as { id: number }).id)
-    : svc.from('deal_estimates').insert({ deal_id: dealId, status: 'requested', ...row })
-  const { data, error } = await q.select(ESTIMATE_COLS).single()
+  const { data, error } = await svc.rpc('enqueue_deal_estimate', {
+    p_deal: dealId, p_key: requestKey, p_row: { brief, missing, request_note: note, requested_by: who.id, requested_by_name: who.name },
+  }).select(ESTIMATE_COLS).single()
   if (error) throw new Error(error.message)
   return { estimate: data, missing, brief }
 }
@@ -77,6 +73,7 @@ export type ItemMeta = Record<string, { desc?: string; dimensions?: string; qty?
 // Смета сметчика по сделке: цена кодом от ИП, запись в заявку, по желанию — черновик КП.
 export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: {
   lines: SmetaLineInput[]; meta?: ItemMeta; note?: string | null; makeKp?: boolean; by: string
+  claim?: { id: number; at: string }
   kpManager?: { id: string | null; name: string | null }
 }) {
   const { rates, missing: ratesMissing } = await loadSmetaRates(svc, 'ip')
@@ -91,7 +88,7 @@ export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: 
   // Заявка, которую закрываем: ждущая; если её нет — новая (смету можно дать и без заявки).
   const { data: open } = await svc.from('deal_estimates').select('id').eq('deal_id', dealId).in('status', ['requested', 'questions'])
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
-  let estimateId = (open as { id: number } | null)?.id ?? null
+  let estimateId = input.claim?.id ?? (open as { id: number } | null)?.id ?? null
   if (!estimateId) {
     const brief = await loadDealBrief(svc, dealId)
     const ins = await svc.from('deal_estimates').insert({ deal_id: dealId, status: 'requested', brief: brief ?? {}, missing: brief ? briefMissing(brief) : [] }).select('id').single()
@@ -99,7 +96,7 @@ export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: 
     estimateId = (ins.data as { id: number }).id
   }
 
-  let kp: { id: number; number: string } | null = null
+  let proposal: Record<string, unknown> | null = null
   if (input.makeKp) {
     const { data: numData, error: numErr } = await svc.rpc('next_cp_number')
     const number = (!numErr && typeof numData === 'string') ? numData : String(Date.now()).slice(-4) + '-0'
@@ -110,24 +107,24 @@ export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: 
       const { data: u } = await svc.from('users').select('name').eq('id', mgrId).maybeSingle()
       mgrName = (u as { name: string | null } | null)?.name ?? null
     }
-    const { data: kpRow, error: kpErr } = await svc.from('commercial_proposals').insert({
+    proposal = {
       number, client_name: content.client_name || null, items: content.items,
       subtotal: out.priceTarget, total: out.priceTarget, content, photos: [],
       // КП ведёт менеджер сделки: он проверяет черновик и отправляет клиенту.
       manager_id: mgrId, manager_name: mgrName, status: 'draft', deal_id: dealId,
-    }).select('id, number').single()
-    if (kpErr) throw new Error(`КП не создано: ${kpErr.message}`)
-    kp = kpRow as { id: number; number: string }
+    }
   }
 
-  const { data: saved, error } = await svc.from('deal_estimates').update({
-    status: kp ? 'kp_draft' : 'estimated',
+  const { data: saved, error } = await svc.rpc('finish_deal_estimate', {
+    p_id: estimateId, p_deal: dealId, p_claim: input.claim?.at ?? null, p_kp: proposal,
+    p_result: {
     lines: out.lines, items: out.items, cost: out.cost, price_target: out.priceTarget, price_min: out.priceMin,
     margin_target: out.targetPct, margin_min: out.minPct, rates_as_of: out.ratesAsOf,
     estimate_note: input.note ?? null, estimated_by: input.by, estimated_at: new Date().toISOString(),
-    ...(kp ? { kp_id: kp.id } : {}), updated_at: new Date().toISOString(),
-  }).eq('id', estimateId).select(ESTIMATE_COLS).single()
+    },
+  }).select(ESTIMATE_COLS).single()
   if (error) throw new Error(error.message)
+  const kp = proposal ? { id: Number((saved as { kp_id: number }).kp_id), number: String(proposal.number) } : null
   return { estimate: saved, smeta: { ...out, missing }, kp }
 }
 
@@ -146,7 +143,7 @@ export type SmetaQuestion = { q: string; answer: string | null; answered_by: str
 
 // Сметчик не угадывает: неясный размер, стекло или крепление — вопрос менеджеру.
 // Заявка уходит в «questions»; ответы менеджера возвращают её в очередь.
-export async function askSmetaQuestions(svc: SupabaseClient, dealId: number, questions: string[], by: string) {
+export async function askSmetaQuestions(svc: SupabaseClient, dealId: number, questions: string[], by: string, claim?: { id: number; at: string }) {
   const qs = questions.map(q => q.trim()).filter(Boolean).slice(0, 10)
   if (qs.length === 0) throw new SmetaInputError('Нет вопросов')
   const { data: open } = await svc.from('deal_estimates').select('id, questions').eq('deal_id', dealId).in('status', ['requested', 'questions'])
@@ -155,7 +152,11 @@ export async function askSmetaQuestions(svc: SupabaseClient, dealId: number, que
   const next: SmetaQuestion[] = [...prev, ...qs.map(q => ({ q, answer: null, answered_by: null, answered_at: null }))]
   const patch = { status: 'questions', questions: next, estimated_by: by, updated_at: new Date().toISOString() }
   let q
-  if (open) q = svc.from('deal_estimates').update(patch).eq('id', (open as { id: number }).id)
+  if (claim) {
+    if (Date.parse(claim.at) < Date.now() - 20 * 60_000) throw new SmetaInputError('Захват истёк')
+    q = svc.from('deal_estimates').update({ ...patch, agent_run_at: null }).eq('deal_id', dealId)
+      .eq('id', claim.id).eq('status', 'requested').eq('agent_run_at', claim.at)
+  } else if (open) q = svc.from('deal_estimates').update(patch).eq('id', (open as { id: number }).id).is('agent_run_at', null)
   else {
     const brief = await loadDealBrief(svc, dealId)
     if (!brief) throw new SmetaInputError('Сделка не найдена')
@@ -174,7 +175,7 @@ export function applyAnswers(questions: SmetaQuestion[], answers: Record<number,
 }
 
 export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, answers: Record<number, string>, who: string | null) {
-  const { data: open } = await svc.from('deal_estimates').select('id, questions, request_note').eq('deal_id', dealId).eq('status', 'questions')
+  const { data: open } = await svc.from('deal_estimates').select('id, questions, request_note, updated_at').eq('deal_id', dealId).eq('status', 'questions')
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (!open) throw new SmetaInputError('Вопросов от сметчика нет')
   const prev = (open as { questions?: SmetaQuestion[] }).questions ?? []
@@ -183,9 +184,9 @@ export async function answerSmetaQuestions(svc: SupabaseClient, dealId: number, 
   // Пакет обновляем: менеджер мог приложить фото или поправить адрес вместе с ответами.
   const brief = await loadDealBrief(svc, dealId)
   const { data, error } = await svc.from('deal_estimates').update({
-    questions: qs, status: allAnswered ? 'requested' : 'questions',
+    agent_run_at: null, agent_error: null, questions: qs, status: allAnswered ? 'requested' : 'questions',
     ...(brief ? { brief, missing: briefMissing(brief, (open as { request_note?: string | null }).request_note) } : {}), updated_at: new Date().toISOString(),
-  }).eq('id', (open as { id: number }).id).select(ESTIMATE_COLS).single()
+  }).eq('id', open.id).eq('status', 'questions').eq('updated_at', open.updated_at).select(ESTIMATE_COLS).single()
   if (error) throw new Error(error.message)
   // Автообучение: каждый новый ответ менеджера — предложение правила владельцу.
   const product = brief?.deal.product ?? null

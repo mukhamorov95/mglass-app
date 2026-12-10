@@ -40,6 +40,8 @@ export type MirrorQuoteInput = {
   lightMode: MirrorLightMode
   sides: MirrorSides
   voltage: 12 | 24
+  kelvin?: number
+  heating?: { name: string; perMirror: number }
   control: MirrorControl
   frame: MirrorFrameKind
   glassCost: number               // зеркало — по закупке, считает lib/mirror/mirrorCost
@@ -158,11 +160,25 @@ export function calcMirrorQuote(
 
   // Одна лента на контур; у «обеих» два контура одинаковой длины по тем же сторонам.
   let totalWattsNeed = 0
-  const strip = (hasAura || hasFront) ? first(comps, ['led_strip'], input.voltage) : null
+  if (input.heating) {
+    const { name, perMirror } = input.heating
+    const heater = comps.find(c => c.component_type === 'heating' && c.name === name)
+    if (!heater || !Number.isSafeInteger(perMirror) || perMirror <= 0) {
+      missing.push({ role: 'heating', label: 'Уточните модель и количество нагревателей на зеркало', reason: 'нет позиции' })
+    } else if (!(heater.cost_price > 0)) {
+      missing.push({ role: 'heating', label: name, reason: 'нет цены' })
+    } else {
+      add('heating', name, perMirror * n, 'шт', heater.cost_price)
+      if (heater.voltage === 12 || heater.voltage === 24) missing.push({ role: 'heating_supply', label: 'Проверить отдельное питание низковольтного подогрева', reason: 'не хватает мощности' })
+    }
+  }
+  const strips = input.kelvin == null ? comps : comps.filter(c =>
+    Number(c.name.match(/(\d{4,5})\s*[KК]/i)?.[1]) === input.kelvin)
+  const strip = (hasAura || hasFront) ? first(strips, ['led_strip'], input.voltage) : null
 
   const addStrip = (contour: 'aura' | 'front') => {
     if (contourM <= 0) return
-    if (!strip) { missing.push({ role: 'led_strip', label: 'Лента', reason: 'нет позиции' }); return }
+    if (!strip) { missing.push({ role: 'led_strip', label: input.kelvin ? `Лента ${input.kelvin} K ${input.voltage} V` : 'Лента', reason: 'нет позиции' }); return }
     const needM = r2(contourM * n)
     const p = packs(needM, strip.pack_length_m)
     add('led_strip', strip.name, p.qty, p.byPack ? 'бухта' : 'пог.м',
