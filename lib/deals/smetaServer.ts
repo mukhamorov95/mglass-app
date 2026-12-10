@@ -1,3 +1,4 @@
+import { documentNumber } from '@/lib/documents/documentNumber'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadSmetaRates } from '@/lib/smeta'
 import { resolveFileUrl } from '@/lib/storage/objectStorage'
@@ -98,8 +99,8 @@ export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: 
 
   let proposal: Record<string, unknown> | null = null
   if (input.makeKp) {
-    const { data: numData, error: numErr } = await svc.rpc('next_cp_number')
-    const number = (!numErr && typeof numData === 'string') ? numData : String(Date.now()).slice(-4) + '-0'
+    const number = await documentNumber(svc, 'next_cp_number')
+    if (!number) throw new Error('Не удалось получить номер КП. Повторите сохранение.')
     const content = { ...kpContentFromSmeta(out, { name: d.client_name, phone: d.phone, address: d.address }), number }
     let mgrName = input.kpManager?.name ?? null
     const mgrId = input.kpManager?.id ?? d.manager_id

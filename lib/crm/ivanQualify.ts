@@ -21,6 +21,20 @@ export function dialogFromEvents(events: QualEvent[], max = MAX_MESSAGES): Dialo
     .map(e => ({ from: e.direction === 'in' ? 'client' as const : 'manager' as const, text: e.text!.trim().slice(0, 1500) }))
 }
 
+// Для CRM используем извлечённую спецификацию и явно записанный адрес объекта.
+export function qualificationFlags(
+  flags: LeadFlags,
+  extracted: { product?: string | null; sizes?: string | null },
+  clientText: string,
+): LeadFlags {
+  const resolved = { ...flags }
+  if (/душев|стекл|зеркал|перегород|огражден|скинал|лофт/i.test(extracted.product ?? '')) resolved.product = true
+  if (/\d+(?:[.,]\d+)?\s*(?:мм|см|м)?\s*[×хx*]\s*\d/i.test(extracted.sizes ?? '')) resolved.sizes = true
+  // Консервативный запасной вариант: улица с названием и явно указанным номером дома.
+  if (/(?:^|[\s,])(?:ул\.|улица)\s+[а-яё][а-яё -]{0,60},?\s+(?:д\.|дом)\s*\d/iu.test(clientText)) resolved.address_known = true
+  return resolved
+}
+
 // Чего не хватает до портрета — словами из единого справочника флагов.
 export function missingCore(flags: LeadFlags): string[] {
   return FLAGS.filter(f => f.isCore && !(f.key === 'finish_known' ? flags.finish_known || flags.object_ready : flags[f.key]))

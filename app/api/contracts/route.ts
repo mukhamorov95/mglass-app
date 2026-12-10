@@ -1,3 +1,4 @@
+import { documentNumber } from '@/lib/documents/documentNumber'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
@@ -64,10 +65,10 @@ export async function POST(req: Request) {
   const content = body.content ?? {}
   const svc = createServiceClient()
 
-  const { data: numData, error: numErr } = await svc.rpc('next_contract_number')
-  const number = (!numErr && typeof numData === 'string') ? numData : String(Date.now()).slice(-4) + '-0'
+  const number = await documentNumber(svc, 'next_contract_number', content.number)
+  if (!number) return NextResponse.json({ error: 'Не удалось получить номер документа. Повторите сохранение.' }, { status: 503 })
   const f = flat(content)
-  const finalContent = { ...content, number: (content.number as string) || number }
+  const finalContent = { ...content, number }
 
   // Договор НАСЛЕДУЕТ связь со сделкой от своего КП — иначе цепочка расчёт→КП→договор
   // рвётся на втором звене. Явный deal_id (создание прямо из карточки) в приоритете.
@@ -78,7 +79,7 @@ export async function POST(req: Request) {
   }
 
   const { data, error } = await svc.from('contracts').insert({
-    number: (content.number as string) || number,
+    number,
     kp_id: f.kp_id,
     ...(dealId ? { deal_id: dealId } : {}),
     date: (content.date_iso as string) || null,
