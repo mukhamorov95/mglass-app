@@ -39,15 +39,23 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <MobileActionBar />
         <JsonLd data={[organizationSchema(), websiteSchema()]} />
         <Tracking metrikaId={SITE.metrikaId} />
-        {/* Envybox — как на Tilda: звонок и чат, заявки уходят в CRM через /api/intake/envybox */}
-        {SITE.envyboxCodes.length > 0 && (
-          <>
-            <link rel="stylesheet" href="https://cdn.envybox.io/widget/cbk.css" />
-            {SITE.envyboxCodes.map((code) => (
-              <Script key={code} src={`https://cdn.envybox.io/widget/cbk.js?wcb_code=${code}`} strategy="lazyOnload" />
-            ))}
-          </>
-        )}
+        <Script
+          src="https://app.mglass.pro/w/contact.js"
+          strategy="afterInteractive"
+          data-site="pro"
+          data-phone={SITE.phone.href.replace(/^tel:/, "")}
+          data-phone-label={SITE.phone.display}
+          data-whatsapp={SITE.messengers.whatsapp}
+          data-telegram={SITE.messengers.telegram}
+          data-max={SITE.messengers.max}
+          data-policy="/policy"
+          data-metrika={SITE.metrikaId}
+          data-endpoint={process.env.STATIC_EXPORT === "1" ? SITE.leadEndpoint : ""}
+          data-invite="on"
+          data-invite-title="Нужна душевая перегородка по вашим размерам?"
+          data-invite-text="Оставьте телефон — менеджер уточнит размеры и поможет рассчитать стоимость."
+          data-invite-skip="/policy,/3d-proekt"
+        />
       </body>
     </html>
   );

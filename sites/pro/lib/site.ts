@@ -154,10 +154,6 @@ export const SITE = {
   // Свой счётчик 113436523. GTM и счётчик подрядчика, calltracking.ru и victorycorp.ru
   // не переносим — решение владельца 08.12.2026 («мы за них не платим, их можно убрать»).
   metrikaId: process.env.NEXT_PUBLIC_YM_ID || "",
-  // Envybox (обратный звонок + чат), как сейчас на Tilda; его заявки идут в CRM через
-  // /api/intake/envybox. Код виджета задаётся переменной сборки, пусто — виджета нет.
-  // На Tilda стояли два виджета (wcb_code 3f55… и cc71…) — переносим оба, через запятую.
-  envyboxCodes: (process.env.NEXT_PUBLIC_ENVYBOX_CODE || "").split(",").map((c) => c.trim()).filter(Boolean),
   // Подтверждения Вебмастера и Search Console — те же метатеги, что стояли на Tilda (08.12.2026),
   // чтобы права на сайт в обоих кабинетах не слетели при переезде.
   yandexVerification: process.env.NEXT_PUBLIC_YANDEX_VERIFICATION || "",
