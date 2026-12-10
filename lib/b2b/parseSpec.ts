@@ -21,7 +21,7 @@ const SIZE_RE = /(\d{2,5}(?:[.,]\d+)?)\s*(?:[xх×*]|\sна\s)\s*(\d{2,5}(?:[.,]
 // Ø (U+00D8) и ∅ (U+2205); счёт по одному из них занижает находки.
 const DIAM_RE = /(?:диаметр[а-яё]*\s*|[Ø∅]\s*)(\d{2,4}(?:[.,]\d+)?)\s*(мм|см)?/gi
 // Толщина: «толщина 4 мм», «стекло 8мм», «толщиной 1,5 см».
-const THICK_RE = /толщин[а-яё]*\s*(?:стекла\s*)?(\d{1,2}(?:[.,]\d)?)\s*(мм|см)?|(\d{1,2}(?:[.,]\d)?)\s*мм(?![a-zа-яё])/gi
+const THICK_RE = /толщин[а-яё]*\s*(?:стекла\s*)?(\d{1,2}(?:[.,]\d)?)\s*(мм|см)?|(?<![\d.,])(\d{1,2}(?:[.,]\d)?)\s*мм(?![a-zа-яё])/gi
 // «10 зеркал», «12 стекол», «9 деталей» — число перед изделием во множественном числе.
 // Без этого «12 стекол размером 500х500» читалось как одна штука.
 // «стекло» в единственном числе тоже считается: «Одно стекло 1176×476» в перечне.
@@ -79,7 +79,7 @@ function firstMatch<T>(src: string, table: { re: RegExp; label?: string; kind?: 
 }
 
 /** Толщина, названная во всей заявке: обычно она одна на весь заказ. */
-function globalThickness(src: string): number | null {
+function findThicknesses(src: string): number[] {
   const found: number[] = []
   for (const m of src.matchAll(THICK_RE)) {
     const raw = m[1] ?? m[3]
@@ -91,10 +91,7 @@ function globalThickness(src: string): number | null {
     // Толщина стекла — от 1 до 25 мм. Всё, что крупнее, это размер, а не толщина.
     if (mm >= 1 && mm <= 25) found.push(mm)
   }
-  if (!found.length) return null
-  // Разные толщины в одной заявке — не наше дело выбирать: берём первую названную,
-  // а менеджер увидит в разборе, что их было несколько.
-  return found[0]
+  return [...new Set(found)]
 }
 
 /**
@@ -146,12 +143,9 @@ export function parseSpec(text: string, inquiryId: number | null = null): ParseR
   const src = (text ?? '').slice(0, 4000)
   const lines: SpecLine[] = []
 
-  const thickness = globalThickness(src)
-  let thicknessCount = 0
-  for (const m of src.matchAll(THICK_RE)) {
-    const raw = m[1] ?? m[3]
-    if (raw && (m[2] === 'см' ? num(raw) * 10 : num(raw)) <= 25) thicknessCount++
-  }
+  const thicknesses = findThicknesses(src.replace(SIZE_RE, ' ').replace(DIAM_RE, ' '))
+  const thickness = thicknesses[0] ?? null
+  const thicknessCount = thicknesses.length
 
   // Побеждает тот материал, который клиент назвал ПЕРВЫМ, а не тот, что выше в
   // списке. «осветлённое … если делаете тонкий триплекс вместо закалки» — это просьба
@@ -178,7 +172,7 @@ export function parseSpec(text: string, inquiryId: number | null = null): ParseR
       tempered: tempered ? said(true) : null,
       facet: facet ? said(true) : null,
       holes: holesM ? said(holesM[1] ? Number(holesM[1]) : 1) : null,
-      quote: src.slice(Math.max(0, at - 40), at + 40).trim() || null,
+      quote: (src.slice(0, at).split(/[;\n]/).pop() ?? '') + src.slice(at).split(/[;\n]/)[0],
     })
   }
 
@@ -218,6 +212,17 @@ export function parseSpec(text: string, inquiryId: number | null = null): ParseR
 
   const doubts = DOUBT_RULES.filter(r => r.re.test(src)).map(r => r.why)
   if (thicknessCount > 1) doubts.push(`толщин названо ${thicknessCount}`)
+  for (const line of lines) {
+    if (lines.length === 1) line.quote = src
+    const articles = new Set(Array.from((line.quote ?? '').matchAll(
+      /(?:артикул|арт\.|материал(?=\s*[№#]))\s*[:№#-]?\s*(\d+)(?![\p{L}\d-])/giu,
+    ), match => Number(match[1])))
+    if (articles.size === 1) {
+      line.materialId = [...articles][0]
+      line.material ??= said(`Артикул №${line.materialId}`)
+    }
+    if (articles.size > 1) doubts.push(`позиция ${line.n}: указано несколько артикулов`)
+  }
 
   return {
     spec: { inquiryId, lines, delivery: null, comment: null },

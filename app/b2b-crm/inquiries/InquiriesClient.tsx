@@ -76,10 +76,10 @@ export default function InquiriesClient() {
   const [quoting, setQuoting] = useState<number | null>(null)
   const [quotes, setQuotes] = useState<Record<number, QuoteView>>({})
 
-  async function runQuote(id: number) {
+  async function runQuote(id: number, selections: Record<number, number> = {}) {
     setQuoting(id)
     const r = await sendOrToast('Просчёт не получился', '/api/b2b/inquiries/quote', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, selections }),
     })
     setQuoting(null)
     if (!r) return
@@ -313,7 +313,7 @@ export default function InquiriesClient() {
                     )}
                   </div>
 
-                  {quotes[i.id] && <QuotePanel v={quotes[i.id]} onClose={() => setQuotes(prev => {
+                  {quotes[i.id] && <QuotePanel v={quotes[i.id]} busy={quoting === i.id} onSelect={choices => runQuote(i.id, choices)} onClose={() => setQuotes(prev => {
                     const next = { ...prev }; delete next[i.id]; return next
                   })} />}
 
@@ -367,6 +367,8 @@ export default function InquiriesClient() {
 
 type QuoteView = {
   spec: QuoteSpec
+  clientId: number | null
+  discountPercent: number
   doubts: string[]
   nothingToParse: boolean
   result: QuoteResult
@@ -377,7 +379,7 @@ const money = (n: number) => n.toLocaleString('ru-RU') + ' \u20bd'
 // Панель просчёта. Показывает РАЗБОР рядом со сметой: менеджер должен видеть, что
 // агент понял из переписки, иначе проверить сумму нечем. Подставленное агентом
 // помечено звёздочкой — сказанное клиентом и додуманное обязаны различаться.
-function QuotePanel({ v, onClose }: { v: QuoteView; onClose: () => void }) {
+function QuotePanel({ v, onClose, busy, onSelect }: { v: QuoteView; onClose: () => void; busy: boolean; onSelect: (choices: Record<number, number>) => void }) {
   const r = v.result
   return (
     <div className="mt-3 rounded-xl border border-[#e4e4e0] bg-[#f8f8f7] p-3">
@@ -414,7 +416,7 @@ function QuotePanel({ v, onClose }: { v: QuoteView; onClose: () => void }) {
           <div className="mt-2 space-y-1">
             {r.lines.map(l => (
               <div key={l.n} className="flex items-baseline justify-between gap-2 text-[12px]">
-                <span className="text-[#111110]">{l.title} \u00d7 {l.quantity}</span>
+                <span className="text-[#111110]">№{l.materialId} · {l.title} \u00d7 {l.quantity}</span>
                 <span className="font-mono font-semibold text-[#111110] shrink-0">{money(l.total)}</span>
               </div>
             ))}
@@ -424,6 +426,7 @@ function QuotePanel({ v, onClose }: { v: QuoteView; onClose: () => void }) {
             <span className="text-[14px] font-mono font-semibold text-[#111110]">{money(r.total)}</span>
           </div>
           <p className="text-[11px] text-[#9a9a95] mt-1">Кромка в цене. Доставка и монтаж считаются отдельно.</p>
+          <p className="text-[11px] text-[#6b6b66]">{v.clientId ? `Скидка покупателя ${v.discountPercent}%. Для индивидуального прайса действует договорная цена.` : 'Покупатель не привязан. Расчёт по общему прайсу.'}</p>
           {r.assumptions.map((a, k) => <p key={k} className="text-[11px] text-amber-700 mt-1">* {a}</p>)}
           {r.questions.map((q, k) => <p key={k} className="text-[12px] text-[#111110] mt-1.5">Спросить: {q}</p>)}
         </>
@@ -432,7 +435,20 @@ function QuotePanel({ v, onClose }: { v: QuoteView; onClose: () => void }) {
       {!v.doubts.length && r.kind === 'incomplete' && (
         <div className="mt-2">
           <p className="text-[12px] text-[#111110]">Цены пока нет — не хватает данных. Спросить:</p>
-          {r.questions.map((q, k) => <p key={k} className="text-[12px] text-[#6b6b66] mt-0.5">\u2014 {q}</p>)}
+          {r.materialChoices && <form onSubmit={event => {
+            event.preventDefault()
+            const data = new FormData(event.currentTarget)
+            onSelect(Object.fromEntries(Array.from(data, ([line, id]) => [line, Number(id)])))
+          }}>
+            {r.materialChoices.map(c => <label key={c.line} className="block my-2">Стекло для позиции {c.line}
+              <select name={String(c.line)} required defaultValue="" className={input}>
+                <option value="" disabled>Выберите артикул</option>
+                {c.options.map(m => <option key={m.id} value={m.id}>№{m.id} · {m.name}</option>)}
+              </select>
+            </label>)}
+            <button disabled={busy} className="underline">Рассчитать с выбранным стеклом</button>
+          </form>}
+          {!r.materialChoices && r.questions.map((q, k) => <p key={k} className="text-[12px] text-[#6b6b66] mt-0.5">\u2014 {q}</p>)}
         </div>
       )}
 

@@ -1,4 +1,5 @@
 import { calcItem, effectiveItemTotal, type B2BRates } from '@/lib/b2bCalculator'
+import { discountForMaterial } from './clientPrices'
 import type { B2BMaterial } from '@/lib/types'
 import {
   impossibleReasons, lineGaps, specGaps, withDefaults,
@@ -28,20 +29,25 @@ const MATERIAL_MAP: Record<string, { category: string; prefer?: RegExp }> = {
   'матовое': { category: 'сатин', prefer: /сатинированное|бесцветн/i },
   'бронза': { category: 'тонированное', prefer: /бронз/i },
   'тонированное': { category: 'тонированное' },
-  'зеркало': { category: 'зеркало', prefer: /серебро/i },
+  'зеркало': { category: 'зеркало' },
   'зеркало тонированное': { category: 'зеркало', prefer: /тонирован|бронз/i },
 }
 
 export type Pick =
   | { ok: true; material: B2BMaterial }
-  | { ok: false; why: string; available: number[] }
+  | { ok: false; why: string; available: number[]; options?: B2BMaterial[] }
 
 /**
  * Материал справочника по словам клиента и толщине. Толщина обязана совпасть точно:
  * «посчитаем по ближайшей» — это чужая цена под видом ответа.
  */
-export function pickMaterial(label: string, thicknessMm: number, materials: B2BMaterial[]): Pick {
+export function pickMaterial(label: string, thicknessMm: number, materials: B2BMaterial[], source = '', article: number | null = null): Pick {
   const map = MATERIAL_MAP[label]
+  if (article != null) {
+    const m = materials.find(row => row.id === article && row.active && row.thickness === thicknessMm && (row.sale_price ?? 0) > 0)
+    if (!m || (map && m.category !== map.category)) return { ok: false, why: `Проверьте артикул №${article}, материал, толщину и цену`, available: [] }
+    return { ok: true, material: m }
+  }
   if (!map) return { ok: false, why: `${label} по справочнику не подбирается`, available: [] }
 
   // Материал без продажной цены считать нельзя: calcItem выдаст 0 ₽, и это уйдёт
@@ -60,8 +66,14 @@ export function pickMaterial(label: string, thicknessMm: number, materials: B2BM
       available,
     }
   }
-  const preferred = map.prefer ? byThickness.find(m => map.prefer!.test(m.name)) : undefined
-  return { ok: true, material: preferred ?? byThickness[0] }
+  const normalize = (value: string) => value.toLowerCase().replace(/ё/g, 'е')
+    .replace(/[^\p{L}\d]+/gu, ' ').split(' ').filter(token => token && token !== 'стекло').join(' ')
+  const words = ' ' + normalize(source) + ' '
+  const named = byThickness.filter(m => words.includes(' ' + normalize(m.name) + ' '))
+  const preferred = byThickness.filter(m => map.prefer?.test(m.name))
+  const candidates = named.length ? named : map.prefer ? preferred : byThickness
+  if (candidates.length === 1) return { ok: true, material: candidates[0] }
+  return { ok: false, why: `Уточните артикул: ${label}, ${thicknessMm} мм`, available, options: candidates.length ? candidates : byThickness }
 }
 
 /**
@@ -77,7 +89,7 @@ function extraWork(line: SpecLine): string | null {
 const lineTitle = (l: SpecLine, m: B2BMaterial): string =>
   `${m.name}, ${m.thickness} мм, ${l.widthMm!.value}×${l.heightMm!.value} мм`
 
-export function quote(spec: QuoteSpec, deps: QuoterDeps): QuoteResult {
+export function quote(spec: QuoteSpec, deps: QuoterDeps, selections: Record<number, number> = {}): QuoteResult {
   const discount = deps.discountPercent ?? 0
 
   // 1. Невозможное — раньше всего: отказ с причиной, а не вопрос и не цена.
@@ -101,13 +113,20 @@ export function quote(spec: QuoteSpec, deps: QuoterDeps): QuoteResult {
   // 3. Материал: сказанное клиентом есть, а у нас такого нет — это отказ, не вопрос.
   const picked: { line: SpecLine; material: B2BMaterial }[] = []
   const notFound: Impossible[] = []
+  const choices: { line: number; options: { id: number; name: string }[] }[] = []
   for (const raw of spec.lines) {
     const l = withDefaults(raw)
-    const p = pickMaterial(l.material!.value, l.thicknessMm!.value, deps.materials)
-    if (!p.ok) notFound.push({ what: `позиция ${l.n}`, why: p.why, instead: null })
+    const p = pickMaterial(l.material?.value ?? '', l.thicknessMm!.value, deps.materials, l.quote ?? '', l.materialId)
+    if (!p.ok && p.options) {
+      const confirmed = p.options.find(m => m.id === selections[l.n])
+      if (confirmed) picked.push({ line: l, material: confirmed })
+      else choices.push({ line: l.n, options: p.options.map(({ id, name }) => ({ id, name })) })
+    } else if (!p.ok) notFound.push({ what: `позиция ${l.n}`, why: p.why, instead: null })
     else picked.push({ line: l, material: p.material })
   }
   if (notFound.length) return { kind: 'refused', reasons: notFound }
+
+  if (choices.length) return { kind: 'incomplete', gaps: ['material'], questions: choices.map(c => `Позиция ${c.line}: какой артикул стекла нужен?`), materialChoices: choices }
 
   // 4. Счёт. Тот же calcItem, что у менеджера на экране.
   const lines: QuoteLine[] = []
@@ -126,7 +145,7 @@ export function quote(spec: QuoteSpec, deps: QuoterDeps): QuoteResult {
       true,                     // минимальная цена строки применяется
       deps.rates,
     )
-    const sum = effectiveItemTotal({ ...item, localId: `q${line.n}` }, discount)
+    const sum = effectiveItemTotal({ ...item, localId: `q${line.n}` }, discountForMaterial(material, discount))
     // Последняя застава: ноль здесь означает, что справочник подвёл, а не что
     // работа бесплатна. Такую «смету» отправлять нельзя ни клиенту, ни менеджеру
     // как цену — заявка уходит человеку.
@@ -140,6 +159,7 @@ export function quote(spec: QuoteSpec, deps: QuoterDeps): QuoteResult {
     total += sum
     lines.push({
       n: line.n,
+      materialId: material.id,
       title: lineTitle(line, material),
       quantity: line.quantity!.value,
       total: sum,

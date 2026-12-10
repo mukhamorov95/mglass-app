@@ -27,7 +27,7 @@ export type LoadedMaterials = {
   withoutPrice: string[]
 }
 
-export async function loadB2BMaterials(sb: SupabaseClient): Promise<LoadedMaterials> {
+export async function loadB2BMaterials(sb: SupabaseClient, keepArticles = false): Promise<LoadedMaterials> {
   const [matsRes, matrixRes] = await Promise.all([
     sb.from('b2b_materials').select('*').eq('active', true).order('category').order('name'),
     sb.from('glass_price_matrix').select('name,category,price_type,t4,t5,t6,t8,t10,waste_pct,sort_order'),
@@ -56,6 +56,8 @@ export async function loadB2BMaterials(sb: SupabaseClient): Promise<LoadedMateri
       ...(waste != null && waste > 0 ? { waste_percent: Number(waste), passthrough: false } : {}),
     } as B2BMaterial
   })
+
+  if (keepArticles) return { materials, withoutPrice }
 
   // Дедуп как в калькуляторе менеджера: одна запись на имя+категорию+толщину,
   // побеждает та, у которой есть цена.
