@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
       knowledge ??= await loadBotKnowledge(svc)
       const context = await clientContext(svc, id)
       const range = await priceRangeForDialog(history, {}, false, quickCalc)
-      const turn = await runAvitoManager(history, {}, { knowledge, priceRange: range, context })
+      const turn = await runAvitoManager(history, {}, { knowledge, priceRange: range, context, shadowQualification: true })
       const sc = scoreLead(turn.flags)
       const { error: w } = await svc.from('ivan_qualifications').upsert({
         contact_id: id, based_on_at: lastIn.get(id)!, messages_used: history.length,
