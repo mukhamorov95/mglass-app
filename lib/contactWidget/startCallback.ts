@@ -1,6 +1,6 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isOnlinePbxConfigured, onlinePbxCall } from '@/lib/onlinepbx'
+import { isOnlinePbxConfigured, onlinePbxCall, onlinePbxDefaultExt } from '@/lib/onlinepbx'
 import { callbackWindow, type CallbackHours } from '@/lib/contactWidget/callbackHours'
 
 // «Перезвоните мне» с сайта (В2): в рабочие часы АТС сразу звонит тому, кто в настройке
@@ -30,10 +30,25 @@ export async function startCallback(svc: SupabaseClient, phone: string, dealId: 
     note = `Звонок с сайта вне рабочего времени — клиенту сказали: перезвоним ${win.label ?? 'в рабочее время'}`
   } else {
     try {
-      const r = await onlinePbxCall(phone, s.call_first.trim())
+      let ext = ''
+      if (dealId) {
+        const { data: deal, error } = await svc.from('deals').select('manager_id').eq('id', dealId).maybeSingle()
+        if (error) throw new Error('Не удалось прочитать ответственного')
+        if (deal?.manager_id) {
+          const user = await svc.from('users').select('pbx_ext').eq('id', deal.manager_id).eq('active', true).maybeSingle()
+          if (user.error) throw new Error('Не удалось прочитать добавочный менеджера')
+          ext = user.data?.pbx_ext?.trim() || ''
+        }
+      }
+      const configured = s.call_first.trim()
+      ext ||= /^52\d{2}$/.test(configured) ? onlinePbxDefaultExt()?.trim() || '' : configured
+      if (!ext || /^52\d{2}$/.test(ext)) throw new Error('Не задан добавочный абонента для обратного звонка')
+      const r = await onlinePbxCall(phone, ext)
+      if (!r.ok) console.warn('[widget/callback] PBX rejected call', { dealId, code: String(r.body.errorCode ?? 'unknown').slice(0, 40) })
       result = { status: r.ok ? 'calling' : 'failed' }
       note = r.ok ? 'АТС соединяет: звонок менеджеру, затем клиенту' : `АТС не приняла звонок: ${String(r.body?.comment ?? 'без пояснения').slice(0, 200)}`
     } catch (e) {
+      console.warn('[widget/callback] call failed', { dealId, error: e instanceof Error ? e.name : 'unknown' })
       result = { status: 'failed' }
       note = `АТС не ответила: ${(e as Error).message.slice(0, 200)}`
     }

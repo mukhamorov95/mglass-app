@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 const pbx = vi.hoisted(() => ({ configured: true, call: vi.fn() }))
-vi.mock('@/lib/onlinepbx', () => ({ isOnlinePbxConfigured: () => pbx.configured, onlinePbxCall: pbx.call }))
+vi.mock('@/lib/onlinepbx', () => ({ isOnlinePbxConfigured: () => pbx.configured, onlinePbxDefaultExt: () => '100', onlinePbxCall: pbx.call }))
 
 import { callbackWindow, type CallbackHours } from '@/lib/contactWidget/callbackHours'
 import { startCallback } from '@/lib/contactWidget/startCallback'
@@ -37,10 +37,14 @@ describe('часы обратного звонка (Москва)', () => {
   })
 })
 
-function fakeSvc(settings: Record<string, unknown> | null) {
+function fakeSvc(settings: Record<string, unknown> | null, extension: string | null = null) {
   const notes: { deal_id: number; text: string }[] = []
   const svc = {
     from: (table: string) => {
+      if (table === 'deals' || table === 'users') {
+        const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: table === 'deals' ? { manager_id: 'manager' } : { pbx_ext: extension } }) }
+        return q
+      }
       if (table === 'site_callback_settings') {
         const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: settings, error: null }) }
         return q
@@ -65,9 +69,16 @@ describe('startCallback — «Перезвоните мне» через АТС'
     pbx.call.mockResolvedValue({ ok: true, body: { status: '1' } })
     const { svc, notes } = fakeSvc({ enabled: true, call_first: ' 5200 ', hours: HOURS })
     expect(await startCallback(svc, '+7 900 123-45-67', 42, msk('2026-12-09T10:00:00'))).toEqual({ status: 'calling' })
-    expect(pbx.call).toHaveBeenCalledWith('+7 900 123-45-67', '5200')
+    expect(pbx.call).toHaveBeenCalledWith('+7 900 123-45-67', '100')
     expect(notes[0]).toMatchObject({ deal_id: 42 })
     expect(notes[0].text).toContain('АТС соединяет')
+  })
+
+  it('сначала вызывает назначенного менеджера', async () => {
+    pbx.call.mockResolvedValue({ ok: true, body: { status: '1' } })
+    const { svc } = fakeSvc({ enabled: true, call_first: '5200', hours: HOURS }, '101')
+    await startCallback(svc, '+7 900 123-45-67', 42, msk('2026-12-09T10:00:00'))
+    expect(pbx.call).toHaveBeenCalledWith('+7 900 123-45-67', '101')
   })
 
   it('воскресенье — не звоним, клиенту говорим когда', async () => {
