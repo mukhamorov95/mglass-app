@@ -2911,7 +2911,7 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                     const next = Math.round(target * cumulative / base)
                     const manualTotal = next - assigned
                     assigned = next
-                    return { ...item, manualTotal, manualAuto: false, manualReason: 'Согласована цена заказа' }
+                    return { ...item, manualTotal, manualAuto: false, manualReason: 'agreement' }
                   }))
                   setSavedOrderId(null)
                   setDealPrice('')
