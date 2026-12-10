@@ -66,6 +66,11 @@ export async function applyInquiryMessage(
   if (cur) {
     // Клиент вернулся в закрытый чат — это новый разговор: в работу и уведомить.
     const reopen = CLOSED.has(cur.status)
+    if (!reopen && ev.text?.trim()) {
+      const appended = await svc.rpc('ivan_append_inquiry', { p_id: cur.id, p_text: ev.text, p_at: ev.at })
+      if (appended.error) return { kind: 'db-error', message: appended.error.message }
+      return { kind: 'touched', id: cur.id }
+    }
     const patch = reopen
       ? { ...statusPatch(cur, 'new', ev.at, null), answered_at: null, last_message_at: ev.at }
       : { last_message_at: ev.at }

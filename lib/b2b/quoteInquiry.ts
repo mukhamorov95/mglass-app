@@ -2,10 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { applyClientPrices, loadClientPrices } from './clientPrices'
 import { loadB2BMaterials } from './loadMaterials'
 import { parseSpec } from './parseSpec'
-import { quote } from './quoter'
+import { quote, type QuoterDeps } from './quoter'
 import { loadB2BRates } from './rates'
 
-export async function quoteInquiry(sb: SupabaseClient, inquiry: { id: number; request: string | null; b2b_client_id: number | null }, selections: Record<number, number> = {}) {
+export async function quoteInquiry(sb: SupabaseClient, inquiry: { id: number; request: string | null; b2b_client_id: number | null }, selections: Record<number, number> = {}, onItem?: QuoterDeps['onItem']) {
   const clientId = inquiry.b2b_client_id
   const [catalog, rates, prices, buyer] = await Promise.all([
     loadB2BMaterials(sb, true), loadB2BRates(sb), loadClientPrices(sb, clientId),
@@ -18,6 +18,6 @@ export async function quoteInquiry(sb: SupabaseClient, inquiry: { id: number; re
   const materials = applyClientPrices(catalog.materials, prices)
   const result = doubts.length
     ? { kind: 'incomplete' as const, gaps: [], questions: doubts }
-    : quote(spec, { materials, rates: rates.rates, discountPercent }, selections)
+    : quote(spec, { materials, rates: rates.rates, discountPercent, onItem }, selections)
   return { spec, doubts, nothingToParse, clientId, discountPercent, result }
 }
