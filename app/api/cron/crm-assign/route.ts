@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { withCronRun } from '@/lib/cronRuns'
+import { retrySiteOwners } from '@/lib/crm/siteDealOwner'
 import { runAutoAssign } from '@/lib/crm/autoAssign'
 
 // Раз в 5 минут: новые клиенты «Входящих» без ответственного → продавец на смене (lib/crm/autoAssign.ts).
@@ -14,7 +15,10 @@ async function run(req: Request) {
   }
   const dry = new URL(req.url).searchParams.get('dry') === '1'
   try {
-    return NextResponse.json({ ok: true, dry, ...(await runAutoAssign(createServiceClient(), Date.now(), !dry)) })
+    const svc = createServiceClient()
+    const result = await runAutoAssign(svc, Date.now(), !dry)
+    if (!dry) await retrySiteOwners(svc)
+    return NextResponse.json({ ok: true, dry, ...result })
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
