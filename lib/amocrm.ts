@@ -6,6 +6,10 @@ function domain() {
   return sub.includes('.') ? sub : `${sub}.amocrm.ru`
 }
 
+export function isAccountOrigin(url: URL): boolean {
+  return Boolean(process.env.AMO_SUBDOMAIN) && url.origin === `https://${domain().toLowerCase()}`
+}
+
 async function getAccessToken(): Promise<string> {
   // Current access token is long-lived (expires 2029). Use it directly.
   // If expired, refresh using OAuth2.
