@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server'
 import { reviewedDrawing } from '@/lib/b2b/reviewedDrawings'
+import OpenAI from 'openai'
+import { createServiceClient } from '@/lib/supabase-service'
+import { formatSmetaRules, loadSmetaRules, smetaRulesBlock } from '@/lib/smeta/knowledge'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { countHoleSignals, logDrawingParse } from '@/lib/ai/parseLog'
@@ -9,7 +12,7 @@ import { AI_MODELS } from '@/lib/aiModels'
 // 5-страничный PDF + большой tool-JSON на десятки деталей — дефолтного времени не хватает.
 export const maxDuration = 120
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+
 
 // Разбор чертежа (PDF или фото от руки) в позиции для B2B-калькулятора.
 const SCHEMA = {
@@ -89,6 +92,7 @@ export async function POST(req: Request) {
                       durationMs: Date.now() - startedAt, ok, ...extra })
 
   const form = await req.formData()
+  const task = String(form.get('task') ?? '').trim().slice(0, 4000)
   const file = form.get('file') as File | null
   if (!file) {
     await note(false, { error: 'file required' })
@@ -98,7 +102,7 @@ export async function POST(req: Request) {
 
   const buf = Buffer.from(await file.arrayBuffer())
   const reviewed = reviewedDrawing(buf)
-  if (reviewed) {
+  if (reviewed && !task) {
     await note(true, { file: fileMeta, itemsFound: reviewed.items.length })
     return NextResponse.json({ parsed: reviewed })
   }
@@ -118,26 +122,50 @@ export async function POST(req: Request) {
     : { type: 'image' as const, source: { type: 'base64' as const, media_type: (type && type.startsWith('image/') ? type : 'image/jpeg') as 'image/jpeg', data: b64 } }
 
   try {
-    const msg = await anthropic.messages.create({
-      model: AI_MODELS.flagship,
-      // 2000 обрезало tool-JSON на многодетальных деталировках (14+ позиций) —
-      // API возвращал пустой input, UI видел «не распознан». Запас на ~50 деталей.
-      max_tokens: 16000,
-      system: SYS,
-      tools: [{ name: 'drawing', description: 'Извлечённые с чертежа детали', input_schema: SCHEMA }],
-      tool_choice: { type: 'tool', name: 'drawing' },
-      messages: [{ role: 'user', content: [media, { type: 'text', text: 'Разбери этот чертёж/эскиз в детали для просчёта. Обработай все страницы. Список размеров в PDF или фото тоже разбери в позиции; соблюдай количества из списка.' }] }],
-    })
-    if (msg.stop_reason === 'max_tokens') {
-      await note(false, { file: fileMeta, error: 'truncated' })
-      return NextResponse.json({ error: 'truncated', detail: 'Слишком много деталей в файле — разбейте PDF на части и загрузите по отдельности.' }, { status: 502 })
+    const rules = await loadSmetaRules(createServiceClient(), { fresh: true })
+    const instructions = SYS + smetaRulesBlock(formatSmetaRules(rules), 'разбор исходных данных для B2B-калькулятора')
+    const requestText = ['Разбери этот чертёж/эскиз в детали для просчёта. Обработай все страницы. Список размеров в PDF или фото тоже разбери в позиции; соблюдай количества из списка.', task].filter(Boolean).join('\n')
+    let parsed: { items?: unknown }
+    if (process.env.B2B_ESTIMATOR_PROVIDER === 'openai') {
+      const client = new OpenAI({ maxRetries: 0, timeout: 105000 })
+      const response = await client.responses.create({
+        model: process.env.B2B_ESTIMATOR_OPENAI_MODEL || 'gpt-4.1',
+        store: false,
+        instructions,
+        input: [{ role: 'user', content: [
+          { type: 'input_text', text: requestText },
+          isPdf
+            ? { type: 'input_file', filename: file.name, file_data: 'data:application/pdf;base64,' + b64 }
+            : { type: 'input_image', detail: 'high', image_url: 'data:' + (type || 'image/jpeg') + ';base64,' + b64 },
+        ] }],
+        max_output_tokens: 16000,
+        text: { format: { type: 'json_schema', name: 'drawing', schema: SCHEMA, strict: false } },
+      })
+      if (response.status !== 'completed') throw new Error('Разбор не завершён. Разделите документ на части.')
+      parsed = JSON.parse(response.output_text)
+      if (!Array.isArray(parsed?.items)) throw new Error('Не получен список деталей.')
+    } else {
+      const msg = await new Anthropic().messages.create({
+        model: AI_MODELS.flagship,
+        // 2000 обрезало tool-JSON на многодетальных деталировках (14+ позиций) —
+        // API возвращал пустой input, UI видел «не распознан». Запас на ~50 деталей.
+        max_tokens: 16000,
+        system: instructions,
+        tools: [{ name: 'drawing', description: 'Извлечённые с чертежа детали', input_schema: SCHEMA }],
+        tool_choice: { type: 'tool', name: 'drawing' },
+        messages: [{ role: 'user', content: [media, { type: 'text', text: requestText }] }],
+      })
+      if (msg.stop_reason === 'max_tokens') {
+        await note(false, { file: fileMeta, error: 'truncated' })
+        return NextResponse.json({ error: 'truncated', detail: 'Слишком много деталей в файле — разбейте PDF на части и загрузите по отдельности.' }, { status: 502 })
+      }
+      const tool = msg.content.find(c => c.type === 'tool_use')
+      if (!tool || tool.type !== 'tool_use') {
+        await note(false, { file: fileMeta, error: 'no_structure' })
+        return NextResponse.json({ error: 'no_structure' }, { status: 502 })
+      }
+      parsed = tool.input as { items?: unknown }
     }
-    const tool = msg.content.find(c => c.type === 'tool_use')
-    if (!tool || tool.type !== 'tool_use') {
-      await note(false, { file: fileMeta, error: 'no_structure' })
-      return NextResponse.json({ error: 'no_structure' }, { status: 502 })
-    }
-    const parsed = tool.input as { items?: unknown }
     const items  = Array.isArray(parsed?.items) ? parsed.items : []
     const sig    = countHoleSignals(items)
     // Разбор, вернувший ноль деталей, — это тоже результат, а не сбой: файл мог
@@ -145,7 +173,7 @@ export async function POST(req: Request) {
     // не смешалось с «упал».
     await note(true, { file: fileMeta, itemsFound: items.length,
                        itemsWithHoles: sig.withHoles, itemsWithDiameter: sig.withDiameter })
-    return NextResponse.json({ parsed: tool.input })
+    return NextResponse.json({ parsed })
   } catch (e) {
     const d = e instanceof Error ? e.message : String(e)
     await note(false, { file: fileMeta, error: d.slice(0, 300) })
