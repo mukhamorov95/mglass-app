@@ -169,7 +169,8 @@ describe('артикул в B2B-заявке', () => {
   })
 
   it('принимает артикул вместо названия в тексте', () => {
-    const { spec } = parseSpec('Материал №401 8 мм, 800×600 мм, 1 шт.')
+    const { spec, doubts } = parseSpec('Материал №401 8 мм, 800×1206 мм, 1 шт.')
+    expect(doubts).toEqual([])
     expect(quote(spec, catalog)).toMatchObject({ kind: 'quote', lines: [{ materialId: 401 }] })
   })
 
