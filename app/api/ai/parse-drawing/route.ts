@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { reviewedDrawing } from '@/lib/b2b/reviewedDrawings'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase-server'
 import { countHoleSignals, logDrawingParse } from '@/lib/ai/parseLog'
@@ -32,6 +33,7 @@ const SCHEMA = {
           material:     { type: 'string', description: 'ПОЛНЫЙ материал как на чертеже, с типом и названием: «зеркало осветлённое», «стекло осветлённое», «стекло прозрачное», «зеркало бронза», «стекло сатин» и т.п. Тип (зеркало/стекло) + название стекла (осветлённое/прозрачное/бронза/тонированное/сатин/матовое). Бери из подписи детали ИЛИ из заголовка её группы. Пусто только если совсем нет подписи.' },
           quantity:     { type: 'number', description: 'Количество одинаковых деталей (из подписи «3 шт», «1 шт», «x2»). По умолчанию 1' },
           holes:        { type: 'number', description: 'Кол-во ПРОСТЫХ круглых отверстий (сверловка на станке)' },
+          hole_groups: { type: 'array', description: 'На одну деталь, только явно заданные диаметры. Без диаметра учти отверстие лишь в holes.', items: { type: 'object', properties: { d: { type: 'number' }, n: { type: 'integer' } }, required: ['d', 'n'] } },
           cutouts:      { type: 'number', description: 'Кол-во СЛОЖНЫХ вырезов (пазы, «чебурашка», фигурные — разметка + выпил, дорого)' },
           tempering:    { type: 'boolean', description: 'Нужна закалка (закалённое/tempered/каленое)' },
           notes:        { type: 'string', description: 'Особенности: фаска, обработка кромки (полировка/еврокромка), фацет, скругления, пескоструй, плёнка — коротко' },
@@ -59,6 +61,7 @@ const SYS =
   '— ФОРМА И РАСКРОЙ: если деталь НЕ прямоугольная (параллелограмм, трапеция, треугольник, со скошенной стороной), то её вырезают из ГАБАРИТНОГО ПРЯМОУГОЛЬНИКА (сначала режут ровный прямоугольник, потом срезают углы) — расход материала больше. ' +
   'На чертеже такие детали обычно подписаны двумя числами по горизонтали (напр. 1180 и 615): сторона + скос. Тогда cut_width_mm = сторона + скос (1180+615=1795), а width_mm = сторона (1180). ' +
   'Для прямоугольника shape=rectangle и cut_width_mm=width_mm, cut_height_mm=height_mm.\n' +
+  '— На сборочном чертеже сверь номера деталей между видами. Стекло и его крепления считай один раз. Монтажные зазоры, допуски и размеры профиля не задают толщину стекла. Для предварительной оценки допускается восстановить габарит прямоугольной заготовки по известному размеру на том же ортогональном виде и в той же плоскости. Укажи в notes и warnings номер детали, опорный размер и что габарит оценочный. Не переноси масштаб между видами или с перспективного фото. Без надёжного масштаба верни 0 и предупреждение.\n' +
   '— Толщину и материал бери только если явно есть; иначе thickness_mm=0 и material="".\n' +
   '— МНОГОСТРАНИЧНЫЙ PDF (CAD-деталировка со штампом): обработай ВСЕ страницы, на каждой может быть НЕСКОЛЬКО деталей. ' +
   'Материал и толщина из штампа листа (напр. «Стекло бесцветное М1 8 мм») относятся ко всем деталям этого листа. ' +
@@ -94,6 +97,11 @@ export async function POST(req: Request) {
   const fileMeta = { name: file.name, type: file.type, size: file.size }
 
   const buf = Buffer.from(await file.arrayBuffer())
+  const reviewed = reviewedDrawing(buf)
+  if (reviewed) {
+    await note(true, { file: fileMeta, itemsFound: reviewed.items.length })
+    return NextResponse.json({ parsed: reviewed })
+  }
   const b64 = buf.toString('base64')
   const name = (file.name || '').toLowerCase()
   const type = file.type || ''
@@ -118,7 +126,7 @@ export async function POST(req: Request) {
       system: SYS,
       tools: [{ name: 'drawing', description: 'Извлечённые с чертежа детали', input_schema: SCHEMA }],
       tool_choice: { type: 'tool', name: 'drawing' },
-      messages: [{ role: 'user', content: [media, { type: 'text', text: 'Разбери этот чертёж/эскиз в детали для просчёта. Обработай все страницы.' }] }],
+      messages: [{ role: 'user', content: [media, { type: 'text', text: 'Разбери этот чертёж/эскиз в детали для просчёта. Обработай все страницы. Список размеров в PDF или фото тоже разбери в позиции; соблюдай количества из списка.' }] }],
     })
     if (msg.stop_reason === 'max_tokens') {
       await note(false, { file: fileMeta, error: 'truncated' })
