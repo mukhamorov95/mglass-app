@@ -51,16 +51,11 @@ function ChBadge({ ch, missed }: { ch: string | null; missed?: boolean }) {
 
 const fmtPhone = (v: string) => `+7 ${v.slice(0, 3)} ${v.slice(3, 6)}-${v.slice(6, 8)}-${v.slice(8)}`
 const T_CLS = { ok: 'text-[var(--mg-label3)]', warn: 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]', late: 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' } as const
-const BTN = 'inline-flex h-6 items-center whitespace-nowrap rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[12px] hover:bg-[var(--mg-fill2)]'
-
-function greeting(d: Date) {
-  const h = Number(d.toLocaleString('ru-RU', { hour: 'numeric', hour12: false, timeZone: MSK }))
-  return h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
-}
+const BTN = 'inline-flex min-h-9 items-center whitespace-nowrap rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[12px] hover:bg-[var(--mg-fill2)]'
 
 // «Сегодня» по утверждённому макету: три большие плитки-фильтра, один список по разделам,
 // справа — скорость ответа и здоровье каналов. Каждое дело закрывается прямо из строки.
-export default function TodayClient({ userName }: { userName: string }) {
+export default function TodayClient() {
   const [data, setData] = useState<Data | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
   const [healthErr, setHealthErr] = useState<string | null>(null)
@@ -117,7 +112,6 @@ export default function TodayClient({ userName }: { userName: string }) {
   const remLate = reminders.filter(r => Date.parse(r.due_at) < now).length
   const dealsN = data ? data.late.length + data.today.length + data.noStep.length + reminders.length : 0
   const show = (k: Big) => !big || big === k
-  const first = (userName.split(/\s+/)[0] || '').trim()
 
   const orphan = (p: Person) => !!data?.seeAll && !mine && !p.owner && staff.length > 0
   const personRow = (p: Person, kind: 'missed' | 'wait' | 'ball') => {
@@ -163,7 +157,7 @@ export default function TodayClient({ userName }: { userName: string }) {
 
   const sec = (title: string, n: number, tip?: string) => (
     <div className="flex items-center gap-2 border-y border-[var(--mg-separator)] bg-[var(--mg-surface2)] px-3.5 py-2 first:border-t-0">
-      <span className="text-[11px] font-semibold uppercase tracking-[.4px] text-[var(--mg-label3)]">{title}</span>
+      <h3 className="text-[13px] font-semibold text-[var(--mg-label)]">{title}</h3>
       <span className="tabular-nums text-[var(--mg-label3)]">{n}</span>
       {tip && <Help tip={tip} />}
     </div>
@@ -181,12 +175,12 @@ export default function TodayClient({ userName }: { userName: string }) {
       <div className="mx-auto grid max-w-[1180px] gap-5 lg:grid-cols-[1fr_300px]">
         <div className="min-w-0">
           <div className="mb-3.5 flex flex-wrap items-baseline gap-x-2.5">
-            <h1 className="m-0 text-[17px] font-semibold md:text-[20px]">{greeting(d)}{first ? `, ${first}` : ''}</h1>
+            <h1 className="m-0 text-[24px] font-semibold tracking-tight md:text-[28px]">Сегодня</h1>
             <span className="text-[var(--mg-label3)]">{day}{data ? ` · открытых сделок в приложении ${data.openDeals}` : ''}</span>
             {data?.seeAll && (
               <span className="ml-auto inline-flex rounded-[8px] bg-[var(--mg-fill)] p-0.5 text-[12px]">
                 {[{ v: false, l: 'Все' }, { v: true, l: 'Мои' }].map(o => (
-                  <button key={o.l} onClick={() => setMine(o.v)} className={`rounded px-2.5 py-0.5 ${mine === o.v ? 'bg-[var(--mg-surface)] font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[var(--mg-label2)]'}`}>{o.l}</button>
+                  <button key={o.l} aria-pressed={mine === o.v} onClick={() => setMine(o.v)} className={`rounded px-2.5 py-0.5 ${mine === o.v ? 'bg-[var(--mg-surface)] font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[var(--mg-label2)]'}`}>{o.l}</button>
                 ))}
               </span>
             )}
@@ -215,15 +209,19 @@ export default function TodayClient({ userName }: { userName: string }) {
                 <BigTile on={big === 'call'} onClick={() => setBig(big === 'call' ? null : 'call')} n={missed.length} tone="red" l="Перезвонить" d="пропущенные звонки без ответа" />
                 <BigTile on={big === 'wait'} onClick={() => setBig(big === 'wait' ? null : 'wait')} n={waiting.length} l="Ждут ответа"
                   d={`из них новых клиентов ${waiting.filter(w => w.fresh).length}${data.seeAll && !mine ? ` · без ответственного ${waiting.filter(w => !w.owner).length}` : ''}`} />
-                <BigTile on={big === 'ball'} onClick={() => setBig(big === 'ball' ? null : 'ball')} n={ball.length} tone="amber" l="Мяч у клиента — пора напомнить" d="последнее слово ваше, молчат 3+ дня" />
+                <BigTile on={big === 'ball'} onClick={() => setBig(big === 'ball' ? null : 'ball')} n={ball.length} tone="amber" l="Напомнить клиенту" d="последнее слово ваше, молчат 3+ дня" />
                 <BigTile on={big === 'deals'} onClick={() => setBig(big === 'deals' ? null : 'deals')} n={dealsN} tone={data.late.length || remLate ? 'red' : undefined} l="Дела и напоминания"
                   d={`просрочено ${data.late.length + remLate}, на сегодня ${data.today.length + reminders.length - remLate}, без шага ${data.noStep.length}`} />
               </div>
 
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">{big ? {call:'Перезвонить',wait:'Ждут ответа',ball:'Напомнить клиенту',deals:'Дела и напоминания'}[big] : 'Очередь на сегодня'}</h2>
+                {big && <button className="min-h-9 rounded px-2 text-sm text-[var(--mg-blue)] hover:underline" onClick={() => setBig(null)}>Все дела</button>}
+              </div>
               <div className="overflow-hidden rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]">
                 {show('call') && missed.length > 0 && <>{sec('Перезвонить', missed.length, 'Пропущенные входящие, на которые ещё не перезвонили. «Позвонить» — через АТС: она звонит вам, вы берёте трубку, АТС набирает клиента.')}{missed.map(p => personRow(p, 'missed'))}</>}
                 {show('wait') && waiting.length > 0 && <>{sec('Ждут ответа', waiting.length, 'Таймер считает рабочие минуты: 9:00–18:00 МСК, выходные не считаются. Красный — новый клиент ждёт больше 15 мин.')}{waiting.map(p => personRow(p, 'wait'))}</>}
-                {show('ball') && ball.length > 0 && <>{sec('Мяч у клиента · пора напомнить', ball.length, 'Последнее слово ваше (цена, КП, вопрос), клиент молчит 3 дня и больше. Смотрим обращения за 14 дней.')}{ball.map(p => personRow(p, 'ball'))}</>}
+                {show('ball') && ball.length > 0 && <>{sec('Напомнить о переписке', ball.length, 'Последнее слово ваше (цена, КП, вопрос), клиент молчит 3 дня и больше. Смотрим обращения за 14 дней.')}{ball.map(p => personRow(p, 'ball'))}</>}
                 {show('deals') && reminders.length > 0 && <>
                   {sec('Напомнить клиентам', reminders.length, 'Напоминания по клиентам без сделки в приложении: просроченные и на сегодня. Ставятся в карточке клиента во «Входящих» — «Напомнить…».')}
                   {reminders.map(r => {
@@ -278,16 +276,16 @@ export default function TodayClient({ userName }: { userName: string }) {
 
 function Help({ tip }: { tip: string }) {
   return (
-    <span className="group relative inline-grid h-4 w-4 cursor-help place-items-center rounded-full border border-[var(--mg-separator)] text-[10px] text-[var(--mg-label3)]">
+    <button type="button" aria-label={tip} className="group relative inline-grid h-4 w-4 cursor-help place-items-center rounded-full border border-[var(--mg-separator)] text-[10px] text-[var(--mg-label3)]">
       ?
-      <span className="pointer-events-none absolute left-[-8px] top-5 z-20 hidden w-[240px] rounded-[8px] bg-[var(--mg-tint)] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[var(--mg-onTint)] group-hover:block">{tip}</span>
-    </span>
+      <span className="pointer-events-none absolute left-[-8px] top-5 z-20 hidden w-[240px] rounded-[8px] bg-[var(--mg-tint)] px-2.5 py-2 text-[12px] font-normal normal-case leading-[1.4] tracking-normal text-[var(--mg-onTint)] group-hover:block group-focus:block">{tip}</span>
+    </button>
   )
 }
 
 function BigTile({ n, l, d, tone, on, onClick }: { n: number; l: string; d: string; tone?: 'red' | 'amber'; on: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick}
+    <button aria-pressed={on} onClick={onClick}
       className={`flex flex-col gap-0.5 rounded-lg border bg-[var(--mg-surface)] p-2.5 text-left transition-colors md:px-4 md:py-3.5 ${on ? 'border-[var(--mg-label)] shadow-[inset_0_0_0_1px_var(--mg-label)]' : 'border-[var(--mg-separator)] hover:border-[var(--mg-label3)]'}`}>
       <span className={`text-[26px] font-semibold leading-[1.1] tracking-[-.5px] tabular-nums md:text-[34px] ${n && tone === 'red' ? 'text-[var(--mg-red)]' : n && tone === 'amber' ? 'text-[var(--mg-orange)]' : ''}`}>{n}</span>
       <span className="text-[12px] font-semibold leading-tight md:text-[13px]">{l}</span>

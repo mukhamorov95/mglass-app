@@ -367,7 +367,7 @@ export default function PipelineClient() {
           </span>
         )}
         <button onClick={() => setCreating(true)} disabled={!board}
-          className="ml-auto h-7 whitespace-nowrap rounded-[8px] border border-[var(--mg-blue)] bg-[var(--mg-blue)] px-2.5 text-[13px] font-semibold text-white hover:bg-[#184f9f] disabled:opacity-40 lg:ml-0">+ Новая сделка</button>
+          className="ml-auto h-9 whitespace-nowrap rounded-[8px] border border-[var(--mg-blue)] bg-[var(--mg-blue)] px-2.5 text-[13px] font-semibold text-white hover:bg-[#184f9f] disabled:opacity-40 lg:ml-0">+ Новая сделка</button>
       </div>
 
       {moveErr && (
@@ -482,10 +482,10 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
   const title = c.orderNo ? c.name.replace(new RegExp(`^\\s*(заказ\\s*)?№?\\s*${c.orderNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[·:—-]?\\s*`, 'i'), '') || c.name : c.name
   const who = (c.contact && !CALL_NAME.test(c.contact) ? c.contact : null) ?? (sig?.n && !CALL_NAME.test(sig.n) ? sig.n : null) ?? fmtPhone(c.phones[0]) ?? c.contact ?? 'без контакта'
   return (
-    <a href={sig ? `/crm/inbox?c=${sig.c}` : c.url}
+    <article
       draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
-      title={sig ? 'Откроется клиент: переписка и карточка' : app ? 'Сделка в приложении — перетащите на другой этап' : 'Откроется карточка сделки (этап меняется в amo)'}
-      className={`mb-1.5 grid grid-cols-[30px_1fr] gap-x-2 rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5 py-[9px] hover:border-[var(--mg-label3)] ${app ? 'cursor-grab' : ''}`}>
+      title={app ? 'Сделка в приложении — перетащите на другой этап' : 'Откроется карточка сделки (этап меняется в amo)'}
+      className={`relative mb-2 grid grid-cols-[30px_1fr] gap-x-2 rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5 py-[9px] hover:border-[var(--mg-label3)] ${app ? 'cursor-grab' : ''}`}>
       <span className="grid h-[30px] w-[30px] place-items-center rounded-full text-[12px] font-semibold text-white" style={{ background: AVA[hash(who) % AVA.length] }}>
         {who.replace(/^\+7\s?/, '')[0]?.toUpperCase() ?? '?'}
       </span>
@@ -496,9 +496,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         </span>
         <span className="mt-px flex items-center gap-1 text-[13px] text-[var(--mg-blue)]">
           {c.orderNo && <span title="№ заказа" className="shrink-0 font-semibold tabular-nums text-[var(--mg-label)]">{c.orderNo}</span>}
-          <span className="truncate" title={c.name}>{title}</span>
-          {sig && <span role="link" title="Открыть карточку сделки" className="shrink-0 text-[11px] text-[var(--mg-label3)] hover:text-[var(--mg-blue)]"
-            onClick={e => { e.preventDefault(); e.stopPropagation(); location.href = c.url }}>сделка →</span>}
+          <a href={c.url} draggable={false} title={c.name} className="line-clamp-2 font-semibold leading-snug after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:outline-2 focus-visible:after:outline-[var(--mg-blue)]">{title}</a>
         </span>
         <span className="mt-px block truncate text-[12px] text-[var(--mg-label2)]">{c.responsible ?? 'ответственный не найден'}</span>
         {app && c.nextTitle && kind === 'open' && <span title={c.nextTitle} className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>→ {c.nextTitle}</span>}
@@ -508,9 +506,10 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
           {c.tags.filter(t => !TECH_TAG.test(t)).map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
           {task && task.t && <span className={`ml-auto inline-flex items-center gap-[3px] whitespace-nowrap text-[11.5px] ${task.cls}`}>{task.t}<i className="h-1.5 w-1.5 rounded-full bg-current" /></span>}
         </span>
+        {sig && <a href={`/crm/inbox?c=${sig.c}`} className="relative mt-2 inline-flex min-h-7 items-center gap-1 rounded px-1 text-[12px] font-medium text-[var(--mg-blue)] hover:underline" aria-label={`Открыть переписку · ${who}`}>Переписка ↗</a>}
         {kind === 'open' && sig && <SignalTag sig={sig} now={now} />}
       </span>
-    </a>
+    </article>
   )
 }
 

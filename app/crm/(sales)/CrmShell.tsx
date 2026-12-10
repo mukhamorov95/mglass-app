@@ -165,12 +165,12 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
 
         <main className="min-h-0 flex-1 overflow-auto">{children}</main>
 
-        <nav className="grid flex-none grid-cols-3 border-t border-[var(--mg-separator)] pb-[max(18px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-2xl [background:var(--mg-glass)] md:hidden">
+        <nav aria-label="Основная навигация CRM" className="grid flex-none grid-cols-3 border-t border-[var(--mg-separator)] pb-[max(18px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-2xl [background:var(--mg-glass)] md:hidden">
           {VIEWS.map(v => {
             const Icon = v.icon
             return (
-              <Link key={v.href} href={v.href}
-                className={`relative flex flex-col items-center gap-0.5 text-[11px] ${active === v.href ? 'font-semibold text-[var(--mg-label)]' : 'text-[var(--mg-label3)]'}`}>
+              <Link key={v.href} href={v.href} aria-current={active === v.href ? 'page' : undefined}
+                className={`relative flex min-h-11 flex-col justify-center items-center gap-0.5 text-[11px] ${active === v.href ? 'font-semibold text-[var(--mg-label)]' : 'text-[var(--mg-label3)]'}`}>
                 <Icon />{v.label}
                 {v.href === '/crm/inbox' && cnt && <span className="absolute -top-1 left-[calc(50%+6px)]">{cnt}</span>}
               </Link>
