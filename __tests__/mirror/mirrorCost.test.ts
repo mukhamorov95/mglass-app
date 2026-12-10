@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mirrorCost, mirrorLaborRows, MIRROR_LABOR_NAMES, type MirrorPricingData } from '@/lib/mirror/mirrorCost'
 import { DEFAULT_B2B_RATES } from '@/lib/b2b/rates'
 import { IP_RATES, OOO_RATES } from '@/lib/smeta'
@@ -150,4 +150,29 @@ describe('комплектующие и расходники', () => {
     const r = mirrorLaborRows([...LABOR.slice(1), LABOR[1]], true)
     expect(r.missing).toEqual(['Комплектующие зеркала: нет строки', 'Расходники подсветки: строк 2'])
   })
+})
+
+vi.mock('server-only', () => ({}))
+
+it('быстрый расчёт берёт комплектующие и цену КП из заводского расчёта для обоих зеркал', async () => {
+  const pricing = await import('@/lib/mirror/mirrorCost')
+  const { quickCalc } = await import('@/lib/quickCalc')
+  const catalog = data()
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://localhost:54321')
+  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-key')
+  const load = vi.spyOn(pricing, 'loadMirrorPricingData').mockResolvedValue(catalog)
+  try {
+    for (const lit of [false, true]) {
+      const expected = mirrorCost(catalog, { width: 600, height: 800, lighting: lit, sides: ALL })
+      const labels = expected.quote.laborLines.map(l => l.label)
+      expect(labels).toContain(MIRROR_LABOR_NAMES.kit)
+      expect(labels.includes(MIRROR_LABOR_NAMES.consumables)).toBe(lit)
+      const actual = await quickCalc('mirror', 600, 800, { hasLighting: lit })
+      expect(actual?.finalPrice).toBe(Math.round(expected.chain.retailTarget!.total / 10) * 10)
+      expect(actual?.warnings).toEqual([])
+    }
+  } finally {
+    load.mockRestore()
+    vi.unstubAllEnvs()
+  }
 })

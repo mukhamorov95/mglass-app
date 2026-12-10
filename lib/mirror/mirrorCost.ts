@@ -102,6 +102,8 @@ export type MirrorCostRequest = Partial<MirrorQuoteInput> & {
   width: number; height: number
   thickness?: number; materialName?: string; quantity?: number; lighting?: boolean
   lightMode?: MirrorLightMode
+  hasSubstrate?: boolean
+  sandblast?: { name?: string; perM2: number }
   substratePrice?: number       // подложка Ивана за штуку, если он посчитал дороже минимума
   retailMarginPct?: number      // цель маржи ИП, %; по умолчанию — справочник сметчика
   partnerKnown?: boolean
@@ -174,11 +176,13 @@ export function mirrorCost(data: MirrorPricingData, b: MirrorCostRequest): Mirro
   if (frameConflict) missing.push({ role: 'frame_ushape', label: 'П-профиль требует зеркало 6 мм', reason: 'нет позиции' })
 
   // Круг и овал: подложка и надбавка за криволинейный рез.
-  if (round) {
+  if (round || b.hasSubstrate) {
     const min = data.frameRates.substrate_min ?? 0
     const sub = Math.max(min, Number(b.substratePrice) || 0)
     if (sub > 0) push('substrate', 'Подложка', qty, 'шт', sub, Number(b.substratePrice) > min ? 'цена Ивана' : `минимум ${min} ₽; большая — дороже`)
     else missing.push({ role: 'substrate', label: 'Подложка', reason: 'нет цены' })
+  }
+  if (round) {
     const form = data.frameRates.shape_complex ?? 0
     if (form > 0) push('shape', 'Сложная форма', qty, 'шт', form)
     else missing.push({ role: 'shape', label: 'Надбавка за сложную форму', reason: 'нет цены' })
@@ -193,6 +197,10 @@ export function mirrorCost(data: MirrorPricingData, b: MirrorCostRequest): Mirro
     else missing.push({ role: 'fit', label: 'Подгонка зеркала под раму', reason: 'нет цены' })
   }
 
+  if (b.sandblast) {
+    if (b.sandblast.perM2 > 0) push('sandblast', b.sandblast.name || 'Пескоструй', b.width * b.height * qty / 1e6, 'м²', b.sandblast.perM2)
+    else missing.push({ role: 'sandblast', label: 'Пескоструй по трафарету: нет ставки', reason: 'нет цены' })
+  }
   const labor = mirrorLaborRows(data.labor, lit)
   for (const r of labor.rows) push('labor', r.label, qty, 'шт', r.cost, r.own ? 'оклад, не в себестоимости' : undefined, r.own)
   for (const m of labor.missing) missing.push({ role: 'labor', label: m, reason: 'нет цены' })
