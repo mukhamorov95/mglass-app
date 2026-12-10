@@ -120,14 +120,24 @@ export async function onlinePbxCall(phone: string, ext: string): Promise<{ ok: b
   // The documented HTTP API uses the issued key pair directly. Submit a call only once.
   const base = 'https://api2.onlinepbx.ru'
   const session = await authOnce(base)
-  const response = await fetch(`${base}/${DOMAIN}/call/now.json`, {
-    method: 'POST',
-    headers: { 'x-pbx-authentication': `${session.keyId}:${session.key}` },
-    body: new URLSearchParams({ from: ext, to }),
-    signal: AbortSignal.timeout(10_000),
-  })
-  const body = await response.json().catch(() => ({ status: '0', comment: `HTTP ${response.status}` }))
-  return { ok: String(body?.status ?? '') === '1', body }
+  // Once dispatch begins a lost response cannot prove that the PBX rejected the call.
+  let response: Response
+  let body: Record<string, unknown>
+  try {
+    response = await fetch(`${base}/${DOMAIN}/call/now.json`, {
+      method: 'POST',
+      headers: { 'x-pbx-authentication': `${session.keyId}:${session.key}` },
+      body: new URLSearchParams({ from: ext, to }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    body = await response.json()
+    if (response.status >= 500 || !['0','1'].includes(String(body?.status))) throw new Error('Unconfirmed response')
+  } catch (cause) {
+    const error = new Error('Статус звонка уточняется по журналу АТС', { cause })
+    error.name = 'PbxDeliveryUnknown'
+    throw error
+  }
+  return { ok: String(body.status) === '1', body }
 }
 
 // История звонков АТС (mongo_history). Не больше недели за запрос — берём по неделям.

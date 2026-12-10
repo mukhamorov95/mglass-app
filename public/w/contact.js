@@ -73,6 +73,7 @@
   function doneText(resp) {
     var cb = resp && resp.callback;
     if (cb && cb.status === 'calling') return { title: 'Соединяем', text: 'Сейчас вам позвонят — ответьте на звонок.' };
+    if (cb && cb.status === 'pending') return { title: 'Заявка принята', text: 'Запрос отправлен, проверяем статус звонка. Держите телефон рядом.' };
     if (cb && cb.status === 'closed') {
       var label = clean(cb.label, 40);
       return { title: 'Заявка принята', text: label ? 'Сейчас мы не на связи. Перезвоним ' + label + '.' : 'Перезвоним в рабочее время.' };

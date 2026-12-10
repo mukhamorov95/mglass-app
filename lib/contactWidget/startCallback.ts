@@ -12,11 +12,12 @@ export type CallbackStatus =
   | { status: 'off' }
   | { status: 'calling' }
   | { status: 'failed' }
+  | { status: 'pending' }
   | { status: 'closed'; label: string | null }
 
 type Settings = { enabled: boolean; call_first: string | null; hours: CallbackHours }
 
-export async function startCallback(svc: SupabaseClient, phone: string, dealId: number | null, now = new Date()): Promise<CallbackStatus> {
+export async function startCallback(svc: SupabaseClient, phone: string, dealId: number | null, now = new Date(), leadId?: number): Promise<CallbackStatus> {
   const { data, error } = await svc.from('site_callback_settings').select('enabled, call_first, hours').eq('id', 1).maybeSingle()
   if (error) { console.error('[callback] settings:', error.message); return { status: 'off' } }
   const s = data as Settings | null
@@ -29,8 +30,8 @@ export async function startCallback(svc: SupabaseClient, phone: string, dealId: 
     result = { status: 'closed', label: win.label }
     note = `Звонок с сайта вне рабочего времени — клиенту сказали: перезвоним ${win.label ?? 'в рабочее время'}`
   } else {
+    let ext = ''
     try {
-      let ext = ''
       if (dealId) {
         const { data: deal, error } = await svc.from('deals').select('manager_id').eq('id', dealId).maybeSingle()
         if (error) throw new Error('Не удалось прочитать ответственного')
@@ -47,12 +48,18 @@ export async function startCallback(svc: SupabaseClient, phone: string, dealId: 
       if (!r.ok) console.warn('[widget/callback] PBX rejected call', { dealId, code: String(r.body.errorCode ?? 'unknown').slice(0, 40) })
       result = { status: r.ok ? 'calling' : 'failed' }
       note = r.ok ? 'АТС соединяет: звонок менеджеру, затем клиенту' : `АТС не приняла звонок: ${String(r.body?.comment ?? 'без пояснения').slice(0, 200)}`
+      if (r.ok && leadId) {
+        const uuid = (r.body.data as {uuid?: string} | undefined)?.uuid
+        note += ` · заявка №${leadId} · доб. ${ext}${uuid && /^[a-z0-9-]{1,100}$/i.test(uuid) ? ' · ID ' + uuid : ''}`
+      }
     } catch (e) {
       console.warn('[widget/callback] call failed', { dealId, error: e instanceof Error ? e.name : 'unknown' })
-      result = { status: 'failed' }
-      note = `АТС не ответила: ${(e as Error).message.slice(0, 200)}`
+      const pending = e instanceof Error && e.name === 'PbxDeliveryUnknown'
+      result = { status: pending ? 'pending' : 'failed' }
+      note = pending ? `Запрос отправлен, проверяем статус звонка${leadId ? ' · заявка №' + leadId + ' · доб. ' + ext : ''}` : `АТС не ответила: ${(e as Error).message.slice(0, 200)}`
     }
   }
+  if (leadId && !note.includes(` · заявка №${leadId} ·`)) note += ` · заявка №${leadId} · виджет`
   if (dealId) {
     const { error: noteErr } = await svc.from('deal_notes').insert({ deal_id: dealId, text: note, author_name: 'Виджет связи' })
     if (noteErr) console.error('[callback] note:', noteErr.message)

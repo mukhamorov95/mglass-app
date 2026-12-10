@@ -9,7 +9,7 @@ it('uses the api2 session for exactly one call request even when delivery is unc
   vi.stubGlobal('fetch', transport)
   try {
     const { onlinePbxCall } = await import('../lib/onlinepbx')
-    await expect(onlinePbxCall('0000000000', '101')).rejects.toThrow('timeout')
+    await expect(onlinePbxCall('0000000000', '101')).rejects.toMatchObject({name:'PbxDeliveryUnknown'})
     expect(transport).toHaveBeenCalledTimes(2)
     expect(transport.mock.calls[0][0]).toBe('https://api2.onlinepbx.ru/example.onpbx.ru/auth.json')
     const [url, options] = transport.mock.calls[1]
