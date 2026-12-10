@@ -307,6 +307,7 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   const qtyRef = useRef<HTMLInputElement>(null)
   const [attachments, setAttachments] = useState<File[]>([])
   const [dealPrice, setDealPrice] = useState('')
+  const [drawingTask, setDrawingTask] = useState('')
   const [useFormMaterial, setUseFormMaterial] = useState(false)
   function queueAttachment(file: File) {
     setAttachments(prev => prev.some(f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified) ? prev : [...prev, file])
@@ -1027,6 +1028,7 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     const empty = { added: 0, skipped: 0, holes: 0, cutouts: 0, shaped: 0, warnings: [] as string[] }
     const fd = new FormData()
     fd.append('file', file)
+    if (drawingTask.trim()) fd.append('task', drawingTask.trim())
     const res = await fetch('/api/ai/parse-drawing', { method: 'POST', body: fd })
     const json = await res.json().catch(() => ({}))
     if (!res.ok || !json.parsed) return { ...empty, warnings: [json.detail || json.error || 'Не удалось распознать файл'] }
@@ -1920,6 +1922,12 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
             </div>
 
             <div className="rounded-lg border border-[#d8d8d3] p-3 space-y-2">
+              {fKind === 'material' && <label className="block text-xs">
+                Задание сметчику
+                <textarea value={drawingTask} onChange={e => setDrawingTask(e.target.value)}
+                  maxLength={4000} rows={2} placeholder="Например: обе детали из осветлённого стекла 8 мм с закалкой"
+                  className="mt-1 block w-full rounded border px-2 py-1 text-sm" />
+              </label>}
               <label className="block cursor-pointer rounded-lg bg-[#1d1d1f] px-3 py-2 text-center text-sm font-semibold text-white">
                 {flParsing ? 'Разбираю файл…' : fKind === 'material' ? 'B2B-сметчик · загрузить PDF или фото' : 'Загрузить чертёж изделия'}
                 <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="sr-only"
