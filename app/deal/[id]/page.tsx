@@ -163,8 +163,8 @@ export default function DealPage() {
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState<'calcs' | 'docs' | 'money' | 'orders'>('calcs')
   // Телефон: шапка и следующий шаг всегда сверху, остальное — тремя вкладками, а не одной лентой.
-  const [mTab, setMTab] = useState<'chat' | 'deal' | 'ai'>('chat')
-  const hid = (t: 'chat' | 'deal' | 'ai') => (mTab === t ? '' : 'max-xl:hidden')
+  const [mTab, setMTab] = useState<'chat' | 'deal' | 'work' | 'ai'>('chat')
+  const hid = (t: 'chat' | 'deal' | 'work' | 'ai') => (mTab === t ? '' : 'max-xl:hidden')
   const [docs, setDocs] = useState<{ kps: Doc[]; contracts: Contract[]; invoices: B2BInvoice[]; measures: Measure[] } | null>(null)
   const [measuring, setMeasuring] = useState(false)
   const [measureForm, setMeasureForm] = useState<{ kind: 'new' | 'repeat'; address: string; scope: string; visit_price: string; payer: string; measurer_fee: string; notes: string } | null>(null)
@@ -949,7 +949,7 @@ export default function DealPage() {
       )}
 
       {/* Вкладки */}
-      <div className={`border-b border-[var(--mg-separator)] ${inCrm ? 'grid grid-cols-4' : 'flex gap-0.5'}`}>
+      <div id="deal-document-tabs" className={`border-b border-[var(--mg-separator)] ${inCrm ? 'grid grid-cols-4' : 'flex gap-0.5'}`}>
         {([['calcs', `Расчёты (${calcs.length})`], ['docs', `${inCrm ? 'Докум.' : 'Документы'}${docs ? ` (${docs.kps.length + docs.contracts.length})` : ''}`], ['money', 'Деньги'], ...(inCrm ? [['orders', `Заказы (${siblings.length + 1})`] as const] : [])] as const).map(([k, label]) => (
           <button key={k} onClick={() => openTab(k)}
             className={`whitespace-nowrap ${inCrm ? "px-1 text-[12.5px]" : "px-4 text-[13px]"} py-2 -mb-px border-b-2 transition-colors ${tab === k ? 'border-[var(--mg-tint)] text-[var(--mg-label)] font-semibold' : 'border-transparent text-[var(--mg-label3)] hover:text-[var(--mg-label2)]'}`}>
@@ -1288,10 +1288,10 @@ export default function DealPage() {
         </div>
       </section>
       <div className="sticky top-0 z-10 -mx-3 bg-[var(--mg-bg)] px-3 py-1.5 max-xl:order-4 xl:hidden">
-        <div role="tablist" className="grid grid-cols-3 gap-1 rounded-[10px] bg-[var(--mg-fill)] p-1">
-          {([['chat', 'Переписка'], ['deal', 'Сделка'], ['ai', 'ИИ']] as const).map(([k, label]) => (
+        <div role="tablist" aria-label="Раздел карточки" className="grid grid-cols-[1.2fr_1fr_1.35fr_.55fr] gap-1 rounded-[10px] bg-[var(--mg-fill)] p-1">
+          {([['chat', 'Переписка'], ['deal', 'Сделка'], ['work', 'Дела и файлы'], ['ai', 'ИИ']] as const).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={mTab === k} onClick={() => setMTab(k)}
-              className={`h-8 rounded-[8px] text-[13px] ${mTab === k ? 'bg-[var(--mg-surface)] font-semibold text-[var(--mg-label)] shadow-[var(--mg-shadowCard)]' : 'text-[var(--mg-label2)]'}`}>{label}</button>
+              className={`min-h-11 rounded-[8px] text-[13px] ${mTab === k ? 'bg-[var(--mg-surface)] font-semibold text-[var(--mg-label)] shadow-[var(--mg-shadowCard)]' : 'text-[var(--mg-label2)]'}`}>{label}</button>
           ))}
         </div>
       </div>
@@ -1307,7 +1307,27 @@ export default function DealPage() {
       </section>
       <aside className="max-xl:contents xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
         <div className="max-xl:contents xl:space-y-3">
-          <div className="rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-3">
+          <section aria-label="Чертежи и документы" className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
+            <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">Чертежи и документы</h2>
+            <div className="max-h-44 overflow-y-auto text-[13px] text-[var(--mg-blue)]">
+              {loadErr.files ? <LoadError what="файлы" reason={loadErr.files} /> : files?.map(f => (
+                <a key={f.id} href={f.url} target="_blank" rel="noopener noreferrer" className="mb-1 flex min-h-9 items-center break-words rounded-lg bg-[var(--mg-fill2)] px-2.5 py-1.5 font-medium hover:underline">{f.name || 'Файл сделки'} ↗</a>
+              ))}
+              {loadErr.docs ? <LoadError what="документы" reason={loadErr.docs} /> : <>
+                {docs?.kps.map(d => <Link key={d.id} href={`/kp/${d.id}/print`} className="block py-1 hover:underline">КП №{d.number}</Link>)}
+                {docs?.contracts.map(d => <Link key={d.id} href={`/contracts/${d.id}/print`} className="block py-1 hover:underline">Договор №{d.number}</Link>)}
+              </>}
+              {((!files && !loadErr.files) || (!docs && !loadErr.docs)) && <p className="text-[var(--mg-label3)]">Загрузка…</p>}
+              {files && docs && !loadErr.files && !loadErr.docs && !files.length && !docs.kps.length && !docs.contracts.length &&
+                <p className="text-[var(--mg-label2)]">Чертежи, КП и договоры пока не приложены.</p>}
+            </div>
+            <button className="mt-2 text-[12px] text-[var(--mg-blue)] hover:underline" onClick={() => {
+              setMTab('deal')
+              openTab('docs')
+              requestAnimationFrame(() => document.getElementById('deal-document-tabs')?.scrollIntoView({ block: 'center' }))
+            }}>Все документы сделки →</button>
+          </section>
+          <div className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
             <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} doneCollapsed />
           </div>
           <div className={`max-xl:order-9 ${hid('ai')}`}>
