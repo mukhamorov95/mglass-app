@@ -51,7 +51,7 @@ for (const path of paths) {
   const robotsMeta = body.match(/<meta name="robots" content="([^"]*)"/)?.[1] ?? "";
   const h1s = [...body.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => text(m[1]));
   const imgs = [...body.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
-  const noAlt = imgs.filter((i) => !/\balt="[^"]+"/.test(i));
+  const noAlt = imgs.filter((i) => !/\balt="[^"]+"/.test(i) && !(/\balt=""/.test(i) && /\baria-hidden="true"/.test(i)));
   const ld = [...body.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   const main = body.match(/<main[\s\S]*?<\/main>/)?.[0] ?? "";
   const words = (text(main).match(/[А-Яа-яЁёA-Za-z]{2,}/g) || []).length;

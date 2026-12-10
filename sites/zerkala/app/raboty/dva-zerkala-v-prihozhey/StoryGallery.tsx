@@ -17,6 +17,6 @@ export default function StoryGallery({ photos }: { photos: { src: string; alt: s
       <button className="prev arrow" aria-label="Предыдущее фото" onClick={() => move(-1)}>‹</button>
       <button className="next arrow" aria-label="Следующее фото" onClick={() => move(1)}>›</button>
     </div><figcaption>{current.alt}</figcaption></figure>
-    <div className="thumbs">{photos.map((photo, i) => <button key={photo.src} aria-label={`Фото ${i + 1}`} aria-pressed={i === index} onClick={() => setIndex(i)}><img src={photo.src} alt="" /></button>)}</div>
+    <div className="thumbs">{photos.map((photo, i) => <button key={photo.src} aria-label={`Фото ${i + 1}`} aria-pressed={i === index} onClick={() => setIndex(i)}><img src={photo.src} alt="" aria-hidden="true" /></button>)}</div>
   </div>;
 }
