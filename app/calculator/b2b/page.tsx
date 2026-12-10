@@ -11,6 +11,7 @@ import { B2BClient, B2BMaterial, B2BService, B2BFilm, B2B_SOURCES } from '@/lib/
 import { calcServiceCost, ProductionSettings, DEFAULT_PRODUCTION_SETTINGS } from '@/lib/calcServiceCost'
 import { applicableSurcharges, type SurchargeRule } from '@/lib/surcharges'
 import { applyClientPrices, loadClientPrices } from '@/lib/b2b/clientPrices'
+import { matchDrawingMaterial } from '@/lib/b2b/matchDrawingMaterial'
 import { computeQuoteItem } from '@/lib/b2b/computeQuote'
 import { cutoutProblems, cutoutServices, isCutoutService, normalizeCutouts, type CutoutGroup } from '@/lib/b2b/cutouts'
 import CutoutPicker from './CutoutPicker'
@@ -88,31 +89,6 @@ type ParsedDrawingItem = {
   material?: string; is_mirror?: boolean; quantity?: number; holes?: number; cutouts?: number
   hole_groups?: { d: number; n: number }[]
   tempering?: boolean; notes?: string
-}
-function matchDrawingMaterial(mats: B2BMaterial[], thickness: number, matStr: string, isMirror?: boolean): B2BMaterial | null {
-  if (!mats.length) return null
-  const th = thickness > 0 ? thickness : 8
-  let pool = mats.filter(m => m.thickness === th)
-  if (!pool.length) return null
-  // Тип детали: зеркало vs стекло — сначала сужаем пул, чтобы не подставить стекло вместо зеркала.
-  const isMir = (m: B2BMaterial) => /зеркал/i.test(m.category + ' ' + m.name)
-  if (isMirror === true) { const mp = pool.filter(isMir); if (mp.length) pool = mp }
-  else if (isMirror === false) { const gp = pool.filter(m => !isMir(m)); if (gp.length) pool = gp }
-  const s = (matStr || '').toLowerCase()
-  const has = (...kw: string[]) => kw.some(k => s.includes(k))
-  const nm = (m: B2BMaterial) => (m.category + ' ' + m.name).toLowerCase()
-  const byName = (...kw: string[]) => pool.find(m => kw.some(k => nm(m).includes(k))) ?? null
-  if (has('зеркал', 'mirror'))                     return byName('зеркал') ?? pool[0]
-  if (has('бронз', 'графит'))                      return byName('бронз', 'графит', 'тонир') ?? pool[0]
-  if (has('сатин', 'матов', 'matt', 'frost'))      return byName('сатин', 'матов') ?? pool[0]
-  if (has('тонир', 'tint'))                        return byName('тонир', 'бронз') ?? pool[0]
-  if (has('осветл', 'crystal', 'ультра', 'опти'))  return byName('осветл', 'crystal', 'опти')
-  if (has('рифл', 'узор', 'декор', 'мору'))         return byName('рифл', 'декор', 'мору') ?? pool[0]
-  // «прозрачное» или материал не указан → простое прозрачное (без рифления/декора/тонировки)
-  const plain = (m: B2BMaterial) => !/рифл|декор|сатин|матов|бронз|тонир|мору|зеркал/i.test(nm(m))
-  return pool.find(m => /прозрачн|clear|м1/i.test(nm(m)) && plain(m))
-      ?? pool.find(plain)
-      ?? pool[0] ?? mats[0] ?? null
 }
 
 function minPriceReasonLabel(reason: MinPriceReason): string {
