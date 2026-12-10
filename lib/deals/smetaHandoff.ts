@@ -95,7 +95,7 @@ export type DealSmeta = {
 
 export class SmetaInputError extends Error {}
 
-const roundTen = (n: number) => Math.round(n / 10) * 10
+export const roundTen = (n: number) => Math.round(n / 10) * 10
 const DEFECT_LABEL = /^брак(\s|$)/i
 // Изделие, купленное у ООО (factory_cost: «Изделие у ООО (B2B −20%)»): брак уже в цене ООО.
 // По названию строки, а не только по флагу: прогон 4 — модель флаг не передала, брак лёг дважды.
