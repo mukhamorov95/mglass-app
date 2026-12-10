@@ -142,6 +142,7 @@ export function impossibleReasons(line: SpecLine): Impossible[] {
 export type QuoteLine = {
   n: number
   title: string
+  materialId: number
   quantity: number
   total: number
   /** Что внутри цены этой строки: «закалка и кромка включены». */
@@ -162,7 +163,7 @@ export type QuoteResult =
       /** Вопросы, которые идут вместе со сметой и её не задерживают. */
       questions: string[]
     }
-  | { kind: 'incomplete'; gaps: SpecGap[]; questions: string[] }
+  | { kind: 'incomplete'; gaps: SpecGap[]; questions: string[]; materialChoices?: { line: number; options: { id: number; name: string }[] }[] }
   | { kind: 'refused'; reasons: Impossible[] }
 
 /** Готова ли смета к расчёту: ни одного пробела ни в одной позиции. */

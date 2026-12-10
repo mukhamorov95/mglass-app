@@ -178,7 +178,7 @@ export function parseSpec(text: string, inquiryId: number | null = null): ParseR
       tempered: tempered ? said(true) : null,
       facet: facet ? said(true) : null,
       holes: holesM ? said(holesM[1] ? Number(holesM[1]) : 1) : null,
-      quote: src.slice(Math.max(0, at - 40), at + 40).trim() || null,
+      quote: (src.slice(0, at).split(/[;\n]/).pop() ?? '') + src.slice(at).split(/[;\n]/)[0],
     })
   }
 
@@ -218,6 +218,17 @@ export function parseSpec(text: string, inquiryId: number | null = null): ParseR
 
   const doubts = DOUBT_RULES.filter(r => r.re.test(src)).map(r => r.why)
   if (thicknessCount > 1) doubts.push(`толщин названо ${thicknessCount}`)
+  for (const line of lines) {
+    if (lines.length === 1) line.quote = src
+    const articles = new Set(Array.from((line.quote ?? '').matchAll(
+      /(?:артикул|арт\.|материал(?=\s*[№#]))\s*[:№#-]?\s*(\d+)(?![\p{L}\d-])/giu,
+    ), match => Number(match[1])))
+    if (articles.size === 1) {
+      line.materialId = [...articles][0]
+      line.material ??= said(`Артикул №${line.materialId}`)
+    }
+    if (articles.size > 1) doubts.push(`позиция ${line.n}: указано несколько артикулов`)
+  }
 
   return {
     spec: { inquiryId, lines, delivery: null, comment: null },

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { parseSpec } from '@/lib/b2b/parseSpec'
 import { pickMaterial, quote, canQuote } from '@/lib/b2b/quoter'
 import { emptyLine, said, type QuoteSpec, type SpecLine } from '@/lib/b2b/quoteSpec'
 import { DEFAULT_B2B_RATES } from '@/lib/b2b/rates'
@@ -151,5 +152,41 @@ describe('цена — из того же калькулятора', () => {
     if (one.kind === 'quote' && ten.kind === 'quote') {
       expect(ten.total).toBeGreaterThan(one.total)
     }
+  })
+})
+
+describe('артикул в B2B-заявке', () => {
+  const ordinary = mat({ id: 401, category: 'тонированное', name: 'Тонированное (бронза/графит)', thickness: 8, sale_price: 3500 })
+  const patterned = { ...ordinary, id: 402, name: 'МОРУ БРОНЗА тонированное в массе', sale_price: 9000 }
+  const catalog = { ...deps, materials: [patterned, ordinary], discountPercent: 10 }
+  const inquiry = (quoteText: string, id: number | null = null) =>
+    spec([line({ material: said('тонированное'), thicknessMm: said(8), quote: quoteText, materialId: id })])
+
+  it('находит полное название в тексте независимо от порядка справочника', () => {
+    const result = quote(inquiry('Тонированное стекло (бронза/графит) 8 мм'), catalog)
+    expect(result).toMatchObject({ kind: 'quote', lines: [{ materialId: ordinary.id }] })
+    expect(result).toEqual(quote(inquiry('артикул', ordinary.id), catalog))
+  })
+
+  it('принимает артикул вместо названия в тексте', () => {
+    const { spec } = parseSpec('Материал №401 8 мм, 800×600 мм, 1 шт.')
+    expect(quote(spec, catalog)).toMatchObject({ kind: 'quote', lines: [{ materialId: 401 }] })
+  })
+
+  it('просит менеджера выбрать один из подходящих артикулов, затем пересчитывает', () => {
+    const generic = inquiry('Тонированное 8 мм')
+    const waiting = quote(generic, catalog)
+    expect(waiting).toMatchObject({ kind: 'incomplete', materialChoices: [{ line: 1, options: [{ id: 402 }, { id: 401 }] }] })
+    expect(waiting).not.toHaveProperty('total')
+    expect(quote(generic, catalog, { 1: 401 })).toEqual(quote(inquiry('', 401), catalog))
+    expect(quote(generic, catalog, { 1: 999 })).toEqual(waiting)
+    expect(quote(inquiry('', 999), catalog).kind).toBe('refused')
+  })
+
+  it('не применяет скидку повторно поверх индивидуальной цены', () => {
+    const special = { ...ordinary, clientPriced: true }
+    const exact = inquiry('', special.id)
+    expect(quote(exact, { ...catalog, materials: [special] })).toEqual(
+      quote(exact, { ...catalog, materials: [special], discountPercent: 0 }))
   })
 })
