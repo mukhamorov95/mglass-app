@@ -81,6 +81,16 @@ describe('startCallback — «Перезвоните мне» через АТС'
     expect(pbx.call).toHaveBeenCalledWith('+7 900 123-45-67', '101')
   })
 
+  it('после неопределённого ответа показывает ожидание и не повторяет вызов', async () => {
+    pbx.call.mockRejectedValueOnce(Object.assign(new Error('timeout'), { name: 'PbxDeliveryUnknown' }))
+    const { svc, notes } = fakeSvc({ enabled: true, call_first: '5200', hours: HOURS }, '103')
+    const result = await startCallback(svc, '+7 000 000-00-00', 42, msk('2026-12-09T10:00:00'), 5)
+    expect(result.status).toBe('pending')
+    expect(widget.doneText({callback:result}).text).toContain('проверяем статус')
+    expect(notes[0].text).toContain('заявка №5 · доб. 103')
+    expect(pbx.call).toHaveBeenCalledTimes(1)
+  })
+
   it('воскресенье — не звоним, клиенту говорим когда', async () => {
     const { svc, notes } = fakeSvc({ enabled: true, call_first: '5200', hours: HOURS })
     expect(await startCallback(svc, '+7 900 123-45-67', 42, msk('2026-12-13T12:00:00'))).toEqual({ status: 'closed', label: 'завтра с 09:00' })

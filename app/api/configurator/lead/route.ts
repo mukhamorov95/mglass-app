@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       catch { console.error('[configurator/lead] CRM delivery failed', { leadId }) }
     }
     // «Перезвоните мне» (В2): звоним до уведомления — клиент ждёт звонка, а не сообщения владельцу.
-    if (isCallbackLead(parsed.row.source)) callback = await startCallback(svc, parsed.row.phone, deal?.dealId ?? null)
+    if (isCallbackLead(parsed.row.source)) callback = await startCallback(svc, parsed.row.phone, deal?.dealId ?? null, new Date(), leadId ?? undefined)
   } catch {
     // База недоступна — заявку всё равно доставим сообщением, а не потеряем.
   }
@@ -75,6 +75,7 @@ export async function POST(req: NextRequest) {
   if (parsed.config && leadId) keyboard.push([{ text: 'Открыть расчёт', url: appUrl(`/calculator/build?lead=${leadId}`) }])
   if (deal) keyboard.push([{ text: deal.created ? `Сделка №${deal.dealId}` : `Сделка №${deal.dealId} (клиент уже был)`, url: appUrl(`/crm/deal/${deal.dealId}`) }])
   const callbackLine = callback?.status === 'calling' ? '\n☎️ АТС уже соединяет менеджера с клиентом'
+    : callback?.status === 'pending' ? '\n☎️ Запрос отправлен, проверяем статус звонка по журналу АТС'
     : callback?.status === 'failed' ? '\n⚠️ АТС не смогла позвонить — перезвоните вручную'
     : callback?.status === 'closed' ? `\n🌙 Вне рабочего времени — клиенту обещано: ${callback.label ?? 'в рабочее время'}` : ''
   await notifyOwners(parsed.message + callbackLine + (deal ? '' : '\n⚠️ Заявка не привязана к сделке CRM'), keyboard.length ? keyboard : undefined)

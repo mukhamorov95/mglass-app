@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { withCronRun } from '@/lib/cronRuns'
 import { isOnlinePbxConfigured, onlinePbxHistory } from '@/lib/onlinepbx'
+import { reconcileCallbacks, firstFiveCallbacks } from '@/lib/contactWidget/callbackJournal'
 import { pbxCallRow, pbxSyncWindow } from '@/lib/pbxCallsStore'
 
 // Все звонки АТС в pbx_calls каждые 10 минут (С1, docs/B2C_CRM_ROUTE.md). Крон не
@@ -10,7 +11,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 async function run(req: Request) {
-  if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   if (!isOnlinePbxConfigured()) return NextResponse.json({ ok: true, skipped: 'pbx_not_configured' })
@@ -28,7 +29,9 @@ async function run(req: Request) {
       const { error } = await sb.from('pbx_calls').upsert(rows, { onConflict: 'uuid' })
       if (error) throw new Error(`pbx_calls upsert: ${error.message}`)
     }
-    return NextResponse.json({ ok: true, from, to, fetched: raw.length, saved: rows.length, unparsed: raw.length - rows.length })
+    await reconcileCallbacks(sb)
+    const callbackAudit = await firstFiveCallbacks(sb)
+    return NextResponse.json({ ok: true, callbackAudit, from, to, fetched: raw.length, saved: rows.length, unparsed: raw.length - rows.length })
   } catch (e) {
     console.error('[cron/pbx-calls-sync]', e)
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
