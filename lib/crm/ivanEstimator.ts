@@ -47,11 +47,30 @@ export async function routeQualification(db: SupabaseClient, contactId: number) 
     if (update.error) throw new Error(update.error.message)
   }
   if (q.disqualified || q.needs_human) return finish(q.draft || 'Нужна проверка менеджера.')
-  if (q.handoff_estimate_id) return finish('Сметчик ведёт заявку в карточке сделки.')
-  const events = await db.from('activities').select('kind,direction,text,occurred_at').eq('contact_id',contactId)
+  const events = await db.from('activities').select('kind,direction,text,occurred_at,deal_id').eq('contact_id',contactId)
     .eq('kind','message').eq('direction','in').lte('occurred_at',q.based_on_at)
     .gte('occurred_at',new Date(Date.parse(q.based_on_at)-7*86400000).toISOString()).order('occurred_at',{ascending:false}).limit(40)
   if (events.error) throw new Error(events.error.message)
+  if (q.handoff_estimate_id) {
+    const estimate = await db.from('deal_estimates').select('status,updated_at,request_note')
+      .eq('id', q.handoff_estimate_id).eq('deal_id', q.handoff_deal_id).single()
+    if (estimate.error) throw new Error(estimate.error.message)
+    if (estimate.data.status === 'questions') {
+      const afterQuestion = (events.data ?? []).filter(e =>
+        Date.parse(e.occurred_at) > Date.parse(estimate.data.updated_at) && e.deal_id === q.handoff_deal_id)
+      const details = dialogFromEvents(afterQuestion).map(m => m.text).join('\n')
+      if (details) {
+        const updated = await db.from('deal_estimates').update({
+          request_note: [estimate.data.request_note, 'Дополнение клиента: ' + details].filter(Boolean).join('\n'),
+          status: 'requested', agent_run_at: null, agent_error: null, updated_at: new Date().toISOString(),
+        }).eq('id', q.handoff_estimate_id).eq('status', 'questions').eq('updated_at', estimate.data.updated_at)
+        if (updated.error) throw new Error(updated.error.message)
+        return finish('Дополнение клиента передано сметчику на проверку.')
+      }
+      return finish('Сметчик задал вопросы. Менеджер может внести ответ в карточке сделки.')
+    }
+    return finish('Сметчик ведёт заявку в карточке сделки.')
+  }
   const text = dialogFromEvents(events.data ?? []).map(m => m.text).join('\n')
   const flags: LeadFlags = q.flags ?? {}
   const channel = ivanRoute(flags,text)
