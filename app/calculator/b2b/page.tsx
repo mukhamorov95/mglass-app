@@ -57,7 +57,7 @@ const SUPER_CATS = [
 ] as const
 type SuperCat = typeof SUPER_CATS[number]['value']
 import {
-  calcItem, calcTotals, effectiveItemTotal, itemMarginPct, orderMarginPct, VAT,
+  calcTotals, effectiveItemTotal, itemMarginPct, orderMarginPct, VAT,
   type B2BOrderItem, type B2BOrderTotals, type FacetPrice, type MinPriceReason,
 } from '@/lib/b2bCalculator'
 import { buildPriceSnapshot } from '@/lib/b2b/priceSnapshot'
@@ -86,13 +86,14 @@ type ParsedDrawingItem = {
   label?: string; width_mm?: number; height_mm?: number; thickness_mm?: number
   shape?: string; cut_width_mm?: number; cut_height_mm?: number
   material?: string; is_mirror?: boolean; quantity?: number; holes?: number; cutouts?: number
+  hole_groups?: { d: number; n: number }[]
   tempering?: boolean; notes?: string
 }
 function matchDrawingMaterial(mats: B2BMaterial[], thickness: number, matStr: string, isMirror?: boolean): B2BMaterial | null {
   if (!mats.length) return null
   const th = thickness > 0 ? thickness : 8
   let pool = mats.filter(m => m.thickness === th)
-  if (!pool.length) pool = mats
+  if (!pool.length) return null
   // Тип детали: зеркало vs стекло — сначала сужаем пул, чтобы не подставить стекло вместо зеркала.
   const isMir = (m: B2BMaterial) => /зеркал/i.test(m.category + ' ' + m.name)
   if (isMirror === true) { const mp = pool.filter(isMir); if (mp.length) pool = mp }
@@ -105,7 +106,7 @@ function matchDrawingMaterial(mats: B2BMaterial[], thickness: number, matStr: st
   if (has('бронз', 'графит'))                      return byName('бронз', 'графит', 'тонир') ?? pool[0]
   if (has('сатин', 'матов', 'matt', 'frost'))      return byName('сатин', 'матов') ?? pool[0]
   if (has('тонир', 'tint'))                        return byName('тонир', 'бронз') ?? pool[0]
-  if (has('осветл', 'crystal', 'ультра', 'опти'))  return byName('осветл', 'crystal') ?? pool[0]
+  if (has('осветл', 'crystal', 'ультра', 'опти'))  return byName('осветл', 'crystal', 'опти')
   if (has('рифл', 'узор', 'декор', 'мору'))         return byName('рифл', 'декор', 'мору') ?? pool[0]
   // «прозрачное» или материал не указан → простое прозрачное (без рифления/декора/тонировки)
   const plain = (m: B2BMaterial) => !/рифл|декор|сатин|матов|бронз|тонир|мору|зеркал/i.test(nm(m))
@@ -219,7 +220,6 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   // Редкие поля свёрнуты (замер 07.10, 455 просчётов за 60 дней: срок менялся 0 раз,
   // примечание — 1, № клиента — 15 %, файл — 14 %). Значения видны на кнопке.
   const [orderDetailsOpen, setOrderDetailsOpen] = useState(false)
-  const [filesOpen, setFilesOpen]   = useState(false)
   const [items, setItems]           = useState<B2BOrderItem[]>([])
   // Инлайн-редактирование «Итого» позиции (договорная цена): localId редактируемой строки
   const [editTotalId, setEditTotalId] = useState<string | null>(null)
@@ -316,11 +316,6 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   const [fCurved, setFCurved]         = useState(false)
   const [fSandblast, setFSandblast]   = useState(false)
   const [fMinPrice, setFMinPrice]     = useState(true)
-  // А19: распознавание файла клиента
-  type ParsedItem = { id: string; width: number | null; height: number | null; quantity: number; label: string; comment: string; confidence: string; needsReview: boolean }
-  const [parsed, setParsed] = useState<ParsedItem[]>([])
-  const [parseBusy, setParseBusy] = useState(false)
-  const [parseError, setParseError] = useState<string | null>(null)
   const [fTriplex, setFTriplex]       = useState(false)
   const [fTriplexLayers, setFTriplexLayers] = useState<2 | 3>(2)
   const [fTriplexMat2, setFTriplexMat2] = useState<number | null>(null)  // null = как основное
@@ -334,9 +329,13 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   const widthRef = useRef<HTMLInputElement>(null)
   const heightRef = useRef<HTMLInputElement>(null)
   const qtyRef = useRef<HTMLInputElement>(null)
-  const [attachFile, setAttachFile]   = useState<File | null>(null)
-  const attachInputRef = useRef<HTMLInputElement>(null)
-  const [parsingDrawing, setParsingDrawing] = useState(false)
+  const [attachments, setAttachments] = useState<File[]>([])
+  const [dealPrice, setDealPrice] = useState('')
+  const [useFormMaterial, setUseFormMaterial] = useState(false)
+  function queueAttachment(file: File) {
+    setAttachments(prev => prev.some(f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified) ? prev : [...prev, file])
+    setSavedOrderId(null)
+  }
   const [drawingInfo, setDrawingInfo] = useState<{ added: number; skipped: number; holes: number; cutouts: number; shaped?: number; warnings: string[] } | null>(null)
 
   // Edit modal state
@@ -895,15 +894,15 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
   // стекло/зеркало — КАЖДАЯ деталь отдельной позицией (на чертеже их может быть много);
   // зеркало+свет и лофт — один проём/изделие в поля формы (комплектация выбирается вручную).
   async function parseItemDrawing(file: File) {
+    queueAttachment(file)
     setFlParsing(true); setFlParseNote(null)
     try {
       // Стекло / зеркало → многодетальный разбор, добавляем все позиции.
       if (fKind === 'material') {
         const r = await parseDrawingMulti(file)
+        setDrawingInfo({ ...r })
         if (r.added > 0) {
-          const extra = [r.holes ? `отв: ${r.holes}` : '', r.cutouts ? `вырезы: ${r.cutouts}` : '', r.skipped ? `пропущено: ${r.skipped}` : '']
-            .filter(Boolean).join(', ')
-          setFlParseNote(`✓ добавлено позиций: ${r.added}${extra ? ` (${extra})` : ''}`)
+          setFlParseNote(null)
         } else {
           setFlParseNote(r.warnings[0] || 'детали не распознаны — введи вручную')
         }
@@ -1004,54 +1003,6 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     return [g2, g3]
   }
 
-  // А19: разбор файла клиента (PDF/фото чертежа) в позиции. Движок разбора уже был
-  // (/api/b2b/parse-pdf), но его никто не вызывал из интерфейса. Модель только
-  // распознаёт размеры — цену считает калькулятор, как и для ручного ввода.
-  async function parseClientFile(file: File) {
-    setParseBusy(true); setParseError(null)
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      const r = await fetch('/api/b2b/parse-pdf', { method: 'POST', body: fd })
-      const j = await r.json().catch(() => ({}))
-      if (!r.ok) { setParseError(j.error || 'Не удалось разобрать файл'); return }
-      const items = (j.items ?? []) as ParsedItem[]
-      if (items.length === 0) { setParseError('В файле не нашлось размеров'); return }
-      setParsed(items.filter(i => i.width && i.height))
-    } catch {
-      setParseError('Ошибка сети при разборе файла')
-    } finally { setParseBusy(false) }
-  }
-
-  // Добавляем распознанное текущим материалом и текущими настройками позиции —
-  // размеры от модели, всё остальное решает менеджер.
-  function addParsedItems() {
-    if (!selectedMaterial || parsed.length === 0) return
-    const added = parsed.map(p => {
-      const calc = computeQuoteItem({
-        material: selectedMaterial,
-        width: Number(p.width) || 0, height: Number(p.height) || 0,
-        quantity: Math.max(1, Number(p.quantity) || 1),
-        wastePercent: fWaste, hasTempering: fTempering,
-        resolvedServices: resolveSvcs(selectedServices, fTierSel, fFilmSel),
-        hasFacet: fFacet, facetTypeMm: fFacet ? fFacetMm : null,
-        // Признаки изделия -> маршрут цеха. Раньше здесь было зашито shape: 'rect',
-        // и криволинейное зеркало уходило в цех как прямое — без этапа криволинейки.
-        hasHoles: false,
-        shape: fKind === 'fmirror' && fmCurved ? 'curved' : 'rect',
-        hasSandblast: fKind === 'fmirror' && fmSandblast,
-        hasTriplex: false, triplexLayers: 2, triplexPrice, triplexExtraGlasses: [],
-        applyMinPrice: fMinPrice,
-        comment: [p.label, p.comment, p.needsReview ? 'проверить размер' : ''].filter(Boolean).join(' · ') || undefined,
-        dismissedSurcharges: new Set<number>(),
-      }, { facetPrices, surchargeRules, rates, cutoutPrices, holePrices })
-      return { ...calc, localId: crypto.randomUUID() }
-    })
-    setItems(prev => [...prev, ...added])
-    setParsed([])
-    setSavedOrderId(null)   // состав изменился — просчёт снова можно сохранить
-  }
-
   function handleAddItem() {
     if (!selectedMaterial) return
     const w = Number(fWidth) || 0
@@ -1118,19 +1069,22 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
       const ocrMat = (it.material && it.material.trim()) ? it.material.trim() : ''
       const th = drawTh > 0 ? drawTh : (selectedMaterial?.thickness || Number(fThickness) || 8)
       let mat: B2BMaterial | null
-      if (ocrMat) {
+      if (useFormMaterial) {
+        mat = selectedMaterial
+      } else if (ocrMat && !/^(стекло|зеркало)$/i.test(ocrMat)) {
         // Чертёж ЯВНО назвал материал (напр. «сатин», «бронза») — матчим по нему.
-        mat = matchDrawingMaterial(materials, th, ocrMat, it.is_mirror) ?? selectedMaterial
+        mat = matchDrawingMaterial(materials, th, ocrMat, it.is_mirror)
       } else if (selectedMaterial) {
         // Материал на чертеже не указан → берём ВЫБРАННЫЙ менеджером в форме (а не
         // угадываем «Прозрачное М1»). Если чертёж дал другую толщину и есть строка
         // того же материала на этой толщине — берём её, иначе выбранный как есть.
         mat = (drawTh > 0 && drawTh !== selectedMaterial.thickness
-          ? materials.find(m => m.name === selectedMaterial.name && m.thickness === drawTh)
-          : null) ?? selectedMaterial
+          ? materials.find(m => m.name === selectedMaterial.name && m.thickness === drawTh) ?? null
+          : selectedMaterial)
       } else {
         mat = matchDrawingMaterial(materials, th, '', it.is_mirror)
       }
+      if (!ocrMat && !drawTh && !useFormMaterial) warnings.push(`Материал для «${it.label ?? "деталь"}» взят из формы: ${mat?.name ?? "не выбран"}, ${th} мм. Проверьте задание клиента.`)
       if (!mat) { skipped++; warnings.push(`«${it.label ?? 'деталь'}»: материал не найден — добавьте вручную`); continue }
       // 12 мм не просчитываем: цены продажи на эту толщину нет, позиция ушла бы по 0 ₽.
       if (EXCLUDED_THICKNESS.includes(Number(mat.thickness))) {
@@ -1143,37 +1097,36 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
       const isShaped = (!!it.shape && it.shape !== 'rectangle') || cutW > w + 1 || cutH > h + 1
       if (isShaped) shaped++
       const q = Math.max(1, Number(it.quantity) || 1)
-      const temp = !!it.tempering
-      const waste = mat.passthrough ? 10 : mat.waste_percent
-      const calc = calcItem(mat, cutW, cutH, q, waste, temp, resolveSvcs([], fTierSel, fFilmSel), false, null, facetPrices, false, 2, null, [], true, rates)
-      const hh = Number(it.holes) || 0
+      const temp = useFormMaterial ? fTempering : (fTempering || !!it.tempering)
+      const groups = normalizeHoles(it.hole_groups ?? [])
+      const knownHoles = groups.reduce((sum, group) => sum + group.n, 0)
+      const hh = Math.max(Number(it.holes) || 0, knownHoles)
       const cc = Number(it.cutouts) || 0
+      const issues = holeProblems(hh > 0, groups, mat.thickness, holePrices)
+      if (knownHoles > 0 && knownHoles < hh) issues.push('Уточните диаметры остальных отверстий')
+      if (cc) issues.push('Уточните категорию вырезов для расчёта стоимости')
+      warnings.push(...issues.map(issue => (it.label || 'Деталь') + ' — ' + issue))
+      const calc = computeQuoteItem({
+        material: mat, width: cutW, height: cutH, quantity: q,
+        wastePercent: mat.id === selectedMaterial?.id ? fWaste : mat.passthrough ? 10 : mat.waste_percent,
+        hasTempering: temp, resolvedServices: resolveSvcs(selectedServices, fTierSel, fFilmSel),
+        hasFacet: fFacet, facetTypeMm: fFacet ? fFacetMm : null,
+        hasHoles: hh > 0, holes: groups, shape: fCurved ? 'curved' : 'rect', hasSandblast: fSandblast,
+        hasTriplex: fTriplex, triplexLayers: fTriplexLayers, triplexPrice,
+        triplexExtraGlasses: fTriplex ? triplexExtras(mat, fTriplexLayers, fTriplexMat2, fTriplexMat3) : [],
+        applyMinPrice: fMinPrice, dismissedSurcharges: fDismissedSurcharges,
+      }, { facetPrices, surchargeRules, rates, cutoutPrices, holePrices })
       holes += hh * q
       cutouts += cc * q
       const shapeNote = isShaped ? `${it.shape ?? 'скошенная'}, готовая ${w}×${h}` : ''
-      const cparts = [it.label, shapeNote, it.notes, hh ? `отв: ${hh}` : '', cc ? `вырезы: ${cc}` : ''].filter(Boolean)
+      const cparts = [it.label, shapeNote, it.notes, ...issues, hh ? `отв: ${hh}` : '', cc ? `вырезы: ${cc}` : ''].filter(Boolean)
       // Вырезы — работа той же станции, что и сверловка. Раньше признак ставился
       // только по отверстиям, и деталь с вырезами, но без отверстий, уходила мимо
       // сверловщика совсем.
-      newItems.push({ ...calc, localId: crypto.randomUUID(), comment: cparts.join(' · ') || undefined, hasHoles: hh > 0, hasCutouts: cc > 0, cutouts: cc, shape: 'rect' })
+      newItems.push({ ...calc, localId: crypto.randomUUID(), comment: cparts.join(' · ') || undefined, hasHoles: hh > 0, hasCutouts: cc > 0, cutouts: cc })
     }
     if (newItems.length) { setItems(prev => [...prev, ...newItems]); setSavedOrderId(null) }
     return { added: newItems.length, skipped, holes, cutouts, shaped, warnings }
-  }
-
-  // «🔍 Распознать чертёж → позиции» у приложенного к заказу файла — многодетальный разбор с полным отчётом.
-  async function parseDrawing() {
-    if (!attachFile) return
-    setParsingDrawing(true)
-    setDrawingInfo(null)
-    try {
-      const r = await parseDrawingMulti(attachFile)
-      setDrawingInfo({ added: r.added, skipped: r.skipped, holes: r.holes, cutouts: r.cutouts, shaped: r.shaped, warnings: r.warnings })
-    } catch (e) {
-      setDrawingInfo({ added: 0, skipped: 0, holes: 0, cutouts: 0, warnings: ['Ошибка: ' + (e instanceof Error ? e.message : String(e))] })
-    } finally {
-      setParsingDrawing(false)
-    }
   }
 
   function handleWidthKeyDown(e: React.KeyboardEvent) {
@@ -1724,14 +1677,16 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
 
     if (savedId) {
       try { localStorage.removeItem(DRAFT_KEY) } catch {}
-      if (attachFile) {
+      let attachmentFailed = false
+      for (const attachFile of attachments) {
         const safeName = attachFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-        const path = `${savedId}/${Date.now()}_${safeName}`
+        const path = `${savedId}/${crypto.randomUUID()}_${safeName}`
         const { error: uploadErr } = await sb.storage.from('b2b-attachments').upload(path, attachFile)
         // Молчать тут нельзя: просчёт сохранён, а цех получит заказ без чертежа
         // клиента — и выяснится это на запуске, когда менеджер уже не вспомнит,
         // какой файл прикладывал.
         if (uploadErr) {
+          attachmentFailed = true
           setSaveError(`Просчёт сохранён, но чертёж «${attachFile.name}» не загрузился: ${uploadErr.message}. Приложите его ещё раз в карточке просчёта.`)
         } else {
           // Bucket приватный — храним ПУТЬ; отдаётся через /api/b2b/attachments/[id] (signed URL).
@@ -1742,10 +1697,14 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
             file_type: attachFile.type || attachFile.name.split('.').pop() || '',
             file_size: attachFile.size,
           })
-          if (linkErr) setSaveError(`Просчёт сохранён, но чертёж «${attachFile.name}» к нему не привязался: ${linkErr.message}.`)
+          if (linkErr) {
+            attachmentFailed = true
+            await sb.storage.from('b2b-attachments').remove([path])
+            setSaveError(`Просчёт сохранён, но чертёж «${attachFile.name}» к нему не привязался: ${linkErr.message}.`)
+          } else setAttachments(prev => prev.filter(f => f !== attachFile))
         }
       }
-      setSavedOrderId(savedId)
+      setSavedOrderId(attachmentFailed ? null : savedId)
       // Дальше правим ту же строку: без этого следующая правка + «Сохранить»
       // создавали второй просчёт-дубль на ту же сделку.
       setEditingOrderId(savedId)
@@ -1769,10 +1728,6 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
     variant !== 'mglass' ? `срок ${fProductionDays} дн.` : null,
     notes.trim() ? 'есть примечание' : null,
   ].filter(Boolean).join(' · ')
-  const filesSummary = flParsing || parseBusy || parsingDrawing ? 'распознаю…'
-    : attachFile ? `к заказу: ${attachFile.name}`
-    : fKind === 'material' ? 'чертёж или список размеров → позиции'
-    : fKind === 'fmirror' ? 'чертёж → размеры зеркала' : 'чертёж → проём и створки'
   const notesField = (
     <textarea
       className="w-full bg-[#f8f8f7] border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] text-[#111110] outline-none focus:border-[#111110] transition-all resize-none"
@@ -1988,64 +1943,22 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
               )}
             </div>
 
-            {/* Файл клиента. Раньше это были три разных блока в трёх местах формы
-                (чертёж сверху, «файл → позиции» под кнопкой, «прикрепить» в самом низу),
-                и было непонятно, чем они отличаются. Теперь — один вход, у каждого
-                действия подпись. Сами действия прежние. */}
-            <div className="rounded-lg border border-dashed border-[#d8d8d3] bg-[#fafaf9]">
-              <button type="button" onClick={() => setFilesOpen(o => !o)} aria-expanded={filesOpen}
-                className="w-full flex items-center gap-2 px-3 py-2 text-left">
-                <span className="text-[12px] font-medium text-[#6b6b66] whitespace-nowrap">📎 Файл клиента</span>
-                <span className="text-[11px] text-[#9a9a95] truncate flex-1 min-w-0">{filesSummary}</span>
-                <span className={`text-[9px] text-[#9a9a95] inline-block transition-transform ${filesOpen ? 'rotate-90' : ''}`}>▶</span>
-              </button>
-
-              {filesOpen && (
-                <div className="px-3 pb-2.5 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <label className={`flex-shrink-0 px-2.5 py-1 bg-white border border-[#e4e4e0] text-[#111110] text-[11px] font-medium rounded-lg hover:bg-[#f5f5f3] ${flParsing ? 'opacity-50 cursor-default' : 'cursor-pointer'}`}>
-                      {flParsing ? 'Читаю…' : 'Чертёж (PDF/фото)'}
-                      <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" disabled={flParsing}
-                        onChange={e => { const f = e.target.files?.[0]; if (f) parseItemDrawing(f); e.target.value = '' }} />
-                    </label>
-                    <span className="text-[11px] text-[#9a9a95] leading-tight">
-                      {fKind === 'floft' ? 'сниму проём, тип и створки' : fKind === 'fmirror' ? 'сниму размеры зеркала' : 'каждое стекло — сразу отдельной позицией'}
-                    </span>
-                  </div>
-                  {fKind === 'material' && (<>
-                    <div className="flex items-center gap-2">
-                      <label className={`flex-shrink-0 px-2.5 py-1 bg-white border border-[#e4e4e0] text-[11px] font-medium rounded-lg ${
-                        parseBusy ? 'text-[#c4c4be] cursor-default' : 'text-[#111110] hover:bg-[#f5f5f3] cursor-pointer'}`}>
-                        {parseBusy ? 'Распознаю…' : 'Список размеров'}
-                        <input type="file" accept="application/pdf,image/png,image/jpeg" className="hidden"
-                          disabled={parseBusy}
-                          onChange={e => { const f = e.target.files?.[0]; if (f) parseClientFile(f); e.target.value = '' }} />
-                      </label>
-                      <span className="text-[11px] text-[#9a9a95] leading-tight">PDF/фото — покажу найденное, добавите сами</span>
-                    </div>
-                    {!attachFile && (
-                      <div className="flex items-center gap-2">
-                        <button type="button" onClick={() => attachInputRef.current?.click()}
-                          className="flex-shrink-0 px-2.5 py-1 bg-white border border-[#e4e4e0] text-[#111110] text-[11px] font-medium rounded-lg hover:bg-[#f5f5f3]">
-                          Приложить к заказу
-                        </button>
-                        <span className="text-[11px] text-[#9a9a95] leading-tight">файл сохранится вместе с просчётом</span>
-                      </div>
-                    )}
-                  </>)}
-                </div>
-              )}
-              <input ref={attachInputRef} type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,.doc,.docx,.xls,.xlsx"
-                className="hidden"
-                onChange={e => setAttachFile(e.target.files?.[0] ?? null)} />
-
+            <div className="rounded-lg border border-[#d8d8d3] p-3 space-y-2">
+              <label className="block cursor-pointer rounded-lg bg-[#1d1d1f] px-3 py-2 text-center text-sm font-semibold text-white">
+                {flParsing ? 'Разбираю файл…' : fKind === 'material' ? 'B2B-сметчик · загрузить PDF или фото' : 'Загрузить чертёж изделия'}
+                <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="sr-only"
+                  disabled={flParsing} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void parseItemDrawing(file) }} />
+              </label>
+              {fKind === 'material' && <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={useFormMaterial} onChange={e => setUseFormMaterial(e.target.checked)} />
+                Задать для всех деталей: {selectedMaterial?.name ?? 'выберите материал'}, {fThickness} мм{fTempering ? ', с закалкой' : ', без закалки'}
+              </label>}
               {/* Результаты — видны и при свёрнутом блоке: появляются только после действия. */}
               {flParseNote && <p className="px-3 pb-2 text-[11px] text-emerald-700">{flParseNote}</p>}
               {/* Приложенный файл уходит в просчёт при сохранении при любом типе позиции —
                   поэтому он виден и убирается при любом; распознать его в стёкла можно только в «Стекло / зеркало». */}
-              {attachFile && (
-                  <div className="px-3 pb-2 space-y-1.5">
+              {attachments.map(attachFile => (
+                  <div key={JSON.stringify([attachFile.name, attachFile.size, attachFile.lastModified])} className="px-3 pb-2 space-y-1.5">
                     <div className="flex items-center gap-2 px-3 py-1.5 border border-[#e4e4e0] rounded-lg bg-white">
                       <span className="text-[10px] text-[#9a9a95] flex-shrink-0">к заказу:</span>
                       <span className="text-[11px] text-[#111110] flex-1 truncate font-medium">{attachFile.name}</span>
@@ -2055,17 +1968,11 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                           : `${(attachFile.size / (1024 * 1024)).toFixed(1)} МБ`}
                       </span>
                       {/* Сброс value: иначе тот же файл, выбранный снова, не даст onChange и молча не приложится. */}
-                      <button onClick={() => { setAttachFile(null); setDrawingInfo(null); if (attachInputRef.current) attachInputRef.current.value = '' }}
+                      <button onClick={() => { setAttachments(prev => prev.filter(f => f !== attachFile)); setDrawingInfo(null) }}
                         className="text-[#9a9a95] hover:text-red-500 transition-colors leading-none text-sm flex-shrink-0">✕</button>
                     </div>
-                    {fKind === 'material' && (
-                    <button onClick={parseDrawing} disabled={parsingDrawing}
-                      className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-[#1d1d1f] text-white text-[12px] font-semibold hover:bg-black disabled:opacity-50 transition-colors">
-                      {parsingDrawing ? 'Распознаю чертёж…' : '🔍 Распознать чертёж → позиции'}
-                    </button>
-                    )}
                   </div>
-              )}
+              ))}
               {fKind === 'material' && (<>
                 {drawingInfo && (
                   <div className={`mx-3 mb-2 rounded-lg border px-3 py-2 text-[11px] ${drawingInfo.added > 0 ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
@@ -2086,38 +1993,9 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                     )}
                     {drawingInfo.warnings.length > 0 && (
                       <ul className="mt-1 space-y-0.5 text-[#8a6d3b] list-disc list-inside">
-                        {drawingInfo.warnings.slice(0, 6).map((w, i) => <li key={i}>{w}</li>)}
+                        {drawingInfo.warnings.map((w, i) => <li key={i}>{w}</li>)}
                       </ul>
                     )}
-                  </div>
-                )}
-                {parseError && <p className="px-3 pb-2 text-[11px] text-red-600">{parseError}</p>}
-                {parsed.length > 0 && (
-                  <div className="mx-3 mb-2.5 border border-[#e4e4e0] rounded-lg bg-white overflow-hidden">
-                    <div className="px-3 py-1.5 bg-[#fafaf9] border-b border-[#f0f0ec] flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-[#111110]">Распознано: {parsed.length}</span>
-                      <button onClick={() => setParsed([])} className="text-[11px] text-[#9a9a95] hover:text-[#111110]">Отменить</button>
-                    </div>
-                    <div className="max-h-44 overflow-y-auto divide-y divide-[#f8f8f7]">
-                      {parsed.map((p, i) => (
-                        <div key={p.id} className="px-3 py-1.5 flex items-center gap-2 text-[11px]">
-                          <span className="text-[#c4c4be] w-4">{i + 1}</span>
-                          <span className="font-mono text-[#111110]">{p.width}×{p.height}</span>
-                          <span className="text-[#6b6b66]">×{p.quantity}</span>
-                          <span className="text-[#9a9a95] truncate flex-1">{p.label || p.comment}</span>
-                          {p.needsReview && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 whitespace-nowrap">проверить</span>}
-                          <button onClick={() => setParsed(prev => prev.filter(x => x.id !== p.id))}
-                            className="text-[#c4c4be] hover:text-red-500">✕</button>
-                        </div>
-                      ))}
-                    </div>
-                    <button onClick={addParsedItems} disabled={!selectedMaterial}
-                      className="w-full text-[12px] font-semibold py-2 bg-[#111110] text-white hover:bg-[#2a2a28] disabled:opacity-40 transition-colors">
-                      Добавить {parsed.length} поз. материалом «{selectedMaterial?.name ?? '—'}»
-                    </button>
-                    <p className="px-3 py-1.5 text-[10px] text-[#9a9a95]">
-                      Модель распознаёт только размеры. Цену считает калькулятор — как при ручном вводе.
-                    </p>
                   </div>
                 )}
               </>)}
@@ -2947,12 +2825,12 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
               <div className="ac-card p-5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    {discount > 0 && (
-                      <p className="text-[12px] text-[#9a9a95] line-through mb-0.5">{fmt(totals.totalSaleIncVat)}</p>
+                    {(discount > 0 || items.some(i => i.manualTotal != null)) && (
+                      <p className="text-[12px] text-[#6b6b66] mb-0.5">По прайсу: {fmt(totals.totalSaleIncVat)}</p>
                     )}
                     <p className="text-[34px] font-bold text-[#1d1d1f] leading-none tracking-[-0.02em]">{fmt(totals.totalAfterDiscount)}</p>
                     {discount > 0 && (
-                      <p className="text-[11px] text-emerald-600 mt-0.5">скидка {discount}%</p>
+                      <p className="text-[11px] text-emerald-600 mt-0.5">{items.some(i => i.manualTotal != null) ? 'С учётом договорных цен' : `Скидка ${discount}%`}</p>
                     )}
                   </div>
                   <div className="text-right text-[12px] text-[#8a8a85] space-y-0.5">
@@ -3022,6 +2900,28 @@ export function B2BCalculatorPage({ variant = 'b2b' }: { variant?: 'b2b' | 'mgla
                   )
                 })()}
 
+                <form className="flex items-end gap-2" onSubmit={e => {
+                  e.preventDefault()
+                  const target = Number(dealPrice)
+                  const base = items.reduce((sum, item) => sum + item.saleIncVat, 0)
+                  if (!Number.isSafeInteger(target) || target <= 0 || !base) return
+                  let cumulative = 0, assigned = 0
+                  setItems(items.map(item => {
+                    cumulative += item.saleIncVat
+                    const next = Math.round(target * cumulative / base)
+                    const manualTotal = next - assigned
+                    assigned = next
+                    return { ...item, manualTotal, manualAuto: false, manualReason: 'Согласована цена заказа' }
+                  }))
+                  setSavedOrderId(null)
+                  setDealPrice('')
+                }}>
+                  <label className="text-xs">Договорная цена всего заказа, ₽
+                    <input type="number" min="1" step="1" required value={dealPrice} onChange={e => setDealPrice(e.target.value)}
+                      className="block w-full rounded border px-2 py-1" />
+                  </label>
+                  <button disabled={!dealPrice} className="rounded border px-3 py-1 text-sm">Применить</button>
+                </form>
                 {discount > maxDiscount && !isAdmin && (
                   <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-[12px] text-amber-700 font-medium">
                     ⚠️ Скидка клиента {discount}% превышает ваш ориентир {maxDiscount}%. Просчёт сохранится и сразу готов к запуску.
