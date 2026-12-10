@@ -42,7 +42,7 @@ export type WorkKind = "walkin" | "niche" | "corner" | "bath";
 export type Work = { img: StaticImageData; alt: string; caption: string; kind: WorkKind; opening?: "swing" | "sliding" };
 
 export const WORKS: Work[] = [
-  { img: w12880, alt: "Угловая стеклянная душевая с двумя распашными створками и золотой фурнитурой", caption: "Угловая распашная, фурнитура золото", kind: "corner", opening: "swing" },
+  { img: w12880, alt: "Прямая стеклянная душевая в нише с двумя распашными створками и золотой фурнитурой", caption: "Прямая распашная в нишу, золотая фурнитура", kind: "niche", opening: "swing" },
   { img: w14949, alt: "Раздвижная душевая в нишу на открытом чёрном треке с верхним душем", caption: "Раздвижная в нишу, открытый трек, чёрный", kind: "niche", opening: "sliding" },
   { img: w6943, alt: "Стационарное стекло walk-in душевой с верхней лейкой и трапом в полу", caption: "Walk-in, одно стекло без двери", kind: "walkin" },
   { img: w15244, alt: "Душевая в нише с распашной створкой на золотых петлях и синей мозаикой", caption: "Распашная в нишу, золотой профиль", kind: "niche", opening: "swing" },
@@ -73,7 +73,7 @@ export const MORE_WORKS: Work[] = [
 export const KIND_PHOTOS: Record<"walkin" | "niche" | "corner" | "other", StaticImageData> = {
   walkin: w6943,
   niche: w14949,
-  corner: w12880,
+  corner: w15651,
   other: w10454,
 };
 
