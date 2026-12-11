@@ -27,10 +27,11 @@ export default function ScanPage() {
   const lastRef = useRef(0)
   const seenRef = useRef<{ code: string; t: number }>({ code: '', t: 0 })
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => {
     const saved = localStorage.getItem('scan-station')
-    if (saved && saved !== 'tempering') setStation(saved)
+    if (!saved || saved === 'tempering') return
+    const frame = requestAnimationFrame(() => setStation(saved))
+    return () => cancelAnimationFrame(frame)
   }, [])
   const pickStation = (s: string) => {
     if (s === 'tempering') {

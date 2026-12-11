@@ -19,10 +19,7 @@ const API = '/api/production/tempering'
 // складывается сам. BT-сканер — это клавиатура: копим символы, на Enter отправляем.
 // Камеру тут не включаем: у печи грузят сканером, а не телефоном.
 function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; batchDate: string; onDone: (id: number) => void }) {
-  const [on, setOn] = useState(false)
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('loading') === 'scan') setOn(true)
-  }, [])
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('loading') === 'scan')
   const [recent, setRecent] = useState<{ key: string; text: string; ok: boolean }[]>([])
   const busy = useRef(false)
 
