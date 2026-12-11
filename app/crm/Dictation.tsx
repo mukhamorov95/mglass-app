@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 type BrowserRecognition = {
   lang: string
+  interimResults: boolean
   continuous: boolean
   onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null
   onerror: (() => void) | null
@@ -16,6 +17,7 @@ type BrowserRecognition = {
 export default function Dictation({ onText, onBusy, disabled }: { onText: (text: string) => void; onBusy?: (busy: boolean) => void; disabled?: boolean }) {
   const [phase, setPhase] = useState<'idle' | 'starting' | 'recording' | 'processing'>('idle')
   useEffect(() => { onBusy?.(phase !== 'idle') }, [onBusy, phase])
+  const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
   const recording = useRef<MediaRecorder | null>(null)
   const active = useRef<AbortController | null>(null)
@@ -89,14 +91,18 @@ export default function Dictation({ onText, onBusy, disabled }: { onText: (text:
     recognition.current = engine
     engine.lang = 'ru-RU'
     engine.continuous = true
+    engine.interimResults = true
     engine.onresult = event => {
+      const partial: string[] = []
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i]
+        if (!result.isFinal) partial.push(result[0].transcript)
         if (result.isFinal && result[0].transcript.trim()) onText(result[0].transcript.trim())
       }
+      setPreview(partial.join(' '))
     }
     engine.onerror = () => setError('Браузеру не удалось распознать речь. Проверьте микрофон и соединение.')
-    engine.onend = () => { recognition.current = null; setPhase('idle') }
+    engine.onend = () => { recognition.current = null; setPreview(''); setPhase('idle') }
     try { engine.start(); setError(''); setPhase('recording') }
     catch { setError('Не удалось начать диктовку в браузере'); recognition.current = null }
   }
@@ -107,9 +113,12 @@ export default function Dictation({ onText, onBusy, disabled }: { onText: (text:
       className="min-h-9 rounded-lg border border-[var(--mg-separator)] px-2 text-[13px]">
       {phase === 'recording' ? '■ Завершить диктовку' : phase === 'processing' ? 'Распознаю…' : phase === 'starting' ? 'Включаю…' : '🎙 Надиктовать'}
     </button>
+    {phase === 'idle' && <button type="button" className="ml-2 text-xs underline" disabled={disabled}
+      onClick={startBrowserDictation}>Диктовать в реальном времени</button>}
+    {preview && <p className="text-xs text-[var(--mg-label2)]">{preview}</p>}
     {error && <div>
       <p role="alert" className="text-xs text-[var(--mg-red)]">{error}</p>
-      {phase === 'idle' && <button type="button" className="text-xs underline" disabled={disabled} onClick={startBrowserDictation}>Надиктовать через браузер</button>}
+
     </div>}
   </div>
 }
