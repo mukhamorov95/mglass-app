@@ -179,6 +179,7 @@ type NotesData = {
 }
 
 type Order = {
+  quoteFiles: { id: string; file_name: string }[]
   id: number
   client_id: number | null
   client_name: string
@@ -1003,7 +1004,7 @@ export default function B2BOrdersPage() {
         for (let from = 0; ; from += 1000) {
           let q = sb
             .from('b2b_orders')
-            .select('*')
+            .select('*,quoteFiles:b2b_calculation_attachments(id,file_name)')
             .not('notes', 'ilike', '%"status":"quote"%')
             .not('notes', 'ilike', '%"status": "quote"%')
             .not('notes', 'ilike', '%"historical":true%')   // история 2024/2025 — только в аналитике /cfo/b2b, не в операционном списке
@@ -1822,6 +1823,12 @@ export default function B2BOrdersPage() {
 
         {/* Сообщение в цех · документы · правка суммы (владелец) */}
         <div className="flex flex-wrap items-center gap-2">
+          {order.quoteFiles.map(file => (
+            <a key={file.id} href={`/api/b2b/attachments/${file.id}`} target="_blank" rel="noreferrer"
+              className="max-w-full break-words text-[12px] font-semibold px-3 py-1 rounded-lg border bg-white">
+              Файл просчёта · {file.file_name} ↗
+            </a>
+          ))}
           {pn.drawing_url ? (
             <a href={`/api/b2b/drawing/${order.id}`} target="_blank" rel="noreferrer"
               title="Открыть оригинал. Для печати используйте кнопку просмотра или Ctrl/Cmd + P."
@@ -1844,21 +1851,26 @@ export default function B2BOrdersPage() {
             title="Открыть Telegram с готовым текстом заказа (текст также копируется)"
             className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 transition-colors">✈ TG</button>
           <span className="w-px h-4 bg-[#e4e4e0]" aria-hidden />
-          <Link href={`/b2b-quotes/${order.id}/invoice`} target="_blank"
-            className="text-[11px] px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">🧾 Счёт клиенту</Link>
-          <Link href={`/b2b-quotes/${order.id}/kp`} target="_blank"
-            className="text-[11px] px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">📄 КП</Link>
-          {/* А7: УПД — тот же документ, что в кабинете партнёра. Этап 9: номер выданного, у отгруженного без УПД — «Выдать». */}
-          {(() => {
-            const u = updCardState(order.id, !!order.parsedNotes.stages?.shipped, updStatus)
-            return (
-              <Link href={`/b2b-quotes/${order.id}/upd`} target="_blank"
-                title={u.kind === 'issued' ? `Выдан ${fmtDate(u.docDate)}` : u.kind === 'issue' ? 'Заказ отгружен, УПД не выдан: номер присвоится на странице УПД' : undefined}
-                className={`text-[11px] px-2.5 py-1 rounded-lg border transition-colors ${u.kind === 'issued' ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-500' : u.kind === 'issue' ? 'font-semibold border-amber-400 bg-amber-50 text-amber-800 hover:border-amber-600' : 'border-[#e4e4e0] text-[#6b6b66] hover:border-[#111110] hover:text-[#111110]'}`}>
-                {u.kind === 'issued' ? `📑 УПД № ${u.number}` : u.kind === 'issue' ? '📑 Выдать УПД' : '📑 УПД'}
-              </Link>
-            )
-          })()}
+          <details className="relative">
+            <summary className="cursor-pointer rounded-lg border border-[#e4e4e0] bg-white px-3 py-1 text-[12px] font-semibold">Документы</summary>
+            <div className="absolute left-0 top-full z-20 mt-1 grid min-w-36 gap-1 rounded-lg border bg-white p-2 shadow-md">
+              <Link href={`/b2b-quotes/${order.id}/invoice`} target="_blank"
+                className="text-[11px] px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">🧾 Счёт клиенту</Link>
+              <Link href={`/b2b-quotes/${order.id}/kp`} target="_blank"
+                className="text-[11px] px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">📄 КП</Link>
+              {/* А7: УПД — тот же документ, что в кабинете партнёра. Этап 9: номер выданного, у отгруженного без УПД — «Выдать». */}
+              {(() => {
+                const u = updCardState(order.id, !!order.parsedNotes.stages?.shipped, updStatus)
+                return (
+                  <Link href={`/b2b-quotes/${order.id}/upd`} target="_blank"
+                    title={u.kind === 'issued' ? `Выдан ${fmtDate(u.docDate)}` : u.kind === 'issue' ? 'Заказ отгружен, УПД не выдан: номер присвоится на странице УПД' : undefined}
+                    className={`text-[11px] px-2.5 py-1 rounded-lg border transition-colors ${u.kind === 'issued' ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-500' : u.kind === 'issue' ? 'font-semibold border-amber-400 bg-amber-50 text-amber-800 hover:border-amber-600' : 'border-[#e4e4e0] text-[#6b6b66] hover:border-[#111110] hover:text-[#111110]'}`}>
+                    {u.kind === 'issued' ? `📑 УПД № ${u.number}` : u.kind === 'issue' ? '📑 Выдать УПД' : '📑 УПД'}
+                  </Link>
+                )
+              })()}
+            </div>
+          </details>
           {/* А16: упаковочный лист на отгрузку */}
           <Link href={`/b2b-orders/${order.id}/packing`} target="_blank"
             className="text-[11px] px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#6b6b66] hover:border-[#111110] hover:text-[#111110] transition-colors">📦 Упаковочный лист</Link>
