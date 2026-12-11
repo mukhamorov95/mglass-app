@@ -14,8 +14,8 @@ const CHANNELS: { id: Exclude<ComposeChannel, 'note'>; label: string; short: str
   { id: 'avito', label: 'Авито', short: 'Av', color: '#00aaff' },
 ]
 
-export default function Composer({ dealId, phone, maxEnabled, contactId, canReply, channels, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
-  dealId: number; phone: string; maxEnabled: boolean
+export default function Composer({ dealId, phone, maxEnabled, sender, contactId, canReply, channels, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+  dealId: number; phone: string; maxEnabled: boolean; sender: string | null
   contactId: number | null | undefined; canReply: boolean; channels: string[]; onSent: () => void
   channel: ComposeChannel; setChannel: (c: ComposeChannel) => void; preferred: string | null
   noteText: string; setNoteText: (v: string) => void; noteBusy: boolean; addNote: () => void
@@ -29,27 +29,29 @@ export default function Composer({ dealId, phone, maxEnabled, contactId, canRepl
   const ch = CHANNELS.find(c => c.id === channel)
   const pref = CHANNELS.find(c => c.id === preferred)
   const hint = channel === 'avito' ? 'Ответьте клиенту в Авито.'
+    : sender && canReply ? (phone ? '' : 'Добавьте телефон клиента в карточку.')
     : contactId === undefined ? 'Проверяем контакт…'
     : !contactId || !channels.includes(channel) ? `У сделки нет связанного чата ${ch?.label}. Уточните контакт клиента.`
     : !canReply ? 'Отправка из этой карточки недоступна для вашего профиля.' : ''
-  const direct = channel === 'max' && maxEnabled && !!phone && channels.includes('max')
+  const personal = !!sender && canReply && !!phone && !isNote && channel !== 'avito'
+  const direct = personal || channel === 'max' && maxEnabled && !!phone && channels.includes('max')
   const lock = useRef(false)
-  const attempt = useRef({ text: '', id: '' })
-  async function sendMax() {
+  const attempt = useRef({ text: '', id: '', channel: '', phone: '' })
+  async function sendDirect() {
     if (lock.current || !direct || !draft.trim()) return
     lock.current = true
     setSending(true)
     try {
-      if (attempt.current.text !== draft) attempt.current = { text: draft, id: crypto.randomUUID() }
-      const res = await fetch(`/api/crm/deals/${dealId}/max`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: draft, phone, requestId: attempt.current.id }) })
+      if (attempt.current.text !== draft || attempt.current.channel !== channel || attempt.current.phone !== phone) attempt.current = { text: draft, channel, phone, id: crypto.randomUUID() }
+      const res = await fetch(`/api/crm/deals/${dealId}/${personal ? 'message' : 'max'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: draft, channel, phone, requestId: attempt.current.id }) })
       const data = await res.json()
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Проверьте статус сообщения в MAX')
-      setDrafts(prev => ({ ...prev, max: prev.max === draft ? '' : prev.max }))
-      attempt.current = { text: '', id: '' }
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Проверьте статус сообщения в Wazzup')
+      setDrafts(prev => ({ ...prev, [channel]: prev[channel] === draft ? '' : prev[channel] }))
+      attempt.current = { text: '', id: '', channel: '', phone: '' }
       onSent()
-      toast.success('MAX принял сообщение')
-    } catch (e) { toast.error(e instanceof Error ? e.message : 'Проверьте статус сообщения в MAX') }
+      toast.success('Мессенджер принял сообщение')
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Проверьте статус сообщения в Wazzup') }
     finally { lock.current = false; setSending(false) }
   }
   async function send() {
@@ -103,12 +105,13 @@ export default function Composer({ dealId, phone, maxEnabled, contactId, canRepl
           <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
             className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">{noteBusy ? '…' : 'Записать'}</button>
         ) : (
-          <button onClick={direct ? sendMax : send} disabled={!!hint || sending || recording || !draft.trim() || draft.trim().length > MAX_REPLY} className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">{sending ? 'Отправляю…' : 'Отправить'}</button>
+          <button onClick={direct ? sendDirect : send} disabled={!!hint || sending || recording || !draft.trim() || draft.trim().length > MAX_REPLY} className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">{sending ? 'Отправляю…' : 'Отправить'}</button>
         )}
       </div>
       {!isNote && <div className="mt-2 flex flex-wrap items-center gap-2">
         <Dictation key={channel} onBusy={setRecording} disabled={sending}
           onText={text => setDrafts(prev => ({ ...prev, [channel]: [prev[channel]?.trimEnd(), text].filter(Boolean).join(' ') }))} />
+        {personal && <span className="text-[12px]">С номера +{sender} на {phone}</span>}
         {hint && <span className="text-[12px] text-[var(--mg-label2)]">{hint}</span>}
         {draft.trim().length > MAX_REPLY && <span>Сократите сообщение до {MAX_REPLY} символов.</span>}
         <span role="status" className="text-[12px]">{status}</span>
