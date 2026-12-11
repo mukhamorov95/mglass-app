@@ -1,6 +1,6 @@
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { OBJECTS } from "@/content/objects";
+import { WORK_PREVIEWS } from "@/content/work-previews";
 import { PHOTOS, WORK_SECTIONS } from "@/content/photos";
 
 function Ring({ img, alt }: { img: StaticImageData; alt: string }) {
@@ -17,7 +17,7 @@ function Ring({ img, alt }: { img: StaticImageData; alt: string }) {
 
 // Первый экран главной: свежие объекты кружками, как истории, и вход во все работы.
 export function WorksStrip() {
-  const objects = [...OBJECTS].sort((a, b) => b.published.localeCompare(a.published));
+  const objects = WORK_PREVIEWS;
   const total = WORK_SECTIONS.reduce((n, s) => n + s.photos.length, 0);
   return (
     <div className="mt-9">

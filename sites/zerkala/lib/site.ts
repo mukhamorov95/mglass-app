@@ -178,7 +178,7 @@ export const SITE = {
   pricesOn: true,
   // Дата последней правки текстов — идёт в lastmod карты сайта. Меняется руками
   // вместе с текстами: «сегодня» на каждой сборке Яндекс быстро перестаёт читать.
-  contentUpdated: "2026-12-10",
+  contentUpdated: "2026-12-11",
 };
 
 export function unconfirmedFacts(): string[] {

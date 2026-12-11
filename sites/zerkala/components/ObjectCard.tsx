@@ -1,9 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { SiteObject } from "@/content/objects";
+import type { WorkPreview } from "@/content/work-previews";
 
 // Одна карточка объекта на «Работах» и посадочных: ЖК, что сделали, две главные цифры.
-export function ObjectCard({ o }: { o: SiteObject }) {
+export function ObjectCard({ o }: { o: WorkPreview }) {
   return (
     <Link href={`/raboty/${o.slug}`} className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-card transition hover:border-ink">
       <div className="relative aspect-[4/3] overflow-hidden">
