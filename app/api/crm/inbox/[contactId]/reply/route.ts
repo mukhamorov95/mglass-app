@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireOwner } from '@/lib/apiAuth'
 import { getSessionUser } from '@/lib/getRole'
 import { createServiceClient } from '@/lib/supabase-service'
-import { sendMessage } from '@/lib/wazzup'
+import { sendMessage, personalSender, personalChannels, getChannels } from '@/lib/wazzup'
 import { chatIdCandidates, cleanReply, pickTarget, replyEnabled, type ChatRow, type ContactChannel } from '@/lib/crm/reply'
 
 // Ответ клиенту из «Входящих» через Wazzup (шаг C). Это отправка наружу: без CRM_REPLY_ENABLED=1
@@ -31,6 +31,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ contact
   let query = sb.from('avito_messages_raw')
     .select('channel_id, chat_id, chat_type, created_at')
     .in('chat_id', candidates)
+  const sender = personalSender(user.id)
+  if (sender) {
+    const active = personalChannels(await getChannels().catch(() => null), sender)
+    const ids = Object.values(active)
+    if (!ids.length) return NextResponse.json({ error: 'Каналы вашего номера недоступны' }, { status: 503 })
+    query = query.in('channel_id', ids)
+  }
   if (only) query = query.eq('chat_type', only)
   const { data: rows, error: rErr } = await query.order('created_at', { ascending: false })
     .limit(20)

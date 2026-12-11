@@ -1,3 +1,4 @@
+import { personalSender } from '@/lib/wazzup'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { canSeeDeal, requireDealActor } from '@/lib/b2c/dealScope'
@@ -49,6 +50,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const activities = (acts.data ?? []) as FeedActivity[]
   return NextResponse.json({
     contactId, matchedBy,
+    sender: personalSender(actor.userId),
     canReply: isOwnerRole(actor.role) && replyEnabled(),
     channels: (channels?.data ?? []).map(row => row.kind),
     entries: mergeFeed(activities, (stages.data ?? []) as FeedStage[]),

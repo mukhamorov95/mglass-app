@@ -160,9 +160,9 @@ export default function DealPage() {
   const [contactId, setContactId] = useState<number | null | undefined>(undefined)
   const [preferred, setPreferred] = useState<string | null>(null)
   const [channel, setChannel] = useState<ComposeChannel>('note')
-  const [reply, setReply] = useState({ enabled: false, channels: [] as string[] })
-  const onContact = useCallback((cid: number | null, ch: string | null, enabled: boolean, channels: string[]) => {
-    setContactId(cid); setPreferred(ch); setReply({ enabled, channels })
+  const [reply, setReply] = useState({ enabled: false, channels: [] as string[], sender: null as string | null })
+  const onContact = useCallback((cid: number | null, ch: string | null, enabled: boolean, channels: string[], sender: string | null) => {
+    setContactId(cid); setPreferred(ch); setReply({ enabled, channels, sender })
   }, [])
   const [noteBusy, setNoteBusy] = useState(false)
   const [lostOpen, setLostOpen] = useState(false)
@@ -1325,7 +1325,7 @@ export default function DealPage() {
           <DealFeed dealId={deal.id} reloadKey={`${deal.updated_at}-${feedVersion}`} notes={notes} fill onContact={onContact} />
         </div>
         <div className={`max-xl:order-7 ${hid('chat')}`}>
-          <Composer key={deal.id} dealId={deal.id} phone={deal.phone ?? ''} maxEnabled={deal.system_of_record === 'app'} contactId={contactId} canReply={reply.enabled} channels={reply.channels} onSent={() => setFeedVersion(n => n + 1)} channel={channel} setChannel={setChannel} preferred={preferred}
+          <Composer key={deal.id} dealId={deal.id} phone={deal.phone ?? ''} maxEnabled={deal.system_of_record === 'app'} contactId={contactId} sender={reply.sender} canReply={reply.enabled} channels={reply.channels} onSent={() => setFeedVersion(n => n + 1)} channel={channel} setChannel={setChannel} preferred={preferred}
             noteText={noteText} setNoteText={setNoteText} noteBusy={noteBusy} addNote={addNote} />
         </div>
         {loadErr.notes && <div className="max-xl:order-8"><LoadError what="записи по сделке" reason={loadErr.notes} className="" /></div>}
