@@ -92,7 +92,7 @@ describe('списки в базе совпадают с кодом', () => {
     const allowed = new Set([...body.matchAll(/'([a-z_]+)'/g)].map(x => x[1]))
     // Перепись вызовов из клиентских файлов: новый ключ без строки в миграции — экран цеха получит отказ.
     const screens: Record<string, string[]> = {
-      'app/production-app/orders/page.tsx': ['drawing_url'],
+      'lib/b2b/orderDrawingFile.ts': ['drawing_url'],
       'app/production-app/orders/[id]/page.tsx': ['urgent', 'detail_stages', 'detail_stage_audit'],
       'app/production-app/my-queue/page.tsx': ['material_status', 'material_checked_at', 'material_checked_by', 'material_needed_items'],
       'app/production-app/material/MaterialCheck.tsx': ['material_status', 'material_checked_at', 'material_checked_by'],

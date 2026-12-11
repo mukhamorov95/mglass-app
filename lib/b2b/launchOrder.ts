@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase-browser'
+import { uploadOrderDrawing } from '@/lib/b2b/orderDrawingFile'
 import { saveOrderNotes, type OrderNotesSaved } from '@/lib/b2b/orderNotesClient'
 import { toast, sendOrToast, responseError, NETWORK_ERROR } from '@/lib/toast'
 
@@ -14,9 +14,7 @@ export async function launchOrder(orderId: number, input: LaunchInput): Promise<
   // мастер увидит его в «Моих задачах» и в карточке заказа.
   let drawingUrl: string | null = null
   if (input.drawing) {
-    const ext = (input.drawing.name.split('.').pop() || 'jpg').toLowerCase()
-    const path = `order-drawings/${orderId}.${ext}`
-    const { error } = await createClient().storage.from('b2b-attachments').upload(path, input.drawing, { upsert: true })
+    const { path, error } = await uploadOrderDrawing(orderId, input.drawing)
     if (error) {
       toast.error('Чертёж не загрузился — заказ не запущен', { detail: `${error.message}. Нажмите «Запустить» ещё раз` })
       return null

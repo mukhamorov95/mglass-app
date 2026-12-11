@@ -11,6 +11,7 @@ import { type DetailStages, PRODUCTION_STAGES, calcOrderProgress } from '@/lib/p
 import { materialLabelShort, materialWithKind } from '@/lib/materialLabel'
 import { finalTotalOf } from '@/lib/b2b/priceOverride'
 import { buildProductionMessage, productionMessageSummary } from '@/lib/b2b/productionMessage'
+import { attachOrderDrawing } from '@/lib/b2b/orderDrawingFile'
 import { duplicateOrder } from '@/lib/b2b/duplicateOrder'
 import { buildClientTimeline } from '@/lib/b2b/clientTimeline'
 import { remainderStatus } from '@/lib/b2b/orderPayments'
@@ -757,6 +758,20 @@ export default function B2BOrdersPage() {
         {u.kind === 'issued' ? `УПД ${u.number}` : 'Выдать УПД'}
       </Link>
     )
+  }
+
+  const [uploadingDrawing, setUploadingDrawing] = useState<number | null>(null)
+  async function attachDrawing(id: number, file: File) {
+    setUploadingDrawing(id)
+    try {
+      const path = await attachOrderDrawing(id, file)
+      setOrders(prev => prev.map(o => o.id === id ? { ...o, parsedNotes: { ...o.parsedNotes, drawing_url: path } } : o))
+      toast.success('Чертёж прикреплён')
+    } catch (error) {
+      toast.error('Не удалось прикрепить чертёж', { detail: error instanceof Error ? error.message : NETWORK_ERROR })
+    } finally {
+      setUploadingDrawing(null)
+    }
   }
 
   async function repeatOrder(order: Order) {
@@ -1807,6 +1822,19 @@ export default function B2BOrdersPage() {
 
         {/* Сообщение в цех · документы · правка суммы (владелец) */}
         <div className="flex flex-wrap items-center gap-2">
+          {pn.drawing_url ? (
+            <a href={`/api/b2b/drawing/${order.id}`} target="_blank" rel="noreferrer"
+              title="Открыть оригинал. Для печати используйте кнопку просмотра или Ctrl/Cmd + P."
+              className="text-[12px] font-semibold px-3 py-1 rounded-lg border bg-white">Чертёж и печать ↗</a>
+          ) : (
+            <label className="text-[12px] px-3 py-1 rounded-lg border bg-white cursor-pointer focus-within:ring-2">
+              {uploadingDrawing === order.id ? 'Загрузка…' : 'Прикрепить чертёж'}
+              <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={uploadingDrawing !== null}
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attachDrawing(order.id, f) }} />
+            </label>
+          )}
+          <a href={`/production-app/orders/${order.id}/labels`} target="_blank" rel="noreferrer"
+            className="text-[12px] font-semibold px-3 py-1 rounded-lg border bg-white">Печать термоэтикеток ↗</a>
           <button onClick={() => copyProductionMessage(order)}
             title="Скопировать производственное сообщение для рабочего чата"
             className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors ${copiedMsgId === order.id ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-[#111110] bg-[#111110] text-white hover:bg-[#2a2a28]'}`}>
