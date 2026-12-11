@@ -138,6 +138,7 @@ export default function DealPage() {
   const dealBase = inCrm ? '/crm/deal' : '/deal'
   const backHref = inCrm ? '/crm/pipeline' : '/deals'
   const id = Number(params.id)
+  const [feedVersion, setFeedVersion] = useState(0)
   const [deal, setDeal] = useState<Deal | null>(null)
   const [calcs, setCalcs] = useState<Calc[]>([])
   const [loading, setLoading] = useState(true)
@@ -160,7 +161,6 @@ export default function DealPage() {
   const [preferred, setPreferred] = useState<string | null>(null)
   const [channel, setChannel] = useState<ComposeChannel>('note')
   const [reply, setReply] = useState({ enabled: false, channels: [] as string[] })
-  const [sentCount, setSentCount] = useState(0)
   const onContact = useCallback((cid: number | null, ch: string | null, enabled: boolean, channels: string[]) => {
     setContactId(cid); setPreferred(ch); setReply({ enabled, channels })
   }, [])
@@ -1322,10 +1322,10 @@ export default function DealPage() {
       </div>
       <section className="max-xl:contents xl:flex xl:min-h-0 xl:flex-col xl:gap-3 xl:bg-[var(--mg-surface)] xl:p-3">
         <div className={`flex flex-col rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-6 max-xl:h-[62dvh] max-xl:min-h-[320px] xl:min-h-0 xl:flex-1 ${hid('chat')}`}>
-          <DealFeed dealId={deal.id} reloadKey={`${deal.updated_at}-${sentCount}`} notes={notes} fill onContact={onContact} />
+          <DealFeed dealId={deal.id} reloadKey={`${deal.updated_at}-${feedVersion}`} notes={notes} fill onContact={onContact} />
         </div>
         <div className={`max-xl:order-7 ${hid('chat')}`}>
-          <Composer key={deal.id} contactId={contactId} canReply={reply.enabled} channels={reply.channels} onSent={() => setSentCount(n => n + 1)} channel={channel} setChannel={setChannel} preferred={preferred}
+          <Composer key={deal.id} dealId={deal.id} phone={deal.phone ?? ''} maxEnabled={deal.system_of_record === 'app'} contactId={contactId} canReply={reply.enabled} channels={reply.channels} onSent={() => setFeedVersion(n => n + 1)} channel={channel} setChannel={setChannel} preferred={preferred}
             noteText={noteText} setNoteText={setNoteText} noteBusy={noteBusy} addNote={addNote} />
         </div>
         {loadErr.notes && <div className="max-xl:order-8"><LoadError what="записи по сделке" reason={loadErr.notes} className="" /></div>}
@@ -1369,7 +1369,7 @@ export default function DealPage() {
       {partTop}
       {partNext}
       <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-5 py-4">
-        <DealFeed dealId={deal.id} reloadKey={deal.updated_at} />
+        <DealFeed dealId={deal.id} reloadKey={`${deal.updated_at}-${feedVersion}`} />
       </div>
       {partBottom}
     </div>

@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
-import Dictation from './Dictation'
+import { useRef, useState } from 'react'
+import Dictation from '@/app/crm/Dictation'
+import { toast } from '@/lib/toast'
 import { MAX_REPLY } from '@/lib/crm/reply'
 
 export type ComposeChannel = 'note' | 'whatsapp' | 'telegram' | 'max' | 'avito'
@@ -13,7 +14,8 @@ const CHANNELS: { id: Exclude<ComposeChannel, 'note'>; label: string; short: str
   { id: 'avito', label: 'Авито', short: 'Av', color: '#00aaff' },
 ]
 
-export default function Composer({ contactId, canReply, channels, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+export default function Composer({ dealId, phone, maxEnabled, contactId, canReply, channels, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+  dealId: number; phone: string; maxEnabled: boolean
   contactId: number | null | undefined; canReply: boolean; channels: string[]; onSent: () => void
   channel: ComposeChannel; setChannel: (c: ComposeChannel) => void; preferred: string | null
   noteText: string; setNoteText: (v: string) => void; noteBusy: boolean; addNote: () => void
@@ -30,6 +32,26 @@ export default function Composer({ contactId, canReply, channels, onSent, channe
     : contactId === undefined ? 'Проверяем контакт…'
     : !contactId || !channels.includes(channel) ? `У сделки нет связанного чата ${ch?.label}. Уточните контакт клиента.`
     : !canReply ? 'Отправка из этой карточки недоступна для вашего профиля.' : ''
+  const direct = channel === 'max' && maxEnabled && !!phone && channels.includes('max')
+  const lock = useRef(false)
+  const attempt = useRef({ text: '', id: '' })
+  async function sendMax() {
+    if (lock.current || !direct || !draft.trim()) return
+    lock.current = true
+    setSending(true)
+    try {
+      if (attempt.current.text !== draft) attempt.current = { text: draft, id: crypto.randomUUID() }
+      const res = await fetch(`/api/crm/deals/${dealId}/max`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: draft, phone, requestId: attempt.current.id }) })
+      const data = await res.json()
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Проверьте статус сообщения в MAX')
+      setDrafts(prev => ({ ...prev, max: prev.max === draft ? '' : prev.max }))
+      attempt.current = { text: '', id: '' }
+      onSent()
+      toast.success('MAX принял сообщение')
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Проверьте статус сообщения в MAX') }
+    finally { lock.current = false; setSending(false) }
+  }
   async function send() {
     if (hint || sending || recording || !draft.trim() || draft.trim().length > MAX_REPLY) return
     setSending(true); setStatus('')
@@ -81,12 +103,12 @@ export default function Composer({ contactId, canReply, channels, onSent, channe
           <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
             className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">{noteBusy ? '…' : 'Записать'}</button>
         ) : (
-          <button onClick={send} disabled={!!hint || sending || recording || !draft.trim() || draft.trim().length > MAX_REPLY} className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">{sending ? 'Отправляю…' : 'Отправить'}</button>
+          <button onClick={direct ? sendMax : send} disabled={!!hint || sending || recording || !draft.trim() || draft.trim().length > MAX_REPLY} className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">{sending ? 'Отправляю…' : 'Отправить'}</button>
         )}
       </div>
       {!isNote && <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Dictation key={channel} active={recording} setActive={setRecording} disabled={sending}
-          append={text => setDrafts(prev => ({ ...prev, [channel]: [prev[channel]?.trimEnd(), text].filter(Boolean).join(' ') }))} />
+        <Dictation key={channel} onBusy={setRecording} disabled={sending}
+          onText={text => setDrafts(prev => ({ ...prev, [channel]: [prev[channel]?.trimEnd(), text].filter(Boolean).join(' ') }))} />
         {hint && <span className="text-[12px] text-[var(--mg-label2)]">{hint}</span>}
         {draft.trim().length > MAX_REPLY && <span>Сократите сообщение до {MAX_REPLY} символов.</span>}
         <span role="status" className="text-[12px]">{status}</span>

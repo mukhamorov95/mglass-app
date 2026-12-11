@@ -81,7 +81,7 @@ export default function DealFeed({ dealId, reloadKey, notes, fill, onContact }: 
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col gap-2' : 'space-y-2'}>
       {head}
-      {!data.contactId && (
+      {!data.contactId && !data.counts.messages && !data.counts.calls && (
         <p className="text-[13px] text-[var(--mg-label3)]">Клиент не найден среди звонков и переписки по этому телефону — звонков и сообщений пока не было.</p>
       )}
       {data.matchedBy === 'phone' && <p className="text-[11.5px] text-[var(--mg-label3)]">Клиент найден по номеру телефона.</p>}
