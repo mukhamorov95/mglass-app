@@ -1,5 +1,6 @@
 'use client'
 
+import { dictatedLayout } from '@/lib/crm/dictationLayout'
 import { useEffect, useRef, useState } from 'react'
 
 type BrowserRecognition = {
@@ -86,36 +87,48 @@ export default function Dictation({ onText, onBusy, disabled }: { onText: (text:
   function startBrowserDictation() {
     const browser = window as unknown as { SpeechRecognition?: new () => BrowserRecognition; webkitSpeechRecognition?: new () => BrowserRecognition }
     const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition
-    if (!Recognition) { setError('Браузер не поддерживает встроенную диктовку. Попробуйте Chrome.'); return }
+    if (!Recognition) { void start(); return }
     const engine = new Recognition()
     recognition.current = engine
     engine.lang = 'ru-RU'
     engine.continuous = true
     engine.interimResults = true
+    const request = new AbortController()
+    active.current = request
+    let transcript = ''
     engine.onresult = event => {
-      const partial: string[] = []
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i]
-        if (!result.isFinal) partial.push(result[0].transcript)
-        if (result.isFinal && result[0].transcript.trim()) onText(result[0].transcript.trim())
-      }
-      setPreview(partial.join(' '))
+      const phrases = Array.from(event.results, result => result[0].transcript.trim()).filter(Boolean)
+      transcript = dictatedLayout(phrases.join(' '))
+      setPreview(transcript)
     }
-    engine.onerror = () => setError('Браузеру не удалось распознать речь. Проверьте микрофон и соединение.')
-    engine.onend = () => { recognition.current = null; setPreview(''); setPhase('idle') }
+    engine.onerror = () => setError('Проверьте разрешение на микрофон и соединение.')
+    engine.onend = async () => {
+      recognition.current = null
+      if (request.signal.aborted) return
+      if (transcript) {
+        setPhase('processing')
+        let text = transcript
+        try {
+          const r = await fetch('/api/crm/dictation/format', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+            signal: AbortSignal.any([request.signal, AbortSignal.timeout(5500)]) })
+          if (r.ok) text = (await r.json()).text || transcript
+        } catch { /* Keep the live transcript. */ }
+        if (!request.signal.aborted) onText(text)
+      }
+      if (!request.signal.aborted) { active.current = null; setPreview(''); setPhase('idle') }
+    }
     try { engine.start(); setError(''); setPhase('recording') }
-    catch { setError('Не удалось начать диктовку в браузере'); recognition.current = null }
+    catch { active.current = null; recognition.current = null; void start() }
   }
 
   return <div>
     <button type="button" disabled={disabled || phase === 'starting' || phase === 'processing'}
-      onClick={() => { if (recognition.current) recognition.current.stop(); else if (phase === 'recording') recording.current?.stop(); else void start() }}
-      className="min-h-9 rounded-lg border border-[var(--mg-separator)] px-2 text-[13px]">
-      {phase === 'recording' ? '■ Завершить диктовку' : phase === 'processing' ? 'Распознаю…' : phase === 'starting' ? 'Включаю…' : '🎙 Надиктовать'}
+      onClick={() => { if (recognition.current) recognition.current.stop(); else if (phase === 'recording') recording.current?.stop(); else startBrowserDictation() }}
+      className="inline-flex min-h-9 items-center gap-2 rounded-full bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-60">
+      {phase === 'recording' ? '■ Завершить диктовку' : phase === 'processing' ? 'Оформляю текст…' : phase === 'starting' ? 'Включаю…' : '🎙 Надиктовать'}
     </button>
-    {phase === 'idle' && <button type="button" className="ml-2 text-xs underline" disabled={disabled}
-      onClick={startBrowserDictation}>Диктовать в реальном времени</button>}
-    {preview && <p className="text-xs text-[var(--mg-label2)]">{preview}</p>}
+    {preview && <p className="whitespace-pre-line text-xs text-[var(--mg-label2)]">{preview}</p>}
     {error && <div>
       <p role="alert" className="text-xs text-[var(--mg-red)]">{error}</p>
 

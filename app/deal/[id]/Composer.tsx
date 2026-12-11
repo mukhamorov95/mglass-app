@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { formatDictation, learnDictationCase, readDictationNames, storeDictationCase } from '@/lib/crm/dictationNames'
+import { useRef, useState } from 'react'
+import { formatDictation, learnDictationCase } from '@/lib/crm/dictationNames'
+import { useDictationWords } from '@/app/crm/useDictationWords'
 import Dictation from '@/app/crm/Dictation'
 import { toast } from '@/lib/toast'
 import { MAX_REPLY } from '@/lib/crm/reply'
@@ -21,20 +22,7 @@ export default function Composer({ viewerId, clientName, dealId, phone, maxEnabl
   channel: ComposeChannel; setChannel: (c: ComposeChannel) => void; preferred: string | null
   noteText: string; setNoteText: (v: string) => void; noteBusy: boolean; addNote: () => void
 }) {
-  const learned = useRef(new Map<string, string>())
-  const [lastWord, setLastWord] = useState('')
-  useEffect(() => {
-    if (!viewerId) return
-    const load = () => {
-      try {
-        learned.current = readDictationNames(localStorage, viewerId)
-        setLastWord(Array.from(learned.current.values()).at(-1) ?? '')
-      } catch { /* Browser storage can be disabled. */ }
-    }
-    load()
-    window.addEventListener('storage', load)
-    return () => window.removeEventListener('storage', load)
-  }, [viewerId])
+  const { learned, label, remember } = useDictationWords(viewerId)
   const [drafts, setDrafts] = useState<Partial<Record<ComposeChannel, string>>>({})
   const [recording, setRecording] = useState(false)
   const [sending, setSending] = useState(false)
@@ -114,13 +102,7 @@ export default function Composer({ viewerId, clientName, dealId, phone, maxEnabl
           else {
             const changes = new Map<string, string>()
             learnDictationCase(draft, value, changes)
-            for (const [key, word] of changes) {
-              learned.current.set(key, word)
-              if (viewerId) {
-                try { storeDictationCase(localStorage, viewerId, key, word); setLastWord(word) }
-                catch { /* The correction remains available in this card. */ }
-              }
-            }
+            for (const [key, word] of changes) remember(key, word)
             setDrafts(prev => ({ ...prev, [channel]: value }))
           }
         }} rows={2} disabled={sending}
@@ -137,7 +119,7 @@ export default function Composer({ viewerId, clientName, dealId, phone, maxEnabl
       {!isNote && <div className="mt-2 flex flex-wrap items-center gap-2">
         <Dictation key={channel} onBusy={setRecording} disabled={sending}
           onText={text => setDrafts(prev => ({ ...prev, [channel]: [prev[channel]?.trimEnd(), formatDictation(text, clientName, learned.current)].filter(Boolean).join(' ') }))} />
-        {lastWord && <small className="text-[var(--mg-label2)]">Словарь диктовки · {lastWord}</small>}
+        {label && <small className="text-[var(--mg-label2)]">{label}</small>}
         {personal && <span className="text-[12px]">С номера +{sender} на {phone}</span>}
         {hint && <span className="text-[12px] text-[var(--mg-label2)]">{hint}</span>}
         {draft.trim().length > MAX_REPLY && <span>Сократите сообщение до {MAX_REPLY} символов.</span>}
