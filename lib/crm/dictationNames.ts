@@ -16,3 +16,19 @@ export function formatDictation(text: string, client: string, learned: Map<strin
   for (const [key, word] of learned) names.set(key, word)
   return text.replace(/[\p{L}]+(?:[-’'][\p{L}]+)*/gu, w => names.get(w.toLocaleLowerCase('ru')) ?? w)
 }
+
+export function storeDictationCase(storage: Storage, user: string, key: string, word: string) {
+  storage.setItem(`mglass.dictation.${user}:${key}`, word)
+}
+
+export function readDictationNames(storage: Storage, user: string) {
+  const prefix = `mglass.dictation.${user}:`
+  const names = new Map<string, string>()
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i)
+    if (!key?.startsWith(prefix)) continue
+    const word = storage.getItem(key)
+    if (word && word.toLocaleLowerCase('ru') === key.slice(prefix.length)) names.set(key.slice(prefix.length), word)
+  }
+  return names
+}

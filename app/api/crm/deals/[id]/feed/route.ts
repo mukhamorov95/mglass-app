@@ -50,7 +50,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const activities = (acts.data ?? []) as FeedActivity[]
   return NextResponse.json({
     contactId, matchedBy,
-    sender: personalSender(actor.userId),
+    viewerId: actor.userId, sender: personalSender(actor.userId),
     canReply: isOwnerRole(actor.role) && replyEnabled(),
     channels: (channels?.data ?? []).map(row => row.kind),
     entries: mergeFeed(activities, (stages.data ?? []) as FeedStage[]),
