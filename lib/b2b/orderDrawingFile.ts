@@ -13,7 +13,13 @@ export async function compactDrawing(file: File): Promise<File> {
     // Rewriting a signed PDF invalidates its signature. Keep protected files intact.
     if (/\/ByteRange\b|\/Encrypt\b/.test(new TextDecoder('latin1').decode(bytes))) return file
     const { createQpdfRunner } = await import('qpdf-run')
-    const runner = await createQpdfRunner()
+    // Turbopack emits root-relative asset paths. The classic worker imports
+    // the runtime separately and needs absolute HTTP URLs for both assets.
+    const runner = await createQpdfRunner({
+      workerUrl: new URL(new URL('qpdf-run/worker', import.meta.url).href, location.origin),
+      qpdfJsUrl: new URL(new URL('qpdf-run/qpdf.js', import.meta.url).href, location.origin),
+      wasmUrl: new URL(new URL('qpdf-run/qpdf.wasm', import.meta.url).href, location.origin),
+    })
     try {
       const result = await runner.run({
         inputs: { 'drawing.pdf': bytes },
