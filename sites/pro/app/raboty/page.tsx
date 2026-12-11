@@ -23,6 +23,7 @@ export default function WorksPage() {
       <Container>
         <Breadcrumbs items={crumbs} />
         <h1 className="mt-6 text-3xl font-bold tracking-tight [text-wrap:balance] sm:text-5xl">Наши работы: стеклянные душевые перегородки</h1>
+        <Link href="/raboty/dushevaya-v-nishu-zhk-subbota" className="mt-4 block font-semibold underline">Душевая в ЖК «Суббота» — фотографии, чертёж и стоимость →</Link>
         <Link href="/raboty/dushevaya-v-nishu-na-rolikah" className="mt-4 block font-semibold underline">Раздвижная душевая дверь на роликах для ниши 1183 мм по замеру →</Link>
         <p className="mt-4 max-w-3xl text-base leading-relaxed text-ink/80 sm:text-lg">
           Душевые перегородки, которые мы изготовили и установили в Москве и Московской области: без поддона, двери в нишу, угловые и шторки на ванну. Все фото — наши объекты. На кадрах убраны только бытовые мелочи — флаконы, полотенца; изделие как есть.
