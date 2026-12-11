@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { formatDictation, learnDictationCase } from '@/lib/crm/dictationNames'
 import Dictation from '@/app/crm/Dictation'
 import { toast } from '@/lib/toast'
 import { MAX_REPLY } from '@/lib/crm/reply'
@@ -14,12 +15,13 @@ const CHANNELS: { id: Exclude<ComposeChannel, 'note'>; label: string; short: str
   { id: 'avito', label: 'Авито', short: 'Av', color: '#00aaff' },
 ]
 
-export default function Composer({ dealId, phone, maxEnabled, sender, contactId, canReply, channels, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
-  dealId: number; phone: string; maxEnabled: boolean; sender: string | null
+export default function Composer({ clientName, dealId, phone, maxEnabled, sender, contactId, canReply, channels, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+  clientName: string; dealId: number; phone: string; maxEnabled: boolean; sender: string | null
   contactId: number | null | undefined; canReply: boolean; channels: string[]; onSent: () => void
   channel: ComposeChannel; setChannel: (c: ComposeChannel) => void; preferred: string | null
   noteText: string; setNoteText: (v: string) => void; noteBusy: boolean; addNote: () => void
 }) {
+  const learned = useRef(new Map<string, string>())
   const [drafts, setDrafts] = useState<Partial<Record<ComposeChannel, string>>>({})
   const [recording, setRecording] = useState(false)
   const [sending, setSending] = useState(false)
@@ -96,7 +98,10 @@ export default function Composer({ dealId, phone, maxEnabled, sender, contactId,
         <textarea value={isNote ? noteText : draft} onChange={e => {
           const value = e.target.value
           if (isNote) setNoteText(value)
-          else setDrafts(prev => ({ ...prev, [channel]: value }))
+          else {
+            learnDictationCase(draft, value, learned.current)
+            setDrafts(prev => ({ ...prev, [channel]: value }))
+          }
         }} rows={2} disabled={sending}
           onKeyDown={e => { if (isNote && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && noteText.trim() && !noteBusy) addNote() }}
           placeholder={isNote ? 'Примечание: о чём договорились, что обещали, что мешает купить (⌘↵ — записать)' : `Сообщение в ${ch?.label}`}
@@ -110,7 +115,7 @@ export default function Composer({ dealId, phone, maxEnabled, sender, contactId,
       </div>
       {!isNote && <div className="mt-2 flex flex-wrap items-center gap-2">
         <Dictation key={channel} onBusy={setRecording} disabled={sending}
-          onText={text => setDrafts(prev => ({ ...prev, [channel]: [prev[channel]?.trimEnd(), text].filter(Boolean).join(' ') }))} />
+          onText={text => setDrafts(prev => ({ ...prev, [channel]: [prev[channel]?.trimEnd(), formatDictation(text, clientName, learned.current)].filter(Boolean).join(' ') }))} />
         {personal && <span className="text-[12px]">С номера +{sender} на {phone}</span>}
         {hint && <span className="text-[12px] text-[var(--mg-label2)]">{hint}</span>}
         {draft.trim().length > MAX_REPLY && <span>Сократите сообщение до {MAX_REPLY} символов.</span>}
