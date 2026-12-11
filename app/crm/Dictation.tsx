@@ -81,7 +81,7 @@ export default function Dictation({ onText }: { onText: (text: string) => void }
   }
 
   function startBrowserDictation() {
-    const browser = window as Window & { SpeechRecognition?: new () => BrowserRecognition; webkitSpeechRecognition?: new () => BrowserRecognition }
+    const browser = window as unknown as { SpeechRecognition?: new () => BrowserRecognition; webkitSpeechRecognition?: new () => BrowserRecognition }
     const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition
     if (!Recognition) { setError('Браузер не поддерживает встроенную диктовку. Попробуйте Chrome.'); return }
     const engine = new Recognition()
