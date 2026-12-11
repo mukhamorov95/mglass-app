@@ -1,0 +1,8 @@
+.subbota .slide { aspect-ratio: 1; height: auto; }
+.subbota .slide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #eae7e2; }
+.subbota .gallery figcaption { min-height: 3.3em; }
+.subbota .facts div { display: grid; }
+.subbota .copy img { display: block; width: 100%; height: auto; }
+.subbota .copy figure { margin: 20px 0; }
+.subbota dd { margin: 0 0 12px; }
+.subbota .btn { display: inline-block; background: #151515; color: white; padding: 12px 20px; border-radius: 26px; }
