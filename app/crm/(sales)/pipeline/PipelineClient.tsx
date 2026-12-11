@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
-import { PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
+import { initialDealStage, PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
 import { workMinutesBetween, timerLevel } from '@/lib/crm/responseTimer'
 import { waitLabel } from '@/lib/crm/waitLabel'
 import { STUCK_DAYS } from '@/lib/crm/stuckDeals'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
-import { loadJson } from '@/lib/toast'
+import { loadJson, sendOrToast } from '@/lib/toast'
 
 // Клиент из «Входящих» по телефону карточки: куда открыть и что с ним сейчас.
 type Signal = { c: number; n: string | null; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
@@ -183,6 +183,13 @@ export default function PipelineClient() {
           : c.cards.filter(x => !(x.origin === card.origin && x.id === card.id)),
       })),
     }))
+  const archive = async (card: BoardCard) => {
+    if (card.origin !== 'app') return
+    const saved = await sendOrToast('Не удалось перенести сделку в архив', `/api/deals/${card.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: true }),
+    })
+    if (saved) await load()
+  }
   const move = async (card: BoardCard, col: BoardColumn, reason?: string) => {
     if (card.origin !== 'app' || card.stageId === col.id) return
     if (col.kind === 'lost' && !reason) { setLosing({ ...card, stageId: col.id }); return }
@@ -263,6 +270,13 @@ export default function PipelineClient() {
 
   return (
     <div className="flex h-full flex-col bg-[var(--mg-fill2)] text-[var(--mg-label)]">
+      {drag?.origin === 'app' && (
+        <div className="fixed right-4 top-4 z-50 rounded-xl border-2 border-dashed border-[var(--mg-orange)] bg-[var(--mg-surface)] px-6 py-4 font-semibold shadow-lg"
+          onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }}
+          onDrop={e => { e.preventDefault(); setOver(null); setDrag(null); void archive(drag) }}>
+          🗑 В архив
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2.5 md:px-4">
         <div ref={boxRef} className="relative min-w-0 max-w-[520px] flex-1">
           <div className="flex h-8 cursor-text items-center gap-2 overflow-hidden rounded-[8px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5" onClick={() => setOpen(true)}>
@@ -535,7 +549,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: BoardCard[]; prefill: Prefill | null; onClose: () => void }) {
   const router = useRouter()
   const openStages = board.stages.filter(s => s !== WON_STAGE)
-  const [f, setF] = useState({ client_name: prefill?.client_name ?? '', phone: prefill?.phone ?? '', product: '', price: '', stage: openStages[0] ?? '', manager_id: '', comment: '' })
+  const [f, setF] = useState({ client_name: prefill?.client_name ?? '', phone: prefill?.phone ?? '', product: '', price: '', stage: initialDealStage(openStages) ?? '', manager_id: '', comment: '' })
   const [tags, setTags] = useState<string[]>(prefill?.tags ?? [])
   const [next, setNext] = useState(defaultNextStep)
   const [busy, setBusy] = useState(false)
