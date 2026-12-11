@@ -11,7 +11,8 @@ export async function POST(req: Request) {
       !/^audio\/(webm|mp4|ogg)(;|$)/i.test(audio.type)) {
     return NextResponse.json({ error: 'Нужна запись до 4 МБ' }, { status: 400 })
   }
-  const result = await transcribeRu(audio, audio.name)
+  const format = audio.type.split(';')[0].split('/')[1].toLowerCase()
+  const result = await transcribeRu(audio, 'dictation.' + (format === 'mp4' ? 'm4a' : format))
   if (!result.ok) return NextResponse.json({ error: result.message }, { status: result.status })
   return NextResponse.json({ text: result.text }, { headers: { 'Cache-Control': 'no-store' } })
 }
