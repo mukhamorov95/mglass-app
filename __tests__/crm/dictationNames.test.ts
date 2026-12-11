@@ -20,3 +20,11 @@ it('restores a corrected name on reopening for the same manager', async () => {
   expect(formatDictation('елена', 'Анна', readDictationNames(storage, 'a'))).toBe('Елена')
   expect(readDictationNames(storage, 'b').size).toBe(0)
 })
+
+it('formats paragraphs and rejects changes of meaning or price', async () => {
+  const { dictatedLayout, sameDictatedWords } = await import('@/lib/crm/dictationLayout')
+  expect(dictatedLayout('Добрый день новый абзац когда удобно')).toBe('Добрый день\n\nкогда удобно')
+  expect(sameDictatedWords('анна когда удобно', 'Анна, когда удобно?')).toBe(true)
+  expect(sameDictatedWords('цена 2,50', 'Цена 250.')).toBe(false)
+  expect(sameDictatedWords('не согласовано', 'Согласовано.')).toBe(false)
+})
