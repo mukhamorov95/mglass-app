@@ -84,6 +84,12 @@ export default function ProjectStory() {
 <h2>Чертежи объекта</h2>
 <p>На нижней размерной линии замерщик записал 1183 мм по переднему краю основания. На монтажной схеме отдельно указан свободный проход при открытой двери — 560 мм.</p>
 <figure>
+<a href="/objects/dushevaya-v-nishu-na-rolikah/montazhnaya-shema.webp">
+<img src="/objects/dushevaya-v-nishu-na-rolikah/montazhnaya-shema.webp" width="1515" height="761" alt="Душевая в нише 1183 мм: вид спереди с размерами и объёмная схема с обозначением роликов, ручки и профиля" />
+</a>
+<figcaption>Рабочий чертёж. Слева — размеры ограждения, справа — расположение створки, направляющей и ручки. <a href="/objects/dushevaya-v-nishu-na-rolikah/montazhnaya-shema.webp">Увеличить схему</a></figcaption>
+</figure>
+<figure>
 <a href="/objects/dushevaya-v-nishu-na-rolikah/eskiz-zamera.webp">
 <img src="/objects/dushevaya-v-nishu-na-rolikah/eskiz-zamera.webp" alt="Замер душевой ниши — лист замерщика с размерами" />
 </a>
