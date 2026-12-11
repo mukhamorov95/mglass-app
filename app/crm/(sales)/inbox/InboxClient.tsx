@@ -1,5 +1,7 @@
 'use client'
 
+import Dictation from '@/app/crm/Dictation'
+
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -991,6 +993,7 @@ function Composer({ id, enabled, channels, lastChannel, clientName, onSent }: { 
           placeholder={note ? 'Примечание для сотрудников…' : opt ? `Сообщение в ${opt.label}…` : 'Сообщение…'}
           className="h-10 flex-1 resize-none bg-transparent leading-[1.4] outline-none"
         />
+        <Dictation key={mode + ':' + chat} onText={speech => setText(current => [current.trimEnd(), speech].filter(Boolean).join(' '))} />
         <button onClick={submit} disabled={busy || uploading > 0 || (!text.trim() && !(note && files.length)) || (!note && !opt)}
           className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[var(--mg-tint)] bg-[var(--mg-tint)] px-2.5 text-[var(--mg-onTint)] hover:bg-[var(--mg-tint)] disabled:opacity-40">
           {done ?? action}
