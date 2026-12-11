@@ -10,6 +10,21 @@ import { SITE } from "@/lib/site";
 const TITLE = "Фото работ: стеклянные душевые перегородки в Москве | MGLASS";
 const DESCRIPTION = `Фото душевых перегородок, которые мы изготовили и установили: без поддона (walk-in), двери в нишу, угловые и шторки на ванну. ${SITE.serviceArea}, закалённое стекло 8 мм.`;
 
+const projects = [
+  {
+    slug: "dushevaya-v-nishu-zhk-subbota",
+    photo: "gotovaya.webp",
+    title: "Душевая в ЖК «Суббота»",
+    detail: "Распашная дверь, фурнитура под золото. 132 500 ₽ с монтажом.",
+  },
+  {
+    slug: "dushevaya-v-nishu-na-rolikah",
+    photo: "obshchiy-vid.webp",
+    title: "Душевая на роликах в нише",
+    detail: "Проём 1183 мм. Фото установки и схема открывания двери.",
+  },
+];
+
 export const metadata = pageMetadata({ path: "/raboty", title: TITLE, description: DESCRIPTION });
 
 export default function WorksPage() {
@@ -23,11 +38,22 @@ export default function WorksPage() {
       <Container>
         <Breadcrumbs items={crumbs} />
         <h1 className="mt-6 text-3xl font-bold tracking-tight [text-wrap:balance] sm:text-5xl">Наши работы: стеклянные душевые перегородки</h1>
-        <Link href="/raboty/dushevaya-v-nishu-zhk-subbota" className="mt-4 block font-semibold underline">Душевая в ЖК «Суббота» — фотографии, чертёж и стоимость →</Link>
-        <Link href="/raboty/dushevaya-v-nishu-na-rolikah" className="mt-4 block font-semibold underline">Раздвижная душевая дверь на роликах для ниши 1183 мм по замеру →</Link>
-        <p className="mt-4 max-w-3xl text-base leading-relaxed text-ink/80 sm:text-lg">
-          Душевые перегородки, которые мы изготовили и установили в Москве и Московской области: без поддона, двери в нишу, угловые и шторки на ванну. Все фото — наши объекты. На кадрах убраны только бытовые мелочи — флаконы, полотенца; изделие как есть.
-        </p>
+        <section aria-labelledby="projects" className="mt-6">
+          <h2 id="projects" className="text-xl font-semibold">Проекты с фотографиями и чертежами</h2>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {projects.map((project) => (
+              <Link key={project.slug} href={`/raboty/${project.slug}`} className="group flex overflow-hidden rounded-2xl border border-line bg-card hover:border-ink">
+                <img src={`/objects/${project.slug}/${project.photo}`} alt="" width="140" height="160" className="w-1/3 shrink-0 self-stretch object-cover" />
+                <div className="flex flex-col items-start gap-2 p-4">
+                  <h3 className="text-lg font-semibold leading-tight">{project.title}</h3>
+                  <p className="text-sm text-muted">{project.detail}</p>
+                  <span className="mt-auto text-sm font-semibold underline underline-offset-4">Смотреть проект →</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+        <h2 className="mt-10 text-xl font-semibold">Фото работ по типам душевых</h2>
         <nav className="mt-6 flex flex-wrap gap-2" aria-label="Виды на странице">
           {WORK_GROUPS.map((g) => (
             <a key={g.kind} href={`#${g.kind}`} className="rounded-full border border-line bg-card px-4 py-2 text-sm font-semibold hover:border-ink">
