@@ -1,3 +1,4 @@
+import { isAccountOrigin } from '@/lib/amocrm'
 import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
@@ -10,7 +11,6 @@ import { loadAssistantKnowledge, salesRulesBlock } from '@/lib/knowledge/assista
 const AMO_TOKEN = process.env.AMO_ACCESS_TOKEN!
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-const openai    = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! })
 
 export const maxDuration = 300
 
@@ -21,15 +21,15 @@ async function transcribeAudio(url: string): Promise<string | null> {
     // Download audio file from AMO
     // onPBX and similar PBX services embed their own signed token in the URL —
     // sending the AMO Bearer token to them causes auth errors
-    const isAmoUrl = url.includes('amocrm.ru')
+    const recording = new URL(url)
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 300_000)
-    const audioRes = await fetch(url, {
-      headers: isAmoUrl ? { Authorization: `Bearer ${AMO_TOKEN}` } : {},
+    const audioRes = await fetch(recording, {
+      headers: isAccountOrigin(recording) && AMO_TOKEN ? { Authorization: `Bearer ${AMO_TOKEN}` } : {},
       signal: controller.signal,
     }).finally(() => clearTimeout(timer))
     if (!audioRes.ok) {
-      console.error(`[call-analyze] audio download failed: ${audioRes.status} ${url.slice(0, 80)}`)
+      console.error(`[call-analyze] audio download failed: ${audioRes.status} ${recording.hostname}`)
       return null
     }
 
@@ -46,6 +46,7 @@ async function transcribeAudio(url: string): Promise<string | null> {
 
     const file = new File([buffer], `call.${ext}`, { type: mime })
 
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
     const transcription = await openai.audio.transcriptions.create({
       file,
       model:    'whisper-1',

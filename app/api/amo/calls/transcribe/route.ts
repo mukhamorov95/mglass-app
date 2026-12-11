@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server'
 import OpenAI from 'openai'
 import { createClient } from '@/lib/supabase-server'
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! })
 
 export const maxDuration = 120
 
@@ -17,6 +16,8 @@ export async function POST(req: Request) {
 
     if (!file) return NextResponse.json({ error: 'No audio file' }, { status: 400 })
 
+    if (!process.env.OPENAI_API_KEY) return NextResponse.json({ error: 'Транскрибация временно недоступна' }, { status: 503 })
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
     const transcription = await openai.audio.transcriptions.create({
       file,
       model:    'whisper-1',

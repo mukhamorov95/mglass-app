@@ -6,7 +6,7 @@ import { notifyAdmins } from '@/lib/telegram'
 import { pushNotification } from '@/lib/partnerNotify'
 import { denyUnless, resolvePartnerMember } from '@/lib/partnerClient'
 import { appUrl } from '@/lib/appUrl'
-import { appendTo, parseOrderNotes } from '@/lib/b2b/orderNotes'
+import { parseOrderNotes } from '@/lib/b2b/orderNotes'
 import { previewWriteGuard } from '@/lib/partnerPreview'
 import { canSubmitQuote, quoteLockReason, quoteState } from '@/lib/partner/quoteState'
 import { notifyUser } from '@/lib/b2b/notifyManager'
@@ -35,12 +35,11 @@ export async function POST(req: NextRequest) {
   if (!quoteId) return NextResponse.json({ error: 'Не указан просчёт' }, { status: 400 })
 
   const { data: order } = await svc.from('b2b_orders')
-    .select('id,client_id,launched_at,notes,items').eq('id', quoteId).maybeSingle()
+    .select('id,client_id,launched_at,notes,items,updated_at').eq('id', quoteId).maybeSingle()
   if (!order || order.client_id !== client.id) return NextResponse.json({ error: 'Просчёт не найден' }, { status: 404 })
   if (order.launched_at) return NextResponse.json({ error: 'Заказ уже в работе' }, { status: 400 })
 
-  let notes: Record<string, unknown> = {}
-  try { notes = order.notes ? JSON.parse(order.notes as string) : {} } catch {}
+  const notes = parseOrderNotes(order.notes)
   if (notes.status === 'pending_approval') return NextResponse.json({ ok: true, already: true })
   // В работу отправляется только черновик: согласованный, обсуждаемый и отклонённый
   // просчёт ведёт менеджер, а отправка перевела бы его обратно «на согласование».
@@ -48,8 +47,7 @@ export async function POST(req: NextRequest) {
   if (!canSubmitQuote(qs)) return NextResponse.json({ error: quoteLockReason(qs) }, { status: 409 })
 
   // AI-проверка логики просчёта — best-effort, не роняет отправку. Идёт секунды, поэтому
-  // notes после неё читаем заново и пишем только свои ключи: целая запись из чтения до
-  // вызова модели стирала то, что менеджер успел записать за это время.
+  // RPC сверяет версию заказа под блокировкой перед передачей менеджеру.
   let aiReview: unknown = undefined
   try {
     const rawItems = Array.isArray(order.items) ? (order.items as Record<string, unknown>[]) : []
@@ -62,12 +60,6 @@ export async function POST(req: NextRequest) {
     if (review.summary || review.issues.length) aiReview = review
   } catch { /* AI недоступен — заявка всё равно уходит */ }
 
-  const { data: freshRow, error: freshErr } = await svc.from('b2b_orders').select('notes').eq('id', quoteId).maybeSingle()
-  if (freshErr || !freshRow) return NextResponse.json({ error: 'Просчёт не прочитан — отправьте ещё раз' }, { status: 500 })
-  const fresh = parseOrderNotes((freshRow as { notes: unknown }).notes)
-  if (fresh.status === 'pending_approval') return NextResponse.json({ ok: true, already: true })
-  const freshState = quoteState(typeof fresh.status === 'string' ? fresh.status : null)
-  if (!canSubmitQuote(freshState)) return NextResponse.json({ error: quoteLockReason(freshState) }, { status: 409 })
   const at = new Date().toISOString()
 
   // Ответственный менеджер — ему «проверить» в Telegram; время и кому — в notes.review.
@@ -76,21 +68,23 @@ export async function POST(req: NextRequest) {
     .neq('source', 'partner').not('created_by', 'is', null).order('id', { ascending: false }).limit(50)
   const managerId = pickManager((cl as { manager_user_id?: string | null } | null)?.manager_user_id, (authors ?? []).map(a => a.created_by as string | null))
   const { data: mgr } = managerId ? await svc.from('users').select('name').eq('id', managerId).maybeSingle() : { data: null }
-  const base0 = appUrl()
-  const telegram = managerId ? await notifyUser(managerId,
-    `🧾 <b>Проверить заявку из кабинета</b>\n${client.name} отправил просчёт №${quoteId} в работу. Проверьте позиции и согласуйте или запустите.`,
-    base0 ? [[{ text: 'Открыть просчёты', url: `${base0}/b2b-quotes` }]] : undefined) : false
-  const review: Review = { requested_at: at, manager_id: managerId, manager_name: (mgr as { name?: string | null } | null)?.name ?? null, telegram }
-
-  const { error } = await svc.rpc('patch_order_notes_shallow', { p_order_id: quoteId, p_patch: {
-    review,
-    status: 'pending_approval',
-    status_history: appendTo(fresh, 'status_history', { from: (fresh.status as string) || 'quote', to: 'pending_approval', date: at, by: 'partner' }),
-    submitted_by_partner_at: at,
-    ...(aiReview !== undefined ? { ai_review: aiReview } : {}),
-  } })
+  const review: Review = { requested_at: at, manager_id: managerId, manager_name: mgr?.name ?? null, telegram: false }
+  const { data: transition, error } = await svc.rpc('partner_submit_quote', {
+    p_order: quoteId, p_client: client.id, p_version: order.updated_at, p_review: review, p_ai_review: aiReview ?? null,
+  })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await svc.from('b2b_orders').update({ updated_at: at }).eq('id', quoteId)
+  if (transition === 'already') return NextResponse.json({ ok: true, already: true })
+  if (transition === 'missing') return NextResponse.json({ error: 'Просчёт не найден' }, { status: 404 })
+  if (transition !== 'submitted') return NextResponse.json({ error: 'Просчёт изменился. Обновите карточку.' }, { status: 409 })
+
+  const base0 = appUrl()
+  const telegram = managerId && await notifyUser(managerId,
+    `🧾 <b>Проверить заявку из кабинета</b>\n${client.name} отправил просчёт №${quoteId} в работу. Проверьте позиции и согласуйте или запустите.`,
+    base0 ? [[{ text: 'Открыть просчёты', url: `${base0}/b2b-quotes` }]] : undefined).catch(() => false)
+  if (telegram) {
+    const ack = await svc.rpc('partner_review_notified', { p_order: quoteId, p_requested: at })
+    if (ack.error) console.error('[partner-submit] notification acknowledgement', quoteId, ack.error.code)
+  }
 
   // Аудит: партнёр отправил просчёт в работу (best-effort, не роняет ответ).
   await svc.from('security_events').insert({

@@ -3,7 +3,7 @@ import { calcTotals, type B2BOrderItem } from '@/lib/b2bCalculator'
 import { quoteInquiry } from '@/lib/b2b/quoteInquiry'
 import { requestSmeta } from '@/lib/deals/smetaServer'
 import type { LeadFlags } from '@/lib/avito/flags'
-import { dialogFromEvents } from './ivanQualify'
+import { qualificationFlags, type QualEvent } from './ivanQualify'
 
 const inquiryCols = 'id,request,b2b_client_id,ivan_revision,ivan_quote_id,ivan_questions'
 export async function estimateInquiry(db: SupabaseClient, id: number, selections: Record<number, number> = {}, expectedRevision?: string) {
@@ -26,6 +26,13 @@ export async function estimateInquiry(db: SupabaseClient, id: number, selections
   } else questions = result.kind === 'incomplete' ? result.questions : result.reasons.map(r => r.why)
   const saved = await db.rpc('ivan_finish_b2b', { p_id: id, p_revision: i.ivan_revision, p_order: order, p_questions: questions })
   if (saved.error) throw new Error(saved.error.message)
+}
+
+// Сметчику нужна полная спецификация, включая условия в конце длинного сообщения.
+export function inquiryText(events: QualEvent[]) {
+  return events.filter(e => e.kind === 'message' && e.direction === 'in' && e.text?.trim())
+    .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))
+    .map(e => e.text!.trim()).join('\n')
 }
 
 export function ivanRoute(flags: LeadFlags, text: string) {
@@ -58,7 +65,7 @@ export async function routeQualification(db: SupabaseClient, contactId: number) 
     if (estimate.data.status === 'questions') {
       const afterQuestion = (events.data ?? []).filter(e =>
         Date.parse(e.occurred_at) > Date.parse(estimate.data.updated_at) && e.deal_id === q.handoff_deal_id)
-      const details = dialogFromEvents(afterQuestion).map(m => m.text).join('\n')
+      const details = inquiryText(afterQuestion)
       if (details) {
         const updated = await db.from('deal_estimates').update({
           request_note: [estimate.data.request_note, 'Дополнение клиента: ' + details].filter(Boolean).join('\n'),
@@ -71,8 +78,8 @@ export async function routeQualification(db: SupabaseClient, contactId: number) 
     }
     return finish('Сметчик ведёт заявку в карточке сделки.')
   }
-  const text = dialogFromEvents(events.data ?? []).map(m => m.text).join('\n')
-  const flags: LeadFlags = q.flags ?? {}
+  const text = inquiryText(events.data ?? [])
+  const flags = qualificationFlags(q.flags ?? {}, q, text)
   const channel = ivanRoute(flags,text)
   if (!text || !channel) return finish(flags.price_asked ? 'Что нужно рассчитать: поставку от производства или заказ MGlass для частного клиента?' : q.draft || 'Какое изделие нужно рассчитать?')
   if (channel === 'b2c') {

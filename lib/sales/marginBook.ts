@@ -60,8 +60,13 @@ type SheetRow = { row: number; cells: { text: string; color: string | null }[] }
 const ROUNDING = COST_KEYS.length / 2
 const cellsSum = (c: Record<CostKey, number | null>) => COST_KEYS.reduce((s, k) => s + (c[k] ?? 0), 0)
 
+// В исходной книге ноябрь 2026 подписан «Ноябрь 2626». Сохраняем название источника.
+function marginTabMonth(name: string) {
+  return /^\s*ноябрь\s+2626\s*$/iu.test(name) ? '2026-11' : parseTabMonth(name)
+}
+
 export function parseMarginTab(html: string, gid: string | number, tab: string): MarginTab {
-  const month = parseTabMonth(tab)
+  const month = marginTabMonth(tab)
   if (!month) throw new Error(`Вкладка «${tab}»: не месяц`)
   const rows = parseSheetRows(html, gid) as SheetRow[]
   const hdr = rows.find(r => r.cells.some(c => headerKey(c.text) === 'amount'))
@@ -433,8 +438,13 @@ export async function syncMarginBook(
   const since = opts.since ?? MARGIN_SINCE
   const base = `https://docs.google.com/spreadsheets/d/${MARGIN_BOOK_ID}`
   const tabs = (parseTabList(await fetchText(`${base}/htmlview`)) as { name: string; gid: string }[])
-    .filter(t => { const m = parseTabMonth(t.name); return m && m >= since })
+    .filter(t => { const m = marginTabMonth(t.name); return m && m >= since })
   if (tabs.length === 0) return { dry: !!opts.dry, months: [], financeUpdated: 0, error: 'В книге «Маржа» не найдено месячных вкладок' }
+
+  const periods = tabs.map(t => marginTabMonth(t.name))
+  if (new Set(periods).size !== periods.length) {
+    return { dry: !!opts.dry, months: [], financeUpdated: 0, error: 'Две вкладки «Маржи» соответствуют одному месяцу. Проверьте названия.' }
+  }
 
   const parsed: MarginTab[] = []
   for (const t of tabs) parsed.push(parseMarginTab(await fetchText(`${base}/htmlview/sheet?headers=true&gid=${t.gid}`), t.gid, t.name.trim()))

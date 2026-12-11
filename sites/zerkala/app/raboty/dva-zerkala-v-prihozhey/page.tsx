@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/ui";
+import { breadcrumbSchema } from "@/lib/seo";
+import { SITE } from "@/lib/site";
 import StoryGallery from "./StoryGallery";
 import "./story.css";
 
 export const metadata: Metadata = {
+  robots: { index: SITE.indexable, follow: SITE.indexable },
   "title": "Два зеркала в полный рост для одной прихожей",
   "description": "Одно зеркало отражает входную дверь. Второе вписано в узкий простенок между проходами.",
   "alternates": {
@@ -34,6 +38,11 @@ const photos = [
 
 export default function ProjectStory() {
   return (<div className="project-story">
+<JsonLd data={breadcrumbSchema([
+  { name: "Зеркала на заказ", path: "/" },
+  { name: "Наши работы", path: "/raboty" },
+  { name: "Два зеркала в полный рост для одной прихожей", path: "/raboty/dva-zerkala-v-prihozhey" },
+])} />
 <div className="crumb wrap">
 <a href="https://www.mglass-zerkala.ru">Зеркала на заказ</a> / <a href="https://www.mglass-zerkala.ru/raboty">Наши работы</a> / Два зеркала в полный рост для одной прихожей</div>
 <article>

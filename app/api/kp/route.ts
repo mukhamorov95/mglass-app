@@ -1,3 +1,4 @@
+import { documentNumber } from '@/lib/documents/documentNumber'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
@@ -73,14 +74,14 @@ export async function POST(req: Request) {
   }
   const svc = createServiceClient()
 
-  const { data: numData, error: numErr } = await svc.rpc('next_cp_number')
-  const number = (!numErr && typeof numData === 'string') ? numData : String(Date.now()).slice(-4) + '-0'
+  const number = await documentNumber(svc, 'next_cp_number', content.number)
+  if (!number) return NextResponse.json({ error: 'Не удалось получить номер документа. Повторите сохранение.' }, { status: 503 })
   const flat = flatFromContent(content)
   // номер в content — если менеджер не задал свой, ставим сгенерированный
-  const finalContent = { ...content, number: (content.number as string) || number }
+  const finalContent = { ...content, number }
 
   const { data, error } = await svc.from('commercial_proposals').insert({
-    number: (content.number as string) || number,
+    number,
     client_name: flat.client_name,
     items: flat.items,
     subtotal: flat.subtotal,

@@ -6,7 +6,7 @@ import { priceRangeForDialog } from '@/lib/avito/priceRange'
 import { quickCalc } from '@/lib/quickCalc'
 import { scoreLead } from '@/lib/avito/scoreLead'
 import { isShadowMode } from '@/lib/avito/shadow'
-import { missingCore, needsRun, NEW_DAYS, MAX_PER_RUN } from '@/lib/crm/ivanQualify'
+import { missingCore, needsRun, qualificationFlags, NEW_DAYS, MAX_PER_RUN } from '@/lib/crm/ivanQualify'
 import { markAgentRun } from '@/lib/agentMemory'
 import { contactHistory, clientContext } from '@/lib/crm/ivanContext'
 
@@ -49,9 +49,10 @@ export async function GET(req: NextRequest) {
   }
   const fresh = ids.filter(id => !old.has(id))
 
-  const { data: done } = fresh.length
+  const { data: done, error: previousError } = fresh.length
     ? await svc.from('ivan_qualifications').select('contact_id, based_on_at').in('contact_id', fresh)
-    : { data: [] }
+    : { data: [], error: null }
+  if (previousError) return NextResponse.json({ error: previousError.message }, { status: 500 })
   const based = new Map(((done ?? []) as { contact_id: number; based_on_at: string }[]).map(d => [d.contact_id, d.based_on_at]))
   const queue = fresh.filter(id => needsRun(lastIn.get(id)!, based.get(id) ?? null)).slice(0, MAX_PER_RUN)
 
@@ -59,19 +60,21 @@ export async function GET(req: NextRequest) {
   let knowledge: string | null = null
   for (const id of queue) {
     try {
-      const history = await contactHistory(svc, id)
+      const history = await contactHistory(svc, id, lastIn.get(id))
       if (!history.some(m => m.from === 'client')) continue
       knowledge ??= await loadBotKnowledge(svc)
       const context = await clientContext(svc, id)
       const range = await priceRangeForDialog(history, {}, false, quickCalc)
       const turn = await runAvitoManager(history, {}, { knowledge, priceRange: range, context, shadowQualification: true })
-      const sc = scoreLead(turn.flags)
+      const clientText = history.filter(m => m.from === 'client').map(m => m.text).join('\n')
+      const flags = qualificationFlags(turn.flags, turn.extracted, clientText)
+      const sc = scoreLead(flags)
       const { error: w } = await svc.from('ivan_qualifications').upsert({
         contact_id: id, based_on_at: lastIn.get(id)!, messages_used: history.length,
         product: turn.extracted.product ?? null, sizes: turn.extracted.sizes ?? null,
         city: turn.extracted.city ?? null, phone: turn.extracted.phone ?? null,
-        flags: turn.flags, heat: sc.heat, readiness: sc.readiness, core_done: sc.coreDone, core_total: sc.coreTotal,
-        reason: sc.reason, missing: missingCore(turn.flags), draft: turn.reply,
+        flags, heat: sc.heat, readiness: sc.readiness, core_done: sc.coreDone, core_total: sc.coreTotal,
+        reason: sc.reason, missing: missingCore(flags), draft: turn.reply,
         needs_human: turn.needs_human, disqualified: sc.disqualified,
         model_score: turn.score, score_reason: turn.score_reason, updated_at: new Date().toISOString(),
       }).select('contact_id')
@@ -88,5 +91,5 @@ export async function GET(req: NextRequest) {
     await markAgentRun('ivan', stat.errors ? 'warn' : 'info',
       `Квалификация новых обращений: ${stat.done}${stat.errors ? `, ошибок ${stat.errors}` : ''}`, { name: 'Иван' })
   }
-  return NextResponse.json({ ok: true, ...stat })
+  return NextResponse.json({ ok: !stat.errors, ...stat }, { status: stat.errors ? 500 : 200 })
 }
