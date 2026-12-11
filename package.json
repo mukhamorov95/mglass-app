@@ -38,6 +38,7 @@
     "openai": "^6.37.0",
     "pdfjs-dist": "^6.1.200",
     "postprocessing": "^6.39.4",
+    "qpdf-run": "0.2.1",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",

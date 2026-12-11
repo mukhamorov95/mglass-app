@@ -4,6 +4,7 @@
 // Клик раскрывает заказ, даже уехавший: кто и когда поставил каждый этап. Отметка этапа идёт через PATCH /api/production-tasks,
 // её может поставить ответственный (production_lead), владелец или мастер своей станции.
 
+import { attachOrderDrawing } from '@/lib/b2b/orderDrawingFile'
 import { useEffect, useMemo, useState, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -186,14 +187,12 @@ function OrdersScreen() {
   }
 
   async function uploadDrawing(orderId: number, file: File) {
-    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase()
-    const path = `order-drawings/${orderId}.${ext}`
-    const { error } = await sb.storage.from('b2b-attachments').upload(path, file, { upsert: true })
-    if (error) { flash('Не удалось загрузить'); return }
-    // Точечный патч, а не перезапись notes целиком: блоб стирал бы то, что положили другие контуры.
-    const { error: patchErr } = await sb.rpc('patch_order_notes_shallow', { p_order_id: orderId, p_patch: { drawing_url: path } })
-    if (patchErr) { errorToast.error('Чертёж загружен, но к заказу не привязался', { detail: patchErr.message }); return }
-    await loadDetail(orderId)
+    try {
+      await attachOrderDrawing(orderId, file)
+      await loadDetail(orderId)
+    } catch (error) {
+      errorToast.error('Не удалось прикрепить чертёж', { detail: error instanceof Error ? error.message : NETWORK_ERROR })
+    }
   }
 
   const all = useMemo(() => orders ?? [], [orders])
