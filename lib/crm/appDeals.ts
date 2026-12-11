@@ -51,6 +51,10 @@ export type NewDeal = {
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 /** Проверка формы «Новая сделка». Ошибка — текстом для человека. */
+export function initialDealStage(stages: string[]) {
+  return stages.find(stage => normalizeStageName(stage) === normalizeStageName("Получена новая заявка")) ?? stages[0]
+}
+
 export function parseNewDeal(b: NewDealInput, stages: string[]): { ok: true; deal: NewDeal } | { ok: false; error: string } {
   const client_name = str(b.client_name, 120)
   const phone = str(b.phone, 40)
@@ -59,7 +63,7 @@ export function parseNewDeal(b: NewDealInput, stages: string[]): { ok: true; dea
   if (phone && digits.length < 10) return { ok: false, error: 'В телефоне меньше 10 цифр' }
   const tags = Array.isArray(b.tags) ? [...new Set(b.tags.filter((t): t is string => typeof t === 'string').map(t => t.trim()).filter(Boolean))].slice(0, 6) : []
   if (!tags.some(t => (SOURCE_TAGS as readonly string[]).includes(t))) return { ok: false, error: 'Выберите, откуда пришла заявка' }
-  const stage = str(b.stage, 120) || stages[0]
+  const stage = str(b.stage, 120) || initialDealStage(stages)
   if (!stages.includes(stage)) return { ok: false, error: 'Неизвестный этап' }
   const rawPrice = typeof b.price === 'number' ? b.price : Number(String(b.price ?? '').replace(/[^\d.]/g, ''))
   const price = Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice) : null
