@@ -11,6 +11,7 @@ import { loadJson } from '@/lib/toast'
 
 type Data = {
   contactId: number | null; matchedBy: 'contact' | 'phone' | null
+  canReply: boolean; channels: string[]
   entries: FeedEntry[]; counts: { calls: number; missed: number; messages: number }; truncated: boolean
 }
 
@@ -42,7 +43,7 @@ type Row = FeedEntry | { type: 'note'; key: string; at: string; item: FeedNote }
 // В CRM (fill) лента занимает всю середину карточки, как чат в amo: заметки менеджера идут в ней же,
 // новые снизу, при открытии — прокрутка к последнему.
 export default function DealFeed({ dealId, reloadKey, notes, fill, onContact }: {
-  dealId: number; reloadKey?: string; notes?: FeedNote[]; fill?: boolean; onContact?: (id: number | null, lastChannel: string | null) => void
+  dealId: number; reloadKey?: string; notes?: FeedNote[]; fill?: boolean; onContact?: (id: number | null, lastChannel: string | null, canReply: boolean, channels: string[]) => void
 }) {
   const [data, setData] = useState<Data | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -50,7 +51,7 @@ export default function DealFeed({ dealId, reloadKey, notes, fill, onContact }: 
 
   const load = useCallback(() =>
     loadJson<Data>(`/api/crm/deals/${dealId}/feed`, { cache: 'no-store' })
-      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); onContact?.(r.data.contactId, lastInbound(r.data.entries)) }), [dealId, onContact])
+      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); onContact?.(r.data.contactId, lastInbound(r.data.entries), r.data.canReply, r.data.channels) }), [dealId, onContact])
   useEffect(() => { load() }, [load, reloadKey])
   const rows = useMemo<Row[]>(() => {
     const extra: Row[] = (notes ?? []).map(n => ({ type: 'note' as const, key: `n${n.id}`, at: n.created_at, item: n }))

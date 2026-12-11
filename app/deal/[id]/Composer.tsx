@@ -1,9 +1,8 @@
 'use client'
 
-// Строка ввода внизу чата карточки: примечание (видят только свои) или сообщение клиенту в мессенджер.
-// Предпочитаемый канал — откуда клиент писал последним; он подсвечен.
-// Отправка клиенту из CRM выключена до переезда с amo (решение владельца) — пока ответ идёт из Wazzup/amo.
-const CAN_SEND = false
+import { useState } from 'react'
+import Dictation from './Dictation'
+import { MAX_REPLY } from '@/lib/crm/reply'
 
 export type ComposeChannel = 'note' | 'whatsapp' | 'telegram' | 'max' | 'avito'
 
@@ -14,24 +13,51 @@ const CHANNELS: { id: Exclude<ComposeChannel, 'note'>; label: string; short: str
   { id: 'avito', label: 'Авито', short: 'Av', color: '#00aaff' },
 ]
 
-export default function Composer({ channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+export default function Composer({ contactId, canReply, channels, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+  contactId: number | null | undefined; canReply: boolean; channels: string[]; onSent: () => void
   channel: ComposeChannel; setChannel: (c: ComposeChannel) => void; preferred: string | null
   noteText: string; setNoteText: (v: string) => void; noteBusy: boolean; addNote: () => void
 }) {
+  const [drafts, setDrafts] = useState<Partial<Record<ComposeChannel, string>>>({})
+  const [recording, setRecording] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [status, setStatus] = useState('')
+  const draft = drafts[channel] ?? ''
   const isNote = channel === 'note'
   const ch = CHANNELS.find(c => c.id === channel)
   const pref = CHANNELS.find(c => c.id === preferred)
+  const hint = channel === 'avito' ? 'Ответьте клиенту в Авито.'
+    : contactId === undefined ? 'Проверяем контакт…'
+    : !contactId || !channels.includes(channel) ? `У сделки нет связанного чата ${ch?.label}. Уточните контакт клиента.`
+    : !canReply ? 'Отправка из этой карточки недоступна для вашего профиля.' : ''
+  async function send() {
+    if (hint || sending || recording || !draft.trim() || draft.trim().length > MAX_REPLY) return
+    setSending(true); setStatus('')
+    try {
+      const r = await fetch(`/api/crm/inbox/${contactId}/reply`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel, text: draft.trim() }),
+      })
+      const data = await r.json()
+      if (!r.ok && !data.sent) { setStatus(data.error || 'Не удалось отправить сообщение'); return }
+      setDrafts(prev => ({ ...prev, [channel]: '' }))
+      setStatus(data.sent ? 'Сообщение отправлено, но не записалось в историю.' : 'Сообщение отправлено')
+      onSent()
+    } catch { setStatus('Ответ от сервера не получен. Проверьте историю перед повторной отправкой.') }
+    finally { setSending(false) }
+  }
+  function select(next: ComposeChannel) { setStatus(''); setChannel(next) }
   return (
     <div className="rounded-[14px] bg-[var(--mg-surface)] px-3.5 py-3 shadow-[var(--mg-shadowCard)]">
       <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
-        <button onClick={() => setChannel('note')}
+        <button disabled={sending || recording} onClick={() => select('note')}
           className={`h-7 rounded-[8px] px-2.5 ${isNote ? 'bg-[var(--mg-orangeBg)] font-medium text-[var(--mg-orange)]' : 'text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]'}`}>Примечание</button>
         <span className="mx-1 h-4 w-px bg-[var(--mg-separator)]" />
         {CHANNELS.map(c => {
           const on = channel === c.id
           const isPref = preferred === c.id
           return (
-            <button key={c.id} onClick={() => setChannel(c.id)} title={isPref ? `${c.label} — клиент пишет сюда` : c.label}
+            <button key={c.id} disabled={sending || recording} onClick={() => select(c.id)} title={isPref ? `${c.label} — клиент пишет сюда` : c.label}
               className={`relative flex h-7 items-center gap-1.5 rounded-[8px] px-2 ${on ? 'bg-[var(--mg-fill)] font-medium' : 'text-[var(--mg-label2)] hover:bg-[var(--mg-fill2)]'}`}>
               <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[9px] font-bold text-white" style={{ background: c.color }}>{c.short}</span>
               {c.label}
@@ -43,20 +69,28 @@ export default function Composer({ channel, setChannel, preferred, noteText, set
       </div>
 
       <div className="mt-2 flex items-end gap-2">
-        <textarea value={isNote ? noteText : ''} onChange={e => isNote && setNoteText(e.target.value)} rows={2} disabled={!isNote && !CAN_SEND}
+        <textarea value={isNote ? noteText : draft} onChange={e => {
+          const value = e.target.value
+          if (isNote) setNoteText(value)
+          else setDrafts(prev => ({ ...prev, [channel]: value }))
+        }} rows={2} disabled={sending}
           onKeyDown={e => { if (isNote && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && noteText.trim() && !noteBusy) addNote() }}
           placeholder={isNote ? 'Примечание: о чём договорились, что обещали, что мешает купить (⌘↵ — записать)' : `Сообщение в ${ch?.label}`}
-          className="min-h-[44px] flex-1 resize-y rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)] disabled:opacity-50" />
+          className="min-h-[44px] min-w-0 flex-1 resize-y rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)] disabled:opacity-50" />
         {isNote ? (
           <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
             className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">{noteBusy ? '…' : 'Записать'}</button>
         ) : (
-          <button disabled className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] opacity-40">Отправить</button>
+          <button onClick={send} disabled={!!hint || sending || recording || !draft.trim() || draft.trim().length > MAX_REPLY} className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">{sending ? 'Отправляю…' : 'Отправить'}</button>
         )}
       </div>
-      {!isNote && !CAN_SEND && (
-        <p className="mt-1.5 text-[11.5px] text-[var(--mg-label3)]">Отправка из CRM включится при переезде с amo — пока ответьте клиенту в Wazzup, переписка появится в ленте сама.</p>
-      )}
+      {!isNote && <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Dictation key={channel} active={recording} setActive={setRecording} disabled={sending}
+          append={text => setDrafts(prev => ({ ...prev, [channel]: [prev[channel]?.trimEnd(), text].filter(Boolean).join(' ') }))} />
+        {hint && <span className="text-[12px] text-[var(--mg-label2)]">{hint}</span>}
+        {draft.trim().length > MAX_REPLY && <span>Сократите сообщение до {MAX_REPLY} символов.</span>}
+        <span role="status" className="text-[12px]">{status}</span>
+      </div>}
     </div>
   )
 }

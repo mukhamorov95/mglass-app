@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { canSeeDeal, requireDealActor } from '@/lib/b2c/dealScope'
 import { phoneKey } from '@/lib/b2c/phoneKey'
+import { isOwnerRole } from '@/lib/getRole'
+import { replyEnabled } from '@/lib/crm/reply'
 import { mergeFeed, feedCounts, type FeedActivity, type FeedStage } from '@/lib/crm/dealFeed'
 
 // CRM 10.4: лента клиента в карточке сделки. Права — как у сделки (requireDealActor + canSeeDeal);
@@ -27,18 +29,20 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const pk = phoneKey(deal.phone)
     if (pk) {
       const { data: ch } = await svc.from('contact_channels').select('contact_id')
-        .in('kind', ['phone', 'whatsapp']).eq('value', pk).limit(1).maybeSingle()
-      contactId = (ch as { contact_id: number } | null)?.contact_id ?? null
+        .in('kind', ['phone', 'whatsapp']).eq('value', pk).limit(3)
+      const ids = new Set((ch ?? []).map(row => Number(row.contact_id)))
+      contactId = ids.size === 1 ? [...ids][0] : null
       if (contactId) matchedBy = 'phone'
     }
   }
 
-  const [acts, stages] = await Promise.all([
+  const [acts, stages, channels] = await Promise.all([
     contactId
       ? svc.from('activities').select(ACT_COLS).eq('contact_id', contactId).in('kind', ['message', 'call', 'system'])
         .order('occurred_at', { ascending: false }).limit(PAGE)
       : Promise.resolve({ data: [] as FeedActivity[], error: null }),
     svc.from('deal_stage_events').select('id, from_stage, to_stage, by_name, at').eq('deal_id', id).order('at').limit(200),
+    contactId ? svc.from('contact_channels').select('kind').eq('contact_id', contactId) : null,
   ])
   const err = acts.error ?? stages.error
   if (err) return NextResponse.json({ error: err.message }, { status: 500 })
@@ -46,6 +50,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const activities = (acts.data ?? []) as FeedActivity[]
   return NextResponse.json({
     contactId, matchedBy,
+    canReply: isOwnerRole(actor.role) && replyEnabled(),
+    channels: (channels?.data ?? []).map(row => row.kind),
     entries: mergeFeed(activities, (stages.data ?? []) as FeedStage[]),
     counts: feedCounts(activities),
     // Показаны последние PAGE событий клиента; остальное — во «Входящих».
