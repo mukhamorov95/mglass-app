@@ -27,7 +27,7 @@ import { Bar } from '@/app/crm/CrmUi'
 
 type Deal = {
   id: number; client_name: string; phone: string; address: string
-  manager_id: string | null; amo_lead_id: string | null; created_by_name: string | null
+  manager_id: string | null; manager: { name: string | null } | null; amo_lead_id: string | null; created_by_name: string | null
   source: string | null; archived_at: string | null
   lost_at: string | null; lost_reason: string | null; next_contact_at: string | null
   created_at: string; updated_at: string
@@ -143,6 +143,8 @@ export default function DealPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [edit, setEdit] = useState(false)
+  const [assignees, setAssignees] = useState<{ id: string; name: string | null }[]>([])
+  const [pickedManager, setPickedManager] = useState('')
   const [form, setForm] = useState({ client_name: '', phone: '', address: '', amo_lead_id: '', source: '', product: '', price: '', order_no: '' })
   const [siblings, setSiblings] = useState<Sibling[]>([])
   const [siteLeads, setSiteLeads] = useState<SiteLead[]>([])
@@ -192,6 +194,8 @@ export default function DealPage() {
         return
       }
       const j = await r.json()
+      setAssignees(j.assignees ?? [])
+      setPickedManager(j.deal.manager_id ?? '')
       setDeal(j.deal); setCalcs(j.calculations ?? []); setSiblings(j.siblings ?? []); setSiteLeads(j.siteLeads ?? [])
       setStage(j.stage ?? null); setMoney(j.money ?? null); setFunnelStages(j.funnelStages ?? null)
       setForm({ client_name: j.deal.client_name ?? '', phone: j.deal.phone ?? '', address: j.deal.address ?? '', amo_lead_id: j.deal.amo_lead_id ?? '', source: j.deal.source ?? '', product: j.deal.product ?? '', price: j.deal.price != null ? String(j.deal.price) : '', order_no: j.deal.order_no ?? '' })
@@ -218,7 +222,12 @@ export default function DealPage() {
     setSaving(true)
     try {
       const r = await sendOrToast('Изменения сделки не сохранены', `/api/deals/${id}`,
-        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(deal?.system_of_record === 'app' ? form : { ...form, product: undefined, price: undefined }) },
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          ...form,
+          product: deal?.system_of_record === 'app' && form.product !== (deal.product ?? '') ? form.product : undefined,
+          price: deal?.system_of_record === 'app' ? form.price : undefined,
+          manager_id: inCrm && pickedManager && pickedManager !== deal?.manager_id ? pickedManager : undefined,
+        }) },
         'Данные остались в форме — нажмите «Сохранить» ещё раз')
       if (r) { setEdit(false); await load() }
     } finally { setSaving(false) }
@@ -603,11 +612,23 @@ export default function DealPage() {
             className={orderNo ? 'text-left tabular-nums' : 'text-[12px] text-[var(--mg-orange)]'}>
             {orderNo
               ? <><span className="text-[16px] font-bold tracking-[.3px] text-[var(--mg-label)]">{orderNo}</span>{extraContracts ? <span className="ml-1.5 text-[11.5px] text-[var(--mg-label3)]">ещё договоров: {extraContracts}</span> : null}</>
-              : docs ? '№ заказа появится с договором — или вписать' : '…'}
+              : docs ? 'Указать № заказа' : '…'}
           </button>
-          <button onClick={() => { setEdit(v => !v); setMTab('deal') }} className="text-[12px] text-[var(--mg-blue)] hover:underline">{edit ? 'Отмена' : 'Изменить'}</button>
+          <button onClick={() => { setPickedManager(deal.manager_id ?? ''); setEdit(v => !v); setMTab('deal') }} className="text-[12px] text-[var(--mg-blue)] hover:underline">{edit ? 'Отмена' : 'Изменить'}</button>
         </div>
         <h1 className="mt-0.5 text-[19px] font-semibold leading-tight text-[var(--mg-label)]">{deal.client_name || 'Без имени'}</h1>
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
+          <span className="text-[var(--mg-label2)]">Ответственный</span>
+          {edit && assignees.length > 0 ? (
+            <select aria-label="Ответственный за сделку" value={pickedManager}
+              onChange={e => setPickedManager(e.target.value)}
+              className="max-w-full rounded-lg border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 py-1">
+              {!assignees.some(a => a.id === deal.manager_id) &&
+                <option value={deal.manager_id ?? ''} disabled>{deal.manager?.name || 'Выберите сотрудника'}</option>}
+              {assignees.map(a => <option key={a.id} value={a.id}>{a.name || 'Сотрудник без имени'}</option>)}
+            </select>
+          ) : <strong>{deal.manager?.name || (deal.manager_id ? 'Сотрудник без имени' : 'Не назначен')}</strong>}
+        </div>
         <div className="mt-1.5 flex flex-wrap gap-1">
           {stage && <span className={`rounded px-1.5 py-px text-[11px] font-semibold ${TONE[stage.tone]}`}>{stage.label}</span>}
           {(deal.tags ?? []).map(t => <span key={t} className="rounded bg-[var(--mg-fill2)] px-1.5 py-px text-[11px] text-[var(--mg-label2)]">{t}</span>)}
@@ -1278,7 +1299,7 @@ export default function DealPage() {
   if (inCrm) return (
     <div className="flex flex-col gap-3 p-3 xl:grid xl:h-full xl:grid-cols-[minmax(290px,330px)_minmax(0,1fr)_minmax(280px,340px)] xl:gap-0 xl:p-0">
       {/* На телефоне колонки раскладываются (contents) и встают по order: шапка → следующий шаг → вкладки. */}
-      <section className="max-xl:contents xl:min-h-0 xl:space-y-3 xl:overflow-y-auto xl:border-r xl:border-[var(--mg-separator)] xl:p-3">
+      <section className="max-xl:contents xl:min-h-0 xl:space-y-3 xl:overflow-y-auto xl:bg-[color-mix(in_srgb,var(--mg-bg)_94%,var(--mg-label))] xl:border-r xl:border-[var(--mg-separator)] xl:p-3">
         <div className="max-xl:order-1">{backLink}</div>
         <div className="max-xl:order-2">{crmHeader}</div>
         <div className={`space-y-3 max-xl:order-5 ${hid('deal')}`}>
@@ -1295,7 +1316,7 @@ export default function DealPage() {
           ))}
         </div>
       </div>
-      <section className="max-xl:contents xl:flex xl:min-h-0 xl:flex-col xl:gap-3 xl:p-3">
+      <section className="max-xl:contents xl:flex xl:min-h-0 xl:flex-col xl:gap-3 xl:bg-[var(--mg-surface)] xl:p-3">
         <div className={`flex flex-col rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-6 max-xl:h-[62dvh] max-xl:min-h-[320px] xl:min-h-0 xl:flex-1 ${hid('chat')}`}>
           <DealFeed dealId={deal.id} reloadKey={deal.updated_at} notes={notes} fill onContact={onContact} />
         </div>
@@ -1305,8 +1326,11 @@ export default function DealPage() {
         </div>
         {loadErr.notes && <div className="max-xl:order-8"><LoadError what="записи по сделке" reason={loadErr.notes} className="" /></div>}
       </section>
-      <aside className="max-xl:contents xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
+      <aside className="max-xl:contents xl:min-h-0 xl:overflow-y-auto xl:bg-[color-mix(in_srgb,var(--mg-bg)_94%,var(--mg-label))] xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
         <div className="max-xl:contents xl:space-y-3">
+          <div className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
+            <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} doneCollapsed />
+          </div>
           <section aria-label="Чертежи и документы" className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
             <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">Чертежи и документы</h2>
             <div className="max-h-44 overflow-y-auto text-[13px] text-[var(--mg-blue)]">
@@ -1327,9 +1351,6 @@ export default function DealPage() {
               requestAnimationFrame(() => document.getElementById('deal-document-tabs')?.scrollIntoView({ block: 'center' }))
             }}>Все документы сделки →</button>
           </section>
-          <div className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
-            <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} doneCollapsed />
-          </div>
           <div className={`max-xl:order-9 ${hid('ai')}`}>
             <DealAiPanel contactId={contactId} stage={deal.won_at ? 'Продано' : deal.lost_at ? 'Отказ' : deal.stage ?? null} />
           </div>

@@ -12,6 +12,8 @@ export const dynamic = 'force-dynamic'
 // Карточка сделки: сама сделка + её расчёты. Статус НЕ хранится — производная от
 // содержимого (есть расчёт → КП → …), считается на фронте из состава.
 
+const assigneeRoles = ['admin', 'ceo', 'commercial', 'manager']
+
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const actor = await requireDealActor()
   if (actor instanceof NextResponse) return actor
@@ -21,7 +23,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   const svc = createServiceClient()
   const { data: deal, error } = await svc.from('deals')
-    .select('id, client_name, phone, phone_key, address, manager_id, amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at, system_of_record, title, stage, stage_changed_at, price, product, tags, won_at, order_no')
+    .select('id, client_name, phone, phone_key, address, manager_id, manager:users!deals_manager_id_fkey(name), amo_lead_id, source, archived_at, lost_at, lost_reason, next_contact_at, created_by, created_by_name, created_at, updated_at, system_of_record, title, stage, stage_changed_at, price, product, tags, won_at, order_no')
     .eq('id', dealId).maybeSingle()
   if (error || !deal) return NextResponse.json({ error: 'Сделка не найдена' }, { status: 404 })
   if (!canSeeDeal(actor, deal as { created_by: string | null; manager_id: string | null })) {
@@ -48,11 +50,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   // Этаж и деньги считаем ТЕМ ЖЕ кодом, что доска: раньше карточка знала только
   // про расчёты и показывала «Новая · 0 ₽» у сделки с договором на 775 000.
-  const [{ data: kps }, { data: contracts }, { data: pays }, { data: leads }] = await Promise.all([
+  const [{ data: kps }, { data: contracts }, { data: pays }, { data: leads }, staff] = await Promise.all([
     svc.from('commercial_proposals').select('total, created_at').eq('deal_id', dealId).order('created_at', { ascending: true }),
     svc.from('contracts').select('total, created_at').eq('deal_id', dealId).order('created_at', { ascending: true }),
     svc.from('deal_payments').select('amount').eq('deal_id', dealId),
     svc.from('site_leads').select('id, created_at, config, comment, source').eq('deal_id', dealId).order('created_at', { ascending: false }).limit(20),
+    actor.seeAll ? svc.from('users').select('id, name').in('role', assigneeRoles)
+      .or('active.is.null,active.eq.true').order('name') : null,
   ])
   // Ш3: заявки 3D-конструктора этой сделки — что клиент собрал, открывается тем же расчётом.
   // Квиз и формы без состава (09.12) — менеджеру показываем текст заявки: изделие, размеры, канал связи.
@@ -80,7 +84,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   return NextResponse.json(
-    { deal, calculations: calcs ?? [], siblings, stage, money, siteLeads, funnelStages },
+    { deal, assignees: staff?.data ?? [], calculations: calcs ?? [], siblings, stage, money, siteLeads, funnelStages },
     { headers: { 'Cache-Control': 'no-store' } })
 }
 
@@ -103,10 +107,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     source?: string | null; archived?: boolean
     lost?: boolean; lost_reason?: string | null; next_contact_at?: string | null
     product?: string | null; price?: number | string | null
-    order_no?: string | null
+    manager_id?: string; order_no?: string | null
   }
   const { phoneKey } = await import('@/lib/b2c/phoneKey')
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
+  if (b.manager_id !== undefined) {
+    if (!actor.seeAll) return NextResponse.json({ error: 'Нет прав на назначение ответственного' }, { status: 403 })
+    const { data: assignee } = await svc.from('users').select('id').eq('id', b.manager_id)
+      .in('role', assigneeRoles).or('active.is.null,active.eq.true').maybeSingle()
+    if (!assignee) return NextResponse.json({ error: 'Выберите действующего сотрудника' }, { status: 400 })
+    patch.manager_id = assignee.id
+  }
   if (b.client_name !== undefined) patch.client_name = b.client_name.trim()
   if (b.phone !== undefined) { patch.phone = b.phone.trim(); patch.phone_key = phoneKey(b.phone) }
   if (b.address !== undefined) patch.address = b.address.trim()
