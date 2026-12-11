@@ -13,8 +13,9 @@ type BrowserRecognition = {
   abort(): void
 }
 
-export default function Dictation({ onText }: { onText: (text: string) => void }) {
+export default function Dictation({ onText, onBusy, disabled }: { onText: (text: string) => void; onBusy?: (busy: boolean) => void; disabled?: boolean }) {
   const [phase, setPhase] = useState<'idle' | 'starting' | 'recording' | 'processing'>('idle')
+  useEffect(() => { onBusy?.(phase !== 'idle') }, [onBusy, phase])
   const [error, setError] = useState('')
   const recording = useRef<MediaRecorder | null>(null)
   const active = useRef<AbortController | null>(null)
@@ -101,14 +102,14 @@ export default function Dictation({ onText }: { onText: (text: string) => void }
   }
 
   return <div>
-    <button type="button" disabled={phase === 'starting' || phase === 'processing'}
+    <button type="button" disabled={disabled || phase === 'starting' || phase === 'processing'}
       onClick={() => { if (recognition.current) recognition.current.stop(); else if (phase === 'recording') recording.current?.stop(); else void start() }}
       className="min-h-9 rounded-lg border border-[var(--mg-separator)] px-2 text-[13px]">
       {phase === 'recording' ? '■ Завершить диктовку' : phase === 'processing' ? 'Распознаю…' : phase === 'starting' ? 'Включаю…' : '🎙 Надиктовать'}
     </button>
     {error && <div>
       <p role="alert" className="text-xs text-[var(--mg-red)]">{error}</p>
-      {phase === 'idle' && <button type="button" className="text-xs underline" onClick={startBrowserDictation}>Надиктовать через браузер</button>}
+      {phase === 'idle' && <button type="button" className="text-xs underline" disabled={disabled} onClick={startBrowserDictation}>Надиктовать через браузер</button>}
     </div>}
   </div>
 }
