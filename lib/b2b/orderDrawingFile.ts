@@ -2,8 +2,13 @@ import { createClient } from '@/lib/supabase-browser'
 
 // Keep PDFs as PDFs. qpdf recompresses streams without rasterizing pages or images.
 export async function compactDrawing(file: File): Promise<File> {
-  if (!file.name.toLowerCase().endsWith('.pdf') || file.size > 24 * 1024 * 1024) return file
+  if (file.size > 24 * 1024 * 1024) return file
   try {
+    if (/\.png$/i.test(file.name)) {
+      const { compactDrawingPng } = await import('./compactDrawingPng')
+      return await compactDrawingPng(file)
+    }
+    if (!/\.pdf$/i.test(file.name)) return file
     const bytes = await file.arrayBuffer()
     // Rewriting a signed PDF invalidates its signature. Keep protected files intact.
     if (/\/ByteRange\b|\/Encrypt\b/.test(new TextDecoder('latin1').decode(bytes))) return file
