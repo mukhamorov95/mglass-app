@@ -18,8 +18,8 @@ const API = '/api/production/tempering'
 // Пик листов в лист на закалку: сканер пикает наклейку при погрузке, состав листа
 // складывается сам. BT-сканер — это клавиатура: копим символы, на Enter отправляем.
 // Камеру тут не включаем: у печи грузят сканером, а не телефоном.
-function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; batchDate: string; onDone: () => void }) {
-  const [on, setOn] = useState(false)
+function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; batchDate: string; onDone: (id: number) => void }) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('loading') === 'scan')
   const [recent, setRecent] = useState<{ key: string; text: string; ok: boolean }[]>([])
   const busy = useRef(false)
 
@@ -27,7 +27,7 @@ function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; b
     if (busy.current) return
     busy.current = true
     try {
-      type Res = { scan: { orderNo: string; pos: number; piece: number | null; material: string; total: number; inBatch: number } | null }
+      type Res = { id: number; scan: { orderNo: string; pos: number; piece: number | null; material: string; total: number; inBatch: number } | null }
       const r = await fetch(API, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(batchId ? { action: 'scan', code, batch_id: batchId } : { action: 'scan', code, batch_date: batchDate }),
@@ -39,7 +39,7 @@ function ScanToBatch({ batchId, batchDate, onDone }: { batchId: number | null; b
       try { navigator.vibrate?.(60) } catch { /* noop */ }
       const sc = d.scan
       push(sc ? `✓ ${sc.orderNo} Поз.${sc.pos}${sc.piece ? ` · лист ${sc.piece}` : ''} — ${sc.inBatch} из ${sc.total} в листе` : '✓ добавлено', true)
-      onDone()
+      onDone(d.id)
     } finally { busy.current = false }
   }, [batchId, batchDate, onDone])
 
@@ -428,7 +428,7 @@ export default function TemperingPage() {
           <ScanToBatch
             batchId={target === 'new' ? null : target}
             batchDate={date}
-            onDone={() => { void load() }}
+            onDone={id => { setTarget(id); void load() }}
           />
 
           {found && found.length === 0 && <p className="text-[13px] text-[#6b6b66]">Заказ с таким номером не найден.</p>}

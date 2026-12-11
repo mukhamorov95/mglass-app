@@ -14,7 +14,7 @@ import { parseLabelCode } from '@/lib/production/labelCode'
 type Task = { id: number; stage_key: string; station: string; status: string; blocked_by_task_id: number | null; sequence_order: number; pieces_total: number | null; pieces_done: number }
 type Recent = { key: string; text: string; ok: boolean }
 
-const STATIONS: DetailStageKey[] = ['cutting', 'curved', 'polishing', 'drilling', 'facet', 'tempering', 'triplex', 'packaging']
+const STATIONS: DetailStageKey[] = ['cutting', 'curved', 'polishing', 'drilling', 'facet', 'sandblast', 'tempering', 'triplex', 'packaging']
 
 export default function ScanPage() {
   const sb = createClient()
@@ -27,9 +27,21 @@ export default function ScanPage() {
   const lastRef = useRef(0)
   const seenRef = useRef<{ code: string; t: number }>({ code: '', t: 0 })
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setStation(localStorage.getItem('scan-station') ?? '') }, [])
-  const pickStation = (s: string) => { setStation(s); localStorage.setItem('scan-station', s) }
+  useEffect(() => {
+    const saved = localStorage.getItem('scan-station')
+    if (!saved || saved === 'tempering') return
+    const frame = requestAnimationFrame(() => setStation(saved))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  const pickStation = (s: string) => {
+    if (s === 'tempering') {
+      localStorage.removeItem('scan-station')
+      window.location.assign('/production-app/tempering?loading=scan')
+      return
+    }
+    setStation(s)
+    localStorage.setItem('scan-station', s)
+  }
 
   const beep = (ok: boolean) => { try { navigator.vibrate?.(ok ? 60 : [40, 40, 40]) } catch { /* noop */ } }
   const pushRecent = (text: string, ok: boolean) => setRecent(r => [{ key: `${Date.now()}-${Math.round(text.length)}`, text, ok }, ...r].slice(0, 8))
@@ -187,8 +199,8 @@ export default function ScanPage() {
                   <div key={t.id} className={`flex items-center justify-between rounded-lg px-3 py-2 ${ready ? 'bg-emerald-50 border border-emerald-200' : 'bg-[#f5f5f3]'}`}>
                     <span className="text-[13px] text-[#111110]">{STAGE_LABELS[t.station as DetailStageKey] ?? t.station}{(t.pieces_total ?? 1) > 1 ? ` · ${t.pieces_done}/${t.pieces_total}` : (t.status === 'in_progress' ? ' · в работе' : '')}</span>
                     {ready ? (
-                      <button onClick={async () => { const ok = await markDone({ orderId: pending.orderId, itemIndex: pending.itemIndex, stageKey: t.stage_key, piece: pending.piece }, `${pending.label} · ${STAGE_LABELS[t.station as DetailStageKey]}`); if (ok) setPending(null) }}
-                        className="px-4 py-1.5 bg-emerald-600 text-white text-[13px] font-semibold rounded-lg">Готово</button>
+                      <button onClick={async () => { if (t.stage_key === 'tempering') { pickStation('tempering'); return }; const ok = await markDone({ orderId: pending.orderId, itemIndex: pending.itemIndex, stageKey: t.stage_key, piece: pending.piece }, `${pending.label} · ${STAGE_LABELS[t.station as DetailStageKey]}`); if (ok) setPending(null) }}
+                        className="px-4 py-1.5 bg-emerald-600 text-white text-[13px] font-semibold rounded-lg">{t.stage_key === 'tempering' ? 'К погрузке' : 'Готово'}</button>
                     ) : <span className="text-[11px] text-[#9a9a95]">ждёт</span>}
                   </div>
                 )
