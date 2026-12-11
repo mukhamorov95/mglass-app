@@ -20,32 +20,29 @@ const order = {
 describe('производственное сообщение', () => {
   it('группирует по материалу и толщине, итог группы и договорная сумма', () => {
     expect(sp(buildProductionMessage(order))).toBe([
-      '05648',
-      '(ЗК-17)',
+      'Заказ №05648 · M GLASS',
+      'Номер клиента: ЗК-17',
       '',
-      'M GLASS',
+      'Зеркало осветлённое 4 мм · упаковка',
+      '• 1200×800 мм — 2 шт',
+      '• 600×600 мм — 3 шт',
+      'Итого: 5 шт · 3 м²',
       '',
-      'Зеркало осветлённое 4 мм, упакованное',
-      '  1200×800 мм — 2 шт',
-      '  600×600 мм — 3 шт',
-      '  Итого: 5 шт · 3 м²',
-      '',
-      'Стекло прозрачное 8 мм, закалённое, упакованное',
-      '  900×2000 мм — 1 шт',
-      '  Итого: 1 шт · 1,8 м²',
-      '',
-      '💰 45 000 ₽',
+      'Стекло прозрачное 8 мм · закалка · упаковка',
+      '• 900×2000 мм — 1 шт',
+      'Итого: 1 шт · 1,8 м²',
+      'Сумма заказа: 45 000 ₽',
     ].join('\n'))
   })
 
   it('без своего номера — 00 и id; без номера клиента строки нет; без договорной — прайс', () => {
     const msg = sp(buildProductionMessage({ ...order, custom_number: '  ', client_order_number: null, total_after_discount: 0 }))
-    expect(msg.startsWith('005648\n\nM GLASS\n')).toBe(true)
-    expect(msg.endsWith('💰 48 200 ₽')).toBe(true)
+    expect(msg.startsWith('Заказ №005648 · M GLASS\n')).toBe(true)
+    expect(msg.endsWith('Сумма заказа: 48 200 ₽')).toBe(true)
   })
 
   it('пустые позиции не роняют сборку', () => {
-    expect(sp(buildProductionMessage({ id: 7, client_name: 'X', items: [] }))).toBe('007\n\nX\n\n💰 0 ₽')
+    expect(sp(buildProductionMessage({ id: 7, client_name: 'X', items: [] }))).toBe('Заказ №007 · X\nСумма заказа: 0 ₽')
     expect(orderNumberOf({ id: 7, custom_number: null })).toBe('007')
   })
 
@@ -61,9 +58,17 @@ describe('производственное сообщение', () => {
           comment: '750×1900 мм · лента: LUX 120 led 9,6W 4500K 12V · БП КАРАНДАШ 100W' },
       ],
     }))
-    expect(msg).toContain('  1158×2322 мм — 1 шт · песочка по трафарету, макет\n')
-    expect(msg).toContain('  750×1900 мм — 1 шт · фацет 10 мм, отв. 4×⌀12, 2×⌀20, вырезы ×1 · лента: LUX 120 led 9,6W 4500K 12V · БП КАРАНДАШ 100W\n')
+    expect(msg).toContain('• 1158×2322 мм — 1 шт · песочка по трафарету, макет\n')
+    expect(msg).toContain('• 750×1900 мм — 1 шт · фацет 10 мм, отв. 4×⌀12, 2×⌀20, вырезы ×1 · лента: LUX 120 led 9,6W 4500K 12V · БП КАРАНДАШ 100W\n')
     expect(msg).not.toContain('Крупногабарит')
+  })
+
+  it('разделяет закалённые и сырые детали одного материала', () => {
+    const glass = order.items[1]
+    const msg = buildProductionMessage({ ...order, items: [glass, { ...glass, hasTempering: false }] })
+    expect(msg).toContain('Стекло прозрачное 8 мм · закалка · упаковка')
+    expect(msg).toContain('Стекло прозрачное 8 мм · упаковка')
+    expect(msg.match(/Итого: 1 шт/g)).toHaveLength(2)
   })
 
   it('подпись для тоста: номер, клиент, штуки и площадь всего заказа', () => {
