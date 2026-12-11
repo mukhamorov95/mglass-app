@@ -1,3 +1,5 @@
+'use client'
+
 import { createClient } from '@/lib/supabase-browser'
 
 // Keep PDFs as PDFs. qpdf recompresses streams without rasterizing pages or images.
