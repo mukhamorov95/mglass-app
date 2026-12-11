@@ -3,6 +3,8 @@ import "../dushevaya-v-nishu-na-rolikah/story.css";
 import "./layout.css";
 
 export const metadata = { title: "Стеклянная душевая в ЖК «Суббота» с распашной дверью и фурнитурой под золото", description: "Душевая в ЖК «Суббота»: фото до и после монтажа, чертёж, фурнитура и стоимость ограждения.", alternates: { canonical: "https://mglass.pro/raboty/dushevaya-v-nishu-zhk-subbota" } };
+const mirrorStoryUrl = "https://www.mglass-zerkala.ru/raboty/zerkala-s-podsvetkoj-zhk-subbota";
+
 const photos = [
   {
     "src": "/objects/dushevaya-v-nishu-zhk-subbota/gotovaya.webp",
@@ -40,6 +42,11 @@ export default function SubbotaStory() {
 <div>
 <b>13 000 ₽</b>монтаж на объекте</div>
 </div>
+<aside id="zerkala" className="mirror-note">
+  <strong>На этом объекте мы также изготовили зеркала с подсветкой</strong>
+  <p>На сайте «M-Glass Зеркала» собрали фотографии, чертежи и цены зеркал из этого заказа.</p>
+  <a href={mirrorStoryUrl}>Посмотреть зеркала в ЖК «Суббота» <span aria-hidden="true">→</span></a>
+</aside>
 <p>В ванной уже стояли верхний душ и смеситель. Мы закрыли нишу двумя секциями из осветлённого закалённого стекла толщиной 8 мм. Слева установили дверь, справа — неподвижное полотно. Вместе с монтажом душевая обошлась в <strong>132 500 ₽</strong>.</p>
 <a className="btn" href="https://mglass.pro/#zayavka">Рассчитать свою душевую</a>
 </div>
@@ -108,7 +115,7 @@ export default function SubbotaStory() {
 <img src="/objects/dushevaya-v-nishu-zhk-subbota/zerkalo.webp" alt="Большая ванная. Светящаяся рамка зеркала над тумбой и мягкая подсветка стены." width="1044" height="1507" />
 <figcaption>Большая ванная. Светящаяся рамка зеркала над тумбой и мягкая подсветка стены.</figcaption>
 </figure>
-<p>Для большой ванной мы сделали зеркало 1380 × 1000 мм с двумя подсветками, для малого санузла — зеркало 700 × 950 мм с чёрным матовым торцом. <a href="https://www.mglass-zerkala.ru/raboty/zerkala-s-podsvetkoj-zhk-subbota">Все зеркала этого заказа с фотографиями, чертежами и ценами →</a>
+<p>Для большой ванной мы сделали зеркало 1380 × 1000 мм с двумя подсветками, для малого санузла — зеркало 700 × 950 мм с чёрным матовым торцом. <a href={mirrorStoryUrl}>Все зеркала этого заказа с фотографиями, чертежами и ценами →</a>
 </p>
 </section>
 <section className="copy">
