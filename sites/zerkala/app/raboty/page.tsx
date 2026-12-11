@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LeadSection } from "@/components/blocks";
 import { Breadcrumbs, Container, JsonLd } from "@/components/ui";
 import { ObjectCard, objectGridClass } from "@/components/ObjectCard";
-import { OBJECTS } from "@/content/objects";
+import { WORK_PREVIEWS } from "@/content/work-previews";
 import { PHOTOS, WORK_SECTIONS, type Photo } from "@/content/photos";
 import { breadcrumbSchema, pageMetadata } from "@/lib/seo";
 
@@ -32,14 +32,13 @@ export default function WorksPage() {
       <Container>
         <Breadcrumbs items={crumbs} />
         <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-5xl">Наши работы</h1>
-        <Link href="/raboty/dva-zerkala-v-prihozhey" className="mt-4 block font-semibold underline">Два зеркала в полный рост для одной прихожей →</Link>
         <p className="mt-4 max-w-2xl text-lg text-muted">
           Зеркала по размерам клиентов — фото с объектов после монтажа.
         </p>
         <section className="pt-10">
           <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Объекты с размерами и ценами</h2>
-          <div className={`mt-6 ${objectGridClass(OBJECTS.length)}`}>
-            {OBJECTS.map((o) => (
+          <div className={`mt-6 ${objectGridClass(WORK_PREVIEWS.length)}`}>
+            {WORK_PREVIEWS.map((o) => (
               <ObjectCard key={o.slug} o={o} />
             ))}
           </div>
