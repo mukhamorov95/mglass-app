@@ -2,15 +2,33 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+type BrowserRecognition = {
+  lang: string
+  continuous: boolean
+  onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+  start(): void
+  stop(): void
+  abort(): void
+}
+
 export default function Dictation({ onText }: { onText: (text: string) => void }) {
   const [phase, setPhase] = useState<'idle' | 'starting' | 'recording' | 'processing'>('idle')
   const [error, setError] = useState('')
   const recording = useRef<MediaRecorder | null>(null)
   const active = useRef<AbortController | null>(null)
+  const recognition = useRef<BrowserRecognition | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => () => {
     active.current?.abort()
+    if (recognition.current) {
+      recognition.current.onresult = null
+      recognition.current.onend = null
+      recognition.current.onerror = null
+      recognition.current.abort()
+    }
     if (timer.current) clearTimeout(timer.current)
     if (recording.current?.state === 'recording') recording.current.stop()
   }, [])
@@ -62,12 +80,35 @@ export default function Dictation({ onText }: { onText: (text: string) => void }
     }
   }
 
+  function startBrowserDictation() {
+    const browser = window as Window & { SpeechRecognition?: new () => BrowserRecognition; webkitSpeechRecognition?: new () => BrowserRecognition }
+    const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition
+    if (!Recognition) { setError('Браузер не поддерживает встроенную диктовку. Попробуйте Chrome.'); return }
+    const engine = new Recognition()
+    recognition.current = engine
+    engine.lang = 'ru-RU'
+    engine.continuous = true
+    engine.onresult = event => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i]
+        if (result.isFinal && result[0].transcript.trim()) onText(result[0].transcript.trim())
+      }
+    }
+    engine.onerror = () => setError('Браузеру не удалось распознать речь. Проверьте микрофон и соединение.')
+    engine.onend = () => { recognition.current = null; setPhase('idle') }
+    try { engine.start(); setError(''); setPhase('recording') }
+    catch { setError('Не удалось начать диктовку в браузере'); recognition.current = null }
+  }
+
   return <div>
     <button type="button" disabled={phase === 'starting' || phase === 'processing'}
-      onClick={() => { if (phase === 'recording') recording.current?.stop(); else void start() }}
+      onClick={() => { if (recognition.current) recognition.current.stop(); else if (phase === 'recording') recording.current?.stop(); else void start() }}
       className="min-h-9 rounded-lg border border-[var(--mg-separator)] px-2 text-[13px]">
       {phase === 'recording' ? '■ Завершить диктовку' : phase === 'processing' ? 'Распознаю…' : phase === 'starting' ? 'Включаю…' : '🎙 Надиктовать'}
     </button>
-    {error && <p role="alert" className="text-xs text-[var(--mg-red)]">{error}</p>}
+    {error && <div>
+      <p role="alert" className="text-xs text-[var(--mg-red)]">{error}</p>
+      {phase === 'idle' && <button type="button" className="text-xs underline" onClick={startBrowserDictation}>Надиктовать через браузер</button>}
+    </div>}
   </div>
 }
