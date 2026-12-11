@@ -1,3 +1,4 @@
+import { ProjectStories } from "@/components/ProjectStories";
 import Image from "next/image";
 import { Cards, Faq, KindCards, PriceFrom, PriceTable, Proof, QuizSection, Steps, Works, YandexReviews } from "@/components/blocks";
 import { MessengerRow } from "@/components/Messengers";
@@ -103,6 +104,7 @@ export default function HomePage() {
             <h1 className="mt-3 text-3xl font-bold leading-[1.08] tracking-tight [text-wrap:balance] sm:text-5xl">
               Проектирование, производство и монтаж стеклянных душевых перегородок под ключ
             </h1>
+            <a href="#projects" className="mt-3 inline-block font-semibold underline underline-offset-4">Наши проекты с фото и чертежами ↓</a>
             <p className="mt-4 max-w-xl text-base leading-relaxed text-ink/75 sm:mt-5 sm:text-lg">
               Стеклянные душевые кабины, шторки для душа из стекла, двери и стекло для душевой. Профессиональное проектирование,
               производство, монтаж.
@@ -134,6 +136,8 @@ export default function HomePage() {
           </div>
         </Container>
       </section>
+
+      <Container><ProjectStories /></Container>
 
       <KindCards items={KIND_LINKS} title="Какую душевую сделать" sub="Пять видов — у каждого своя страница с фото наших работ, ценами и ответами на вопросы" />
 
