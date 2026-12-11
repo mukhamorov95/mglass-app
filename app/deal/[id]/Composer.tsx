@@ -3,7 +3,9 @@
 // Строка ввода внизу чата карточки: примечание (видят только свои) или сообщение клиенту в мессенджер.
 // Предпочитаемый канал — откуда клиент писал последним; он подсвечен.
 // Отправка клиенту из CRM выключена до переезда с amo (решение владельца) — пока ответ идёт из Wazzup/amo.
-const CAN_SEND = false
+import { useState } from 'react'
+import Dictation from '@/app/crm/Dictation'
+import { toast } from '@/lib/toast'
 
 export type ComposeChannel = 'note' | 'whatsapp' | 'telegram' | 'max' | 'avito'
 
@@ -18,6 +20,8 @@ export default function Composer({ channel, setChannel, preferred, noteText, set
   channel: ComposeChannel; setChannel: (c: ComposeChannel) => void; preferred: string | null
   noteText: string; setNoteText: (v: string) => void; noteBusy: boolean; addNote: () => void
 }) {
+  const [drafts, setDrafts] = useState<Partial<Record<ComposeChannel, string>>>({})
+  const draft = drafts[channel] ?? ''
   const isNote = channel === 'note'
   const ch = CHANNELS.find(c => c.id === channel)
   const pref = CHANNELS.find(c => c.id === preferred)
@@ -43,18 +47,28 @@ export default function Composer({ channel, setChannel, preferred, noteText, set
       </div>
 
       <div className="mt-2 flex items-end gap-2">
-        <textarea value={isNote ? noteText : ''} onChange={e => isNote && setNoteText(e.target.value)} rows={2} disabled={!isNote && !CAN_SEND}
+        <textarea value={isNote ? noteText : draft} onChange={e => {
+          const value = e.target.value
+          if (isNote) setNoteText(value)
+          else setDrafts(prev => ({ ...prev, [channel]: value }))
+        }} rows={2}
           onKeyDown={e => { if (isNote && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && noteText.trim() && !noteBusy) addNote() }}
           placeholder={isNote ? 'Примечание: о чём договорились, что обещали, что мешает купить (⌘↵ — записать)' : `Сообщение в ${ch?.label}`}
           className="min-h-[44px] flex-1 resize-y rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)] disabled:opacity-50" />
+        {!isNote && <Dictation key={channel} onText={text => setDrafts(prev => ({
+          ...prev, [channel]: [prev[channel]?.trimEnd(), text].filter(Boolean).join(' '),
+        }))} />}
         {isNote ? (
           <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
             className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">{noteBusy ? '…' : 'Записать'}</button>
         ) : (
-          <button disabled className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] opacity-40">Отправить</button>
+          <button disabled={!draft.trim()} onClick={async () => {
+            try { await navigator.clipboard.writeText(draft); toast.success('Текст скопирован') }
+            catch { toast.error('Выделите и скопируйте текст вручную') }
+          }} className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">Скопировать</button>
         )}
       </div>
-      {!isNote && !CAN_SEND && (
+      {!isNote && (
         <p className="mt-1.5 text-[11.5px] text-[var(--mg-label3)]">Отправка из CRM включится при переезде с amo — пока ответьте клиенту в Wazzup, переписка появится в ленте сама.</p>
       )}
     </div>

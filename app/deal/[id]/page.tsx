@@ -1300,7 +1300,7 @@ export default function DealPage() {
           <DealFeed dealId={deal.id} reloadKey={deal.updated_at} notes={notes} fill onContact={onContact} />
         </div>
         <div className={`max-xl:order-7 ${hid('chat')}`}>
-          <Composer channel={channel} setChannel={setChannel} preferred={preferred}
+          <Composer key={id} channel={channel} setChannel={setChannel} preferred={preferred}
             noteText={noteText} setNoteText={setNoteText} noteBusy={noteBusy} addNote={addNote} />
         </div>
         {loadErr.notes && <div className="max-xl:order-8"><LoadError what="записи по сделке" reason={loadErr.notes} className="" /></div>}
