@@ -34,10 +34,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
 
   const [acts, stages] = await Promise.all([
-    contactId
-      ? svc.from('activities').select(ACT_COLS).eq('contact_id', contactId).in('kind', ['message', 'call', 'system'])
-        .order('occurred_at', { ascending: false }).limit(PAGE)
-      : Promise.resolve({ data: [] as FeedActivity[], error: null }),
+    svc.from('activities').select(ACT_COLS)
+      .or(contactId ? `deal_id.eq.${id},contact_id.eq.${contactId}` : `deal_id.eq.${id}`)
+      .in('kind', ['message', 'call', 'system']).order('occurred_at', { ascending: false }).limit(PAGE),
     svc.from('deal_stage_events').select('id, from_stage, to_stage, by_name, at').eq('deal_id', id).order('at').limit(200),
   ])
   const err = acts.error ?? stages.error

@@ -3,7 +3,7 @@
 // Строка ввода внизу чата карточки: примечание (видят только свои) или сообщение клиенту в мессенджер.
 // Предпочитаемый канал — откуда клиент писал последним; он подсвечен.
 // Отправка клиенту из CRM выключена до переезда с amo (решение владельца) — пока ответ идёт из Wazzup/amo.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Dictation from '@/app/crm/Dictation'
 import { toast } from '@/lib/toast'
 
@@ -16,12 +16,34 @@ const CHANNELS: { id: Exclude<ComposeChannel, 'note'>; label: string; short: str
   { id: 'avito', label: 'Авито', short: 'Av', color: '#00aaff' },
 ]
 
-export default function Composer({ channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+export default function Composer({ dealId, phone, maxEnabled, onSent, channel, setChannel, preferred, noteText, setNoteText, noteBusy, addNote }: {
+  dealId: number; phone: string; maxEnabled: boolean; onSent: () => void
   channel: ComposeChannel; setChannel: (c: ComposeChannel) => void; preferred: string | null
   noteText: string; setNoteText: (v: string) => void; noteBusy: boolean; addNote: () => void
 }) {
   const [drafts, setDrafts] = useState<Partial<Record<ComposeChannel, string>>>({})
   const draft = drafts[channel] ?? ''
+  const direct = channel === 'max' && maxEnabled
+  const [sending, setSending] = useState(false)
+  const lock = useRef(false)
+  const attempt = useRef({ text: '', id: '' })
+  async function sendMax() {
+    if (lock.current || !direct || !draft.trim()) return
+    lock.current = true
+    setSending(true)
+    try {
+      if (attempt.current.text !== draft) attempt.current = { text: draft, id: crypto.randomUUID() }
+      const res = await fetch(`/api/crm/deals/${dealId}/max`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: draft, phone, requestId: attempt.current.id }) })
+      const data = await res.json()
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Проверьте статус сообщения в MAX')
+      setDrafts(prev => ({ ...prev, max: prev.max === draft ? '' : prev.max }))
+      attempt.current = { text: '', id: '' }
+      onSent()
+      toast.success('MAX принял сообщение')
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Проверьте статус сообщения в MAX') }
+    finally { lock.current = false; setSending(false) }
+  }
   const isNote = channel === 'note'
   const ch = CHANNELS.find(c => c.id === channel)
   const pref = CHANNELS.find(c => c.id === preferred)
@@ -47,7 +69,7 @@ export default function Composer({ channel, setChannel, preferred, noteText, set
       </div>
 
       <div className="mt-2 flex items-end gap-2">
-        <textarea value={isNote ? noteText : draft} onChange={e => {
+        <textarea disabled={direct && sending} value={isNote ? noteText : draft} onChange={e => {
           const value = e.target.value
           if (isNote) setNoteText(value)
           else setDrafts(prev => ({ ...prev, [channel]: value }))
@@ -55,12 +77,15 @@ export default function Composer({ channel, setChannel, preferred, noteText, set
           onKeyDown={e => { if (isNote && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && noteText.trim() && !noteBusy) addNote() }}
           placeholder={isNote ? 'Примечание: о чём договорились, что обещали, что мешает купить (⌘↵ — записать)' : `Сообщение в ${ch?.label}`}
           className="min-h-[44px] flex-1 resize-y rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--mg-tint)] disabled:opacity-50" />
-        {!isNote && <Dictation key={channel} onText={text => setDrafts(prev => ({
+        {!isNote && !(direct && sending) && <Dictation key={channel} onText={text => setDrafts(prev => ({
           ...prev, [channel]: [prev[channel]?.trimEnd(), text].filter(Boolean).join(' '),
         }))} />}
         {isNote ? (
           <button onClick={addNote} disabled={noteBusy || !noteText.trim()}
             className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] hover:opacity-90 disabled:opacity-40">{noteBusy ? '…' : 'Записать'}</button>
+        ) : direct ? (
+          <button onClick={sendMax} disabled={sending || !draft.trim() || !phone || draft.length > 4000}
+            className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">{sending ? 'Отправляем…' : 'Отправить'}</button>
         ) : (
           <button disabled={!draft.trim()} onClick={async () => {
             try { await navigator.clipboard.writeText(draft); toast.success('Текст скопирован') }
@@ -68,7 +93,8 @@ export default function Composer({ channel, setChannel, preferred, noteText, set
           }} className="h-9 rounded-[10px] bg-[var(--mg-tint)] px-4 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">Скопировать</button>
         )}
       </div>
-      {!isNote && (
+      {direct && <p className="mt-1.5 text-[11.5px] text-[var(--mg-label2)]">MAX · {phone || 'Добавьте телефон в карточке'}</p>}
+      {!isNote && !direct && (
         <p className="mt-1.5 text-[11.5px] text-[var(--mg-label3)]">Отправка из CRM включится при переезде с amo — пока ответьте клиенту в Wazzup, переписка появится в ленте сама.</p>
       )}
     </div>
