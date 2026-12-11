@@ -6,3 +6,23 @@
 .subbota .copy figure { margin: 20px 0; }
 .subbota dd { margin: 0 0 12px; }
 .subbota .btn { display: inline-block; background: #151515; color: white; padding: 12px 20px; border-radius: 26px; }
+.subbota .mirror-note {
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid #dcd7cb;
+  border-radius: 16px;
+  background: #fffdf8;
+  scroll-margin-top: 145px;
+}
+.subbota .mirror-note strong { font-size: 1.1rem; }
+.subbota .mirror-note p { margin: 8px 0 14px; }
+.subbota .mirror-note a {
+  display: inline-block;
+  padding: 12px 16px;
+  border-radius: 24px;
+  background: #514430;
+  color: white;
+  font-weight: 600;
+  text-decoration: none;
+}
+.subbota .mirror-note a:hover { background: #382f22; }
