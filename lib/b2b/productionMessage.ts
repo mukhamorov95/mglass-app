@@ -37,14 +37,14 @@ function groupItems(items: unknown[]): Group[] {
   const groups = new Map<string, Group>()
   for (const item of (Array.isArray(items) ? items : []) as Item[]) {
     if (!item) continue
-    const key = `${item.materialName}|${item.thickness}`
+    const label = materialLabel(item)
+    const key = `${label}|${!!item.hasTempering}`
     let g = groups.get(key)
     if (!g) {
       // materialLabel сам подписывает зеркало/рифлёное и не дублирует толщину из названия.
-      g = { label: materialLabel(item), hasTemp: false, lines: [] }
+      g = { label, hasTemp: !!item.hasTempering, lines: [] }
       groups.set(key, g)
     }
-    if (item.hasTempering) g.hasTemp = true
     // Обработка и комментарий — к самой детали, в ту же строку: песочка по макету, фацет,
     // отверстия, лента подсветки. Без этого цех узнавал о них голосом (05669, 09.10).
     const work = [treatmentTags(item).join(', '), itemNote(item.comment)].filter(Boolean).join(' · ')
@@ -54,17 +54,17 @@ function groupItems(items: unknown[]): Group[] {
 }
 
 export function buildProductionMessage(order: MessageOrder): string {
-  const out: string[] = [orderNumberOf(order)]
-  if (order.client_order_number) out.push(`(${order.client_order_number})`)
-  out.push('', order.client_name)
+  const header = [`Заказ №${orderNumberOf(order)}`, order.client_name].filter(Boolean).join(' · ')
+  const out = [header]
+  if (order.client_order_number) out.push(`Номер клиента: ${order.client_order_number}`)
   for (const g of groupItems(order.items)) {
-    out.push('', `${g.label}${g.hasTemp ? ', закалённое' : ''}, упакованное`)
-    for (const l of g.lines) out.push(`  ${l.w}×${l.h} мм — ${l.qty} шт${l.work ? ` · ${l.work}` : ''}`)
+    out.push('', `${g.label} · ${g.hasTemp ? 'закалка · ' : ''}упаковка`)
+    for (const l of g.lines) out.push(`• ${l.w}×${l.h} мм — ${l.qty} шт${l.work ? ` · ${l.work}` : ''}`)
     const qty = g.lines.reduce((s, l) => s + l.qty, 0)
     const area = g.lines.reduce((s, l) => s + l.area, 0)
-    out.push(`  Итого: ${qty} шт · ${area2(area)} м²`)
+    out.push(`Итого: ${qty} шт · ${area2(area)} м²`)
   }
-  out.push('', `💰 ${finalTotalOf(order).toLocaleString('ru-RU')} ₽`)
+  out.push(`Сумма заказа: ${finalTotalOf(order).toLocaleString('ru-RU')} ₽`)
   return out.join('\n')
 }
 
