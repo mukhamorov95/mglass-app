@@ -76,7 +76,7 @@ type Ym = (id: number, method: string, ...args: unknown[]) => void;
 
 function goal(metrikaId: string, name: string, params?: Record<string, string>) {
   if (!metrikaId) return;
-  (window as unknown as { ym?: Ym }).ym?.(Number(metrikaId), "reachGoal", name, params);
+  try { (window as unknown as { ym?: Ym }).ym?.(Number(metrikaId), "reachGoal", name, params); } catch { /* Analytics must not interrupt submission. */ }
 }
 
 const rub = (n: number) => `${n.toLocaleString("ru-RU")} ₽`;
@@ -182,12 +182,27 @@ export function Quiz({
     return `Душевая: ${[k, o].filter(Boolean).join(", ")}; фурнитура ${t ?? "—"}; установка: ${i}`;
   }
 
+  const seen = useRef(new Set<string>());
+  function stage(key: "started" | "ready" | "submitted" | "accepted" | "error") {
+    const ym = (window as unknown as { ym?: Ym }).ym;
+    if (!endpoint || !metrikaId || !ym || seen.current.has(key)) return;
+    try {
+      ym(Number(metrikaId), "params", { mg_form_v1: { quiz: { [key]: 1 } } });
+      seen.current.add(key);
+    } catch { /* Analytics is optional. */ }
+  }
+
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     if (!endpoint) {
       setState("error");
       return;
+    }
+    if (!form.get("website")) {
+      stage("started");
+      stage("ready");
+      stage("submitted");
     }
     setState("sending");
     const g = GLASSES.find((x) => x.v === glass)?.label ?? "—";
@@ -196,7 +211,6 @@ export function Quiz({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: form.get("name"),
           phone: form.get("phone"),
           sizes: width || height ? `${width || "?"} × ${height || "?"} мм` : "",
           comment: [`Связаться: ${CONTACTS.find((c) => c.v === contact)?.label}`, `Стекло: ${g}`, price
@@ -213,9 +227,11 @@ export function Quiz({
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
+      if (!form.get("website")) stage("accepted");
       setState("sent");
       goal(metrikaId, "lead_form", { form: "quiz" });
     } catch {
+      if (!form.get("website")) stage("error");
       setState("error");
     }
   }
@@ -393,11 +409,6 @@ export function Quiz({
                 </button>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-sm">
-                <span>Имя</span>
-                <input name="name" autoComplete="name" maxLength={100} className={input} />
-              </label>
               <label className="grid gap-1.5 text-sm">
                 <span>
                   Телефон <span className="text-brass">*</span>
@@ -412,12 +423,16 @@ export function Quiz({
                   inputMode="tel"
                   placeholder="+7 (___) ___-__-__"
                   value={phoneValue}
-                  onChange={(e) => setPhoneValue(e.target.value ? formatPhone(e.target.value) : "")}
+                  onChange={(e) => {
+                    const value = e.target.value ? formatPhone(e.target.value) : "";
+                    setPhoneValue(value);
+                    if (value.replace(/\D/g, "").length > 1) stage("started");
+                    if (value.length === 18) stage("ready");
+                  }}
                   title="Номер целиком: +7 и 10 цифр"
-                  className={input}
+                  className={input + " ym-disable-keys"}
                 />
               </label>
-            </div>
             <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute left-[-9999px] h-0 w-0 opacity-0" />
             <label className="flex items-start gap-2.5 text-sm text-muted">
               <input name="consent" type="checkbox" required className="mt-1 h-4 w-4 accent-[#141413]" />
