@@ -37,6 +37,10 @@ export async function POST(req: NextRequest) {
   let orders
   try { orders = await loadOrders(svc, ids) } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
 
+  if (orders.some(o => o.partialShortages.length)) {
+    return NextResponse.json({ error: 'В списке есть частично нарезанный заказ. Сначала сверьте отдельные позиции в заявках цеха.' }, { status: 409 })
+  }
+
   // Уже заказанное и нарезанное повторно не заказываем — иначе попадёт в два счёта.
   const { take, skipped } = splitForSupplierOrder(orders)
   if (!take.length) return NextResponse.json({ error: 'На выбранные заказы материал уже заказан или есть', skipped }, { status: 409 })

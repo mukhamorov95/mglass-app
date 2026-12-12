@@ -33,10 +33,12 @@ export async function POST(req: Request) {
   if (!lead) {
     status = 'failed'; error = 'no_phone'
   } else {
-    const { data: row, error: insErr } = await sb.from('site_leads').insert(lead).select('id').single()
+    const { data: row, error: insErr } = await sb.from('site_leads').insert({ ...lead, crm_status: 'pending', crm_retry_at: new Date().toISOString() }).select('id').single()
     if (insErr || !row) { status = 'failed'; error = 'lead_not_saved' }
     else {
-      try { await linkSiteLead(sb, row.id, lead) }
+      try {
+        if (!(await linkSiteLead(sb, row.id, lead)).ready) { status = 'failed'; error = 'crm_pending_retry' }
+      }
       catch { status = 'failed'; error = 'deal_not_linked' }
     }
   }

@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { validKpDealId } from '@/lib/kp/dealLink'
 import { PRODUCTION_DAYS, matchProductionDays } from '@/lib/kp/importCheck'
 import type { KpSourceFile } from '@/lib/kp/sourceFile'
 import type { KpSection } from './[id]/print/KpDocument'
@@ -106,7 +108,7 @@ async function pdfFirstPageToPng(file: File): Promise<Blob | null> {
 export default function KpPage() {
   const [tab, setTab] = useState<'new' | 'history'>('new')
   const [form, setForm] = useState<Form>(emptyForm())
-  const dealIdRef = useRef<number | null>(null)   // КП из карточки сделки несёт связь в commercial_proposals
+  const [dealId, setDealId] = useState<number | null>(null)   // КП из карточки/калькулятора остаётся в сделке
   const [amoLeadId, setAmoLeadId] = useState<number | null>(null)   // КП из расчёта по сделке AmoCRM
   const [editingId, setEditingId] = useState<number | null>(null)
   const [savedId, setSavedId] = useState<number | null>(null)
@@ -147,8 +149,8 @@ export default function KpPage() {
       // исчезал. Стираем только после сохранения или явной очистки.
       const p = JSON.parse(raw) as { title?: string; items?: { name: string; qty?: number; price?: number; sum?: number }[]; subtotal?: number; total?: number; deal_id?: number; amo_lead_id?: number; client_name?: string; client_phone?: string; client_address?: string; sections?: KpSection[]; configurator?: unknown }
       // Из карточки сделки: клиент и связь уже подставлены — менеджер их не вводит заново.
-      if (typeof p.deal_id === 'number') dealIdRef.current = p.deal_id
       // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDealId(validKpDealId(p.deal_id) ? p.deal_id : null)
       if (typeof p.amo_lead_id === 'number') setAmoLeadId(p.amo_lead_id)
       setTab('new')
       setFromQuick(true)
@@ -365,7 +367,7 @@ export default function KpPage() {
         if (res.ok) { dropDraft(); setSavedId(editingId) }
         else setSaveError(data.error || `Ошибка ${res.status}`)
       } else {
-        const res = await fetch('/api/kp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, ...(dealIdRef.current ? { deal_id: dealIdRef.current } : {}), ...(amoLeadId ? { amo_lead_id: amoLeadId } : {}) }) })
+        const res = await fetch('/api/kp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, ...(dealId ? { deal_id: dealId } : {}), ...(amoLeadId ? { amo_lead_id: amoLeadId } : {}) }) })
         const data = await res.json().catch(() => ({}))
         if (res.ok && data.id) {
           dropDraft()
@@ -385,6 +387,7 @@ export default function KpPage() {
   function editRow(r: HistoryRow) {
     const c = r.content as Partial<Form>
     setForm({ ...emptyForm(), ...c, spec: c.spec ?? [], items: c.items ?? [], photo_url: c.photo_url ?? null, source_file: c.source_file ?? null, number: r.number })
+    setDealId(null); setAmoLeadId(null)
     setEditingId(r.id); setSavedId(null); setTranscript(''); setTab('new')
   }
 
@@ -403,7 +406,7 @@ export default function KpPage() {
       && !confirm('Очистить форму? Это КП ещё не сохранено — оно пропадёт.')) return
     dropDraft()
     // Новое КП — уже не про ту сделку: иначе следующее КП молча легло бы в прежнюю.
-    dealIdRef.current = null; setAmoLeadId(null)
+    setDealId(null); setAmoLeadId(null)
     setForm(emptyForm()); setEditingId(null); setSavedId(null); setTranscript(''); setTab('new')
   }
 
@@ -437,7 +440,13 @@ export default function KpPage() {
           <div className="space-y-4">
             {fromQuick && !savedId && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-[13px] text-amber-800">
-                Данные подставлены из быстрого расчёта. В историю КП попадёт только после кнопки «Сохранить КП» внизу.
+                Данные подставлены из расчёта. В историю КП попадёт только после кнопки «Сохранить КП» внизу.
+              </div>
+            )}
+            {dealId && (
+              <div className="bg-[#eef3ee] border border-[#cfe0d3] rounded-xl px-4 py-3 text-[13px] text-[#4b4b47]">
+                {editingId ? 'КП сохранено в ' : 'После сохранения черновик появится в '}
+                <Link href={`/crm/deal/${dealId}#docs`} className="font-semibold underline">сделке №{dealId}</Link>.
               </div>
             )}
             {amoLeadId && (

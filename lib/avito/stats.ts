@@ -46,31 +46,45 @@ export function conversion(t: Totals): number | null {
   return t.views > 0 ? Math.round((t.contacts / t.views) * 1000) / 10 : null
 }
 
-/** Изменение в процентах к прошлому периоду. База ноль — сравнивать не с чем. */
-// Объявление → заявки → заказы → рубли. Заказ считается один раз, даже если к нему привязаны
-// две заявки; сумма — то, что клиент платит (total_after_discount).
-export type Outcome = { inquiries: number; orders: number; amount: number }
+// Разрез по объявлениям показывает связь, а не взаимоисключающую атрибуцию.
+// Один заказ может быть связан с несколькими объявлениями, но в общем итоге считается один раз.
+// Стоимость после скидки — сумма заказа, не фактические поступления.
+export type Outcome = { inquiries: number; orders: number; bookedAmount: number }
 export function inquiryOutcomes(
   inquiries: { avito_item_id: number | string | null; b2b_order_id: number | null }[],
   orders: { id: number; total_after_discount: number | string | null }[],
-): Map<number, Outcome> {
-  const sumOf = new Map(orders.map(o => [o.id, Number(o.total_after_discount) || 0]))
+): { byListing: Map<number, Outcome>; total: Outcome } {
+  const bookedByOrder = new Map(orders.map(o => [o.id, Number(o.total_after_discount) || 0]))
   const out = new Map<number, Outcome & { seen: Set<number> }>()
+  const total: Outcome = { inquiries: 0, orders: 0, bookedAmount: 0 }
+  const seenInTotal = new Set<number>()
   for (const i of inquiries) {
     if (i.avito_item_id == null) continue
     const item = Number(i.avito_item_id)
-    const a = out.get(item) ?? { inquiries: 0, orders: 0, amount: 0, seen: new Set<number>() }
+    const a = out.get(item) ?? { inquiries: 0, orders: 0, bookedAmount: 0, seen: new Set<number>() }
     a.inquiries++
-    if (i.b2b_order_id != null && sumOf.has(i.b2b_order_id) && !a.seen.has(i.b2b_order_id)) {
-      a.seen.add(i.b2b_order_id)
-      a.orders++
-      a.amount += sumOf.get(i.b2b_order_id)!
+    total.inquiries++
+    const orderId = i.b2b_order_id
+    const bookedAmount = orderId == null ? undefined : bookedByOrder.get(orderId)
+    if (orderId != null && bookedAmount !== undefined) {
+      if (!a.seen.has(orderId)) {
+        a.seen.add(orderId)
+        a.orders++
+        a.bookedAmount += bookedAmount
+      }
+      if (!seenInTotal.has(orderId)) {
+        seenInTotal.add(orderId)
+        total.orders++
+        total.bookedAmount += bookedAmount
+      }
     }
     out.set(item, a)
   }
-  return new Map([...out].map(([k, a]) => [k, { inquiries: a.inquiries, orders: a.orders, amount: a.amount }]))
+  const byListing = new Map([...out].map(([key, { inquiries, orders, bookedAmount }]) => [key, { inquiries, orders, bookedAmount }]))
+  return { byListing, total }
 }
 
+/** Изменение в процентах к прошлому периоду. База ноль — сравнивать не с чем. */
 export function deltaPct(cur: number, prev: number): number | null {
   return prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null
 }

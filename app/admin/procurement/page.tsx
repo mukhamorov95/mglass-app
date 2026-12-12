@@ -2,32 +2,16 @@
 
 import { useEffect, useState } from 'react'
 import ShopRequestsBar from './ShopRequestsBar'
+import { procurementColumn, procurementNextStatus, procurementPaidTotal, procurementPayment, type ProcurementStatus as Status } from './boardState'
 
 const STATUSES = [
-  { key: 'invoice_received', label: 'Счёт получен',        color: 'border-t-gray-400',   bg: 'bg-gray-50'   },
-  { key: 'sent_to_payment',  label: 'Отправлен на оплату',  color: 'border-t-orange-400', bg: 'bg-orange-50' },
-  { key: 'paid_ready',       label: 'Оплачен / к забору',   color: 'border-t-teal-400',   bg: 'bg-teal-50'   },
-  { key: 'picked_up',        label: 'Материал забран',      color: 'border-t-green-400',  bg: 'bg-green-50'  },
-  { key: 'closed',           label: 'Закрыто',              color: 'border-t-gray-300',   bg: 'bg-gray-50'   },
-] as const
-
-// Maps legacy DB status values to current canonical columns
-const LEGACY_STATUS_MAP: Record<string, string> = {
-  pending_approval: 'invoice_received',
-  waiting_payment:  'sent_to_payment',
-  partially_paid:   'sent_to_payment',
-  paid:             'paid_ready',
-  in_transit:       'picked_up',
-}
-
-function normalizeProcurementColumn(raw: string): Status {
-  const allowed = STATUSES.map(s => s.key) as string[]
-  if (allowed.includes(raw)) return raw as Status
-  const mapped = LEGACY_STATUS_MAP[raw]
-  return (mapped as Status | undefined) ?? 'invoice_received'
-}
-
-type Status = typeof STATUSES[number]['key']
+  { key: 'invoice_received', label: 'Счёт получен',              color: 'border-t-gray-400',   bg: 'bg-gray-50'   },
+  { key: 'sent_to_payment',  label: 'Оплата / ждём готовности',  color: 'border-t-orange-400', bg: 'bg-orange-50' },
+  { key: 'paid_ready',       label: 'Готов к забору',            color: 'border-t-teal-400',   bg: 'bg-teal-50'   },
+  { key: 'in_transit',       label: 'В пути',                   color: 'border-t-blue-400',   bg: 'bg-blue-50'   },
+  { key: 'picked_up',        label: 'Материал забран',           color: 'border-t-green-400',  bg: 'bg-green-50'  },
+  { key: 'closed',           label: 'Закрыто',                   color: 'border-t-gray-300',   bg: 'bg-gray-50'   },
+] as const satisfies readonly { key: Status; label: string; color: string; bg: string }[]
 
 type OrderItem = { name: string; thickness: number; sheets: number }
 
@@ -93,6 +77,7 @@ function safeNullableString(value: unknown): string | null {
 }
 
 function safeNumberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
   const n = Number(value)
   return Number.isFinite(n) ? n : null
 }
@@ -123,13 +108,22 @@ function formatDate(value: unknown): string {
   return d.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })
 }
 
-function paymentBadge(amount: number | null, paid: number | null): { label: string; cls: string } {
-  const a = Number(amount ?? 0)
-  const p = Number(paid ?? 0)
-  if (a <= 0) return { label: 'Сумма не указана',  cls: 'bg-gray-100 text-gray-500 border-gray-200' }
-  if (p <= 0)  return { label: 'Не оплачено',       cls: 'bg-red-100 text-red-700 border-red-200' }
-  if (p < a)   return { label: 'Частично оплачено', cls: 'bg-amber-100 text-amber-700 border-amber-200' }
-  return { label: 'Оплачено', cls: 'bg-green-100 text-green-700 border-green-200' }
+const PAY_BADGE = {
+  'unknown-amount': { label: 'Сумма счёта не указана', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
+  'unknown-payment': { label: 'Оплата не подтверждена', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
+  unpaid: { label: 'Не оплачено', cls: 'bg-red-100 text-red-700 border-red-200' },
+  partial: { label: 'Частично оплачено', cls: 'bg-amber-100 text-amber-700 border-amber-200' },
+  paid: { label: 'Оплачено', cls: 'bg-green-100 text-green-700 border-green-200' },
+} as const
+
+async function savePurchaseOrder(method: 'PATCH' | 'POST', body: Record<string, unknown>) {
+  const res = await fetch('/api/admin/purchase-orders', {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+  const json = await res.json().catch(() => null)
+  if (!res.ok || (method === 'PATCH' ? json?.ok !== true : !json?.id)) {
+    throw new Error(typeof json?.error === 'string' ? json.error : 'Сервер не подтвердил сохранение.')
+  }
 }
 
 // ─── Material purchase table helpers ──────────────────────────────────────────
@@ -211,7 +205,7 @@ function hasTintClarificationIssues(items: unknown): boolean {
 function normalizeOrder(row: unknown): Order {
   const r = row as Record<string, unknown>
   const rawStatus = String(r?.status ?? '')
-  const status    = normalizeProcurementColumn(rawStatus)
+  const status    = procurementColumn(rawStatus)
 
   return {
     id:             Number(r?.id),
@@ -500,9 +494,14 @@ export default function ProcurementPage() {
   const [editId,       setEditId]       = useState<number | null>(null)
   const [saving,       setSaving]       = useState(false)
   const [detail,       setDetail]       = useState<Order | null>(null)
+  const [receiptCheck, setReceiptCheck] = useState<{ id: number; state: 'checking' | 'linked' | 'unlinked' | 'error' } | null>(null)
+  const [editingStatus, setEditingStatus] = useState<Status | null>(null)
+  const [movingId, setMovingId] = useState<number | null>(null)
+  const [writeError, setWriteError] = useState<string | null>(null)
 
   // Payment history
   const [paymentsByOrderId, setPaymentsByOrderId] = useState<Record<number, PurchaseOrderPayment[]>>({})
+  const [paymentHistoryLoaded, setPaymentHistoryLoaded] = useState(false)
   const [newPaymentForm,    setNewPaymentForm]    = useState({ amount: '', date: '', comment: '' })
   const [addingPayment,     setAddingPayment]     = useState(false)
 
@@ -545,10 +544,11 @@ export default function ProcurementPage() {
   }
 
   function openNew() {
-    setForm(EMPTY_FORM); setEditId(null); setModal(true)
+    setWriteError(null); setEditingStatus(null); setForm(EMPTY_FORM); setEditId(null); setModal(true)
   }
 
   function openEdit(o: Order) {
+    setWriteError(null); setEditingStatus(o.status)
     setForm({
       supplier_name:  o.supplier_name,
       invoice_number: o.invoice_number ?? '',
@@ -568,12 +568,12 @@ export default function ProcurementPage() {
 
   async function save() {
     if (!form.supplier_name.trim()) return
-    setSaving(true)
+    setSaving(true); setWriteError(null)
     const body = {
       supplier_name:  form.supplier_name.trim(),
       invoice_number: form.invoice_number || null,
       amount:         form.amount         ? Number(form.amount)         : null,
-      status:         form.status,
+      ...(!editId || form.status !== editingStatus ? { status: form.status } : {}),
       approved_by:    form.approved_by    || null,
       payment_date:   form.payment_date   || null,
       payment_amount: form.payment_amount ? Number(form.payment_amount) : null,
@@ -583,12 +583,15 @@ export default function ProcurementPage() {
       comment:        form.comment        || null,
       order_refs:     form.order_refs ? form.order_refs.split(',').map(s => s.trim()).filter(Boolean) : null,
     }
-    if (editId) {
-      await fetch('/api/admin/purchase-orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editId, ...body }) })
-    } else {
-      await fetch('/api/admin/purchase-orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    try {
+      await savePurchaseOrder(editId ? 'PATCH' : 'POST', editId ? { id: editId, ...body } : body)
+      setModal(false)
+      load()
+    } catch (error) {
+      setWriteError(error instanceof Error ? error.message : 'Не удалось сохранить закупку.')
+    } finally {
+      setSaving(false)
     }
-    setSaving(false); setModal(false); load()
   }
 
   async function loadPayments() {
@@ -596,23 +599,21 @@ export default function ProcurementPage() {
       const res = await fetch('/api/admin/purchase-order-payments')
       if (!res.ok) return
       const data = (await res.json()) as PurchaseOrderPayment[]
+      if (!Array.isArray(data)) return
       const grouped: Record<number, PurchaseOrderPayment[]> = {}
       for (const p of data ?? []) {
         if (!grouped[p.purchase_order_id]) grouped[p.purchase_order_id] = []
         grouped[p.purchase_order_id].push(p)
       }
       setPaymentsByOrderId(grouped)
+      setPaymentHistoryLoaded(true)
     } catch {
       // non-critical: page works without history on error
     }
   }
 
-  function getPaidTotal(orderId: number, order: Order): number {
-    const payments = paymentsByOrderId[orderId]
-    if (payments && payments.length > 0) {
-      return payments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
-    }
-    return Number(order.payment_amount ?? 0)
+  function getPaidTotal(order: Order): number | null {
+    return procurementPaidTotal(order.payment_amount, paymentsByOrderId[order.id] ?? [])
   }
 
   async function addPayment(orderId: number) {
@@ -649,24 +650,47 @@ export default function ProcurementPage() {
   }
 
   async function moveStatus(id: number, newStatus: Status) {
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, status: newStatus } : o))
-    setDetail(prev => prev?.id === id ? { ...prev, status: newStatus } : prev)
-    await fetch('/api/admin/purchase-orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status: newStatus }) })
+    if (movingId !== null || savingPickup) return
+    setMovingId(id); setWriteError(null)
+    try {
+      await savePurchaseOrder('PATCH', { id, status: newStatus })
+      setOrders(prev => prev.map(o => o.id === id ? { ...o, status: newStatus } : o))
+      setDetail(prev => prev?.id === id ? { ...prev, status: newStatus } : prev)
+    } catch (error) {
+      setWriteError(error instanceof Error ? error.message : 'Не удалось изменить этап закупки.')
+    } finally {
+      setMovingId(null)
+    }
+  }
+
+  async function checkReceipt(id: number) {
+    const pending = { id, state: 'checking' } as const
+    setReceiptCheck(pending)
+    try {
+      const res = await fetch(`/api/admin/purchase-orders?receiptFor=${id}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok || typeof json?.hasLinkedReceipt !== 'boolean') throw new Error('Проверка не удалась')
+      setReceiptCheck(prev => prev === pending ? { id, state: json.hasLinkedReceipt ? 'linked' : 'unlinked' } : prev)
+    } catch {
+      setReceiptCheck(prev => prev === pending ? { id, state: 'error' } : prev)
+    }
   }
 
   async function savePickup(id: number) {
-    setSavingPickup(true)
-    const by   = pickupForm.by   || null
+    if (movingId !== null || savingPickup) return
+    setSavingPickup(true); setWriteError(null)
+    const by = pickupForm.by || null
     const date = pickupForm.date || new Date().toISOString().slice(0, 10)
-    await fetch('/api/admin/purchase-orders', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, pickup_by: by, pickup_date: date, status: 'picked_up' }),
-    })
-    const update = (o: Order) => o.id === id ? { ...o, pickup_by: by, pickup_date: date, status: 'picked_up' as Status } : o
-    setOrders(prev => prev.map(update))
-    setDetail(prev => prev?.id === id ? update(prev) : prev)
-    setSavingPickup(false)
+    try {
+      await savePurchaseOrder('PATCH', { id, pickup_by: by, pickup_date: date, status: 'picked_up' })
+      const update = (o: Order): Order => o.id === id ? { ...o, pickup_by: by, pickup_date: date, status: 'picked_up' } : o
+      setOrders(prev => prev.map(update))
+      setDetail(prev => prev?.id === id ? update(prev) : prev)
+    } catch (error) {
+      setWriteError(error instanceof Error ? error.message : 'Не удалось подтвердить забор.')
+    } finally {
+      setSavingPickup(false)
+    }
   }
 
   async function deleteOrder(id: number) {
@@ -679,17 +703,20 @@ export default function ProcurementPage() {
   const ff = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
-  const nextStatus = (cur: Status): Status | null => {
-    const idx = STATUSES.findIndex(s => s.key === cur)
-    return idx < STATUSES.length - 1 ? STATUSES[idx + 1].key : null
-  }
+  const receiptState = detail && receiptCheck?.id === detail.id ? receiptCheck.state : null
+  const columns = STATUSES.filter(col => col.key !== 'in_transit' || orders.some(o => o.status === 'in_transit'))
+
+  const writeErrorNotice = writeError && (
+    <p role="alert" className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] text-red-700">{writeError}</p>
+  )
 
   return (
     <div className="min-h-screen bg-[#f8f8f7]">
-      <div className="px-6 py-5 flex items-center justify-between border-b border-[#e4e4e0] bg-white sticky top-0 z-10">
+      <div className="px-6 py-5 flex flex-wrap items-center justify-between gap-2 border-b border-[#e4e4e0] bg-white sticky top-0 z-10">
         <div>
           <h1 className="text-[18px] font-semibold text-[#111110]">Закупки / Счета</h1>
           <p className="text-[12px] text-[#9a9a95]">Канбан — {orders.filter(o => o.status !== 'closed').length} активных</p>
+          <p className="mt-0.5 text-[12px] text-[#6b6b66]">Оплата, готовность и забор учитываются отдельно. Приход на склад оформляется отдельно.</p>
         </div>
         <div className="flex items-center gap-2">
           <a href="/inventory?tab=receive" className="px-4 py-2 border border-[#e4e4e0] text-[13px] rounded-lg hover:bg-[#f5f5f3]">
@@ -708,13 +735,14 @@ export default function ProcurementPage() {
       )}
 
       <div className="px-6 pt-4">
+        {!detail && !modal && writeErrorNotice}
         <ShopRequestsBar />
       </div>
 
       {/* Kanban board */}
       <div className="overflow-x-auto pb-6">
-        <div className="flex gap-3 px-6 pt-1" style={{ minWidth: STATUSES.length * 248 + 48 }}>
-          {STATUSES.map(col => {
+        <div className="flex gap-3 px-6 pt-1" style={{ minWidth: columns.length * 248 + 48 }}>
+          {columns.map(col => {
             const cards = orders.filter(o => o.status === col.key)
             return (
               <div key={col.key} className="w-[240px] flex-shrink-0">
@@ -725,37 +753,20 @@ export default function ProcurementPage() {
                   </div>
                   <div className="p-2 space-y-2 min-h-[120px]">
                     {cards.map(o => {
-                      const next = nextStatus(o.status)
+                      const next = procurementNextStatus(o.status)
+                      const paid = getPaidTotal(o)
+                      const { state, debt } = procurementPayment(o.amount, paid)
+                      const badge = PAY_BADGE[state]
                       return (
                         <div key={o.id} className="bg-white border border-[#e4e4e0] rounded-lg p-3 hover:border-[#c4c4be] cursor-pointer transition-colors"
-                          onClick={() => setDetail(o)}>
+                          onClick={() => { setWriteError(null); setReceiptCheck(null); setDetail(o) }}>
                           <p className="text-[12px] font-semibold text-[#111110] leading-snug">{o.supplier_name}</p>
                           {o.invoice_number && <p className="text-[10px] text-[#9a9a95] mt-0.5">№{o.invoice_number}</p>}
-                          {o.amount != null && (() => {
-                            const a    = Number(o.amount)
-                            const paid = getPaidTotal(o.id, o)
-                            const debt = Math.max(a - paid, 0)
-                            return (
-                              <>
-                                <p className="text-[12px] font-mono font-bold text-emerald-700 mt-1">{formatMoney(a)}</p>
-                                {paid <= 0 ? (
-                                  <div className="mt-1 rounded bg-red-50 px-2 py-1">
-                                    <p className="text-[9px] font-bold uppercase text-red-700 leading-tight">Не оплачен</p>
-                                    <p className="text-[10px] font-mono text-red-600">Осталось {formatMoney(a)}</p>
-                                  </div>
-                                ) : paid < a ? (
-                                  <div className="mt-1 rounded bg-red-50 px-2 py-1">
-                                    <p className="text-[9px] font-bold uppercase text-red-700 leading-tight">Частично оплачен — {formatMoney(paid)}</p>
-                                    <p className="text-[10px] font-mono text-red-600">Осталось {formatMoney(debt)}</p>
-                                  </div>
-                                ) : (
-                                  <div className="mt-1 rounded bg-green-50 px-2 py-1">
-                                    <p className="text-[9px] font-bold uppercase text-green-700 leading-tight">Оплачено — {formatMoney(paid)}</p>
-                                  </div>
-                                )}
-                              </>
-                            )
-                          })()}
+                          {o.amount != null && <p className="mt-1 font-mono text-[12px] font-bold text-[#111110]">{formatMoney(o.amount)}</p>}
+                          <div className={`mt-1 rounded border px-2 py-1 text-[10px] ${badge.cls}`}>
+                            <p className="font-semibold">{badge.label}{paid != null && paid > 0 ? ` · ${formatMoney(paid)}` : ''}</p>
+                            {debt != null && debt > 0 && <p className="font-mono">Осталось {formatMoney(debt)}</p>}
+                          </div>
                           {o.issue_notes && <p className="text-[10px] text-red-600 mt-1 bg-red-50 px-1.5 py-0.5 rounded">⚠ {o.issue_notes}</p>}
                           {o.comment && <p className="text-[10px] text-[#6b6b66] mt-1 truncate">{o.comment}</p>}
                           {o.order_refs.length > 0 && (
@@ -764,9 +775,9 @@ export default function ProcurementPage() {
                             </div>
                           )}
                           {next && (
-                            <button onClick={e => { e.stopPropagation(); moveStatus(o.id, next) }}
+                            <button disabled={movingId !== null || savingPickup} onClick={e => { e.stopPropagation(); moveStatus(o.id, next) }}
                               className="mt-2 w-full text-[10px] font-semibold text-[#6b6b66] hover:text-[#111110] bg-[#f8f8f7] hover:bg-[#f0f0ec] rounded py-1 transition-colors">
-                              → {STATUSES.find(s => s.key === next)?.label}
+                              {movingId === o.id ? 'Сохраняю…' : `→ ${next === 'sent_to_payment' ? 'Отправить на оплату' : STATUSES.find(s => s.key === next)?.label}`}
                             </button>
                           )}
                         </div>
@@ -794,13 +805,14 @@ export default function ProcurementPage() {
               </span>
             </div>
             <div className="space-y-3 text-[13px]">
+              {writeErrorNotice}
 
               {/* ── Financial block ─────────────────────────────────────────── */}
               {(() => {
                 const a    = Number(detail.amount ?? 0)
-                const p    = getPaidTotal(detail.id, detail)
-                const debt = Math.max(a - p, 0)
-                const b    = paymentBadge(detail.amount, p > 0 ? p : detail.payment_amount)
+                const p = getPaidTotal(detail)
+                const { state, debt } = procurementPayment(detail.amount, p)
+                const b = PAY_BADGE[state]
                 return (
                   <div className="rounded-xl border border-[#e4e4e0] bg-[#fafaf9] px-4 py-3 space-y-2">
                     <div className="flex items-center justify-between">
@@ -814,11 +826,11 @@ export default function ProcurementPage() {
                       </div>
                       <div>
                         <p className="text-[10px] text-[#9a9a95] mb-0.5">Оплачено</p>
-                        <p className="font-semibold text-emerald-700">{p > 0 ? formatMoney(p) : '—'}</p>
+                        <p className="font-semibold text-emerald-700">{p === null ? '—' : formatMoney(p)}</p>
                       </div>
                       <div>
                         <p className="text-[10px] text-[#9a9a95] mb-0.5">Остаток</p>
-                        <p className={`font-semibold ${debt > 0 ? 'text-red-600' : 'text-[#9a9a95]'}`}>{debt > 0 ? formatMoney(debt) : '0 ₽'}</p>
+                        <p className={`font-semibold ${debt != null && debt > 0 ? 'text-red-600' : 'text-[#9a9a95]'}`}>{debt === null ? '—' : formatMoney(debt)}</p>
                       </div>
                     </div>
                   </div>
@@ -832,7 +844,7 @@ export default function ProcurementPage() {
                 </div>
                 <div className="divide-y divide-[#f4f4f0]">
                   {(paymentsByOrderId[detail.id] ?? []).length === 0 ? (
-                    <p className="px-4 py-3 text-[12px] text-[#9a9a95]">Платежей пока нет</p>
+                    <p className="px-4 py-3 text-[12px] text-[#9a9a95]">{paymentHistoryLoaded ? 'Платежей в истории пока нет' : 'История оплат пока недоступна'}</p>
                   ) : (
                     <>
                       {(paymentsByOrderId[detail.id] ?? []).map(pmt => (
@@ -845,15 +857,15 @@ export default function ProcurementPage() {
                         </div>
                       ))}
                       {(() => {
-                        const paid = getPaidTotal(detail.id, detail)
-                        const debt = Math.max(Number(detail.amount ?? 0) - paid, 0)
+                        const paid = getPaidTotal(detail)
+                        const { debt } = procurementPayment(detail.amount, paid)
                         return (
                           <div className="px-4 py-2.5 bg-[#fafaf9] flex justify-between text-[12px]">
                             <div className="space-y-0.5">
                               <p className="text-[#9a9a95]">Итого оплачено</p>
-                              {debt > 0 && <p className="font-semibold text-red-600">Остаток: {formatMoney(debt)}</p>}
+                              {debt != null && debt > 0 && <p className="font-semibold text-red-600">Остаток: {formatMoney(debt)}</p>}
                             </div>
-                            <span className="font-semibold text-emerald-700">{formatMoney(paid)}</span>
+                            <span className="font-semibold text-emerald-700">{paid === null ? '—' : formatMoney(paid)}</span>
                           </div>
                         )
                       })()}
@@ -895,6 +907,7 @@ export default function ProcurementPage() {
               {/* ── Pickup block ─────────────────────────────────────────────── */}
               <div className="rounded-xl border border-[#e4e4e0] px-4 py-3 space-y-2">
                 <p className="text-[11px] font-bold text-[#8a8a85] uppercase tracking-wide">Вывоз материала</p>
+                <p className="text-[12px] text-[#6b6b66]">Приход на склад оформляется отдельно.</p>
                 {detail.pickup_date || detail.pickup_by ? (
                   <div className="space-y-1">
                     {detail.pickup_by   && <Row label="Забрал"     value={detail.pickup_by} />}
@@ -920,29 +933,43 @@ export default function ProcurementPage() {
                 {detail.status !== 'picked_up' && detail.status !== 'closed' && (
                   <button
                     onClick={() => savePickup(detail.id)}
-                    disabled={savingPickup}
+                    disabled={savingPickup || movingId !== null}
                     className="w-full bg-green-600 text-white text-[12px] font-medium rounded-lg py-1.5 hover:bg-green-700 disabled:opacity-40">
                     {savingPickup ? 'Сохранение...' : 'Материал забран'}
                   </button>
                 )}
               </div>
 
+              <div className="space-y-2 rounded-xl border border-[#e4e4e0] px-4 py-3">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a8a85]">Приход на склад</p>
+                <p className="text-[12px] text-[#6b6b66]">Проверка показывает связанные приходные движения, а не полноту приёмки.</p>
+                <button type="button" onClick={() => checkReceipt(detail.id)} disabled={receiptState === 'checking'}
+                  className="rounded-lg border border-[#e4e4e0] px-3 py-1.5 text-[12px] font-medium hover:bg-[#f5f5f3] disabled:opacity-40">
+                  {receiptState === 'checking' ? 'Проверяю…' : 'Проверить движения'}
+                </button>
+                <p role="status" className="text-[12px] text-[#6b6b66]">
+                  {receiptState === 'linked' && 'Есть связанные приходные движения.'}
+                  {receiptState === 'unlinked' && 'Связанных приходных движений не найдено.'}
+                  {receiptState === 'error' && 'Не удалось проверить движения. Попробуйте ещё раз.'}
+                </p>
+              </div>
+
               {/* ── Status action buttons ────────────────────────────────────── */}
               <div className="flex flex-wrap gap-2">
-                {detail.status !== 'sent_to_payment' && detail.status !== 'paid_ready' && detail.status !== 'picked_up' && detail.status !== 'closed' && (
-                  <button onClick={() => moveStatus(detail.id, 'sent_to_payment')}
+                {detail.status !== 'sent_to_payment' && detail.status !== 'paid_ready' && detail.status !== 'in_transit' && detail.status !== 'picked_up' && detail.status !== 'closed' && (
+                  <button disabled={movingId !== null || savingPickup} onClick={() => moveStatus(detail.id, 'sent_to_payment')}
                     className="flex-1 min-w-[130px] bg-orange-50 text-orange-700 border border-orange-200 text-[12px] font-medium rounded-lg py-1.5 hover:bg-orange-100">
                     Отправить на оплату
                   </button>
                 )}
-                {detail.status !== 'paid_ready' && detail.status !== 'picked_up' && detail.status !== 'closed' && (
-                  <button onClick={() => moveStatus(detail.id, 'paid_ready')}
+                {detail.status !== 'paid_ready' && detail.status !== 'in_transit' && detail.status !== 'picked_up' && detail.status !== 'closed' && (
+                  <button disabled={movingId !== null || savingPickup} onClick={() => moveStatus(detail.id, 'paid_ready')}
                     className="flex-1 min-w-[130px] bg-teal-50 text-teal-700 border border-teal-200 text-[12px] font-medium rounded-lg py-1.5 hover:bg-teal-100">
                     Готов к забору
                   </button>
                 )}
                 {detail.status !== 'closed' && (
-                  <button onClick={() => moveStatus(detail.id, 'closed')}
+                  <button disabled={movingId !== null || savingPickup} onClick={() => moveStatus(detail.id, 'closed')}
                     className="flex-1 min-w-[130px] bg-gray-50 text-gray-600 border border-gray-200 text-[12px] font-medium rounded-lg py-1.5 hover:bg-gray-100">
                     Закрыть
                   </button>
@@ -974,6 +1001,7 @@ export default function ProcurementPage() {
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={e => { if (e.target === e.currentTarget) setModal(false) }}>
           <div className="bg-white rounded-xl border border-[#e4e4e0] p-6 w-full max-w-lg shadow-xl">
             <h2 className="text-[15px] font-semibold text-[#111110] mb-4">{editId ? 'Редактировать закупку' : 'Новая закупка'}</h2>
+            {writeErrorNotice}
             <div className="space-y-3">
               <Field label="Поставщик *" required><input value={form.supplier_name} onChange={ff('supplier_name')} placeholder="Название поставщика" className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] text-[#111110] outline-none focus:border-[#111110]" /></Field>
               <Field label="Номер счёта"><input value={form.invoice_number} onChange={ff('invoice_number')} placeholder="INV-001" className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] text-[#111110] outline-none focus:border-[#111110]" /></Field>
@@ -981,7 +1009,7 @@ export default function ProcurementPage() {
                 <Field label="Сумма (₽)"><input type="number" value={form.amount} onChange={ff('amount')} placeholder="0" className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] text-[#111110] outline-none focus:border-[#111110]" /></Field>
                 <Field label="Статус">
                   <select value={form.status} onChange={ff('status')} className="w-full bg-white border border-[#e4e4e0] rounded-lg px-3 py-2 text-[13px] text-[#111110] outline-none focus:border-[#111110]">
-                    {STATUSES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+                    {STATUSES.filter(s => s.key !== 'in_transit' || editingStatus === 'in_transit').map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
                   </select>
                 </Field>
               </div>

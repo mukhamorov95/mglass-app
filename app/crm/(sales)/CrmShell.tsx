@@ -4,14 +4,11 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { SEARCH_OPEN_EVENT } from '@/lib/search'
-import { SOFT_LIMIT_MIN, workMinutesBetween } from '@/lib/crm/responseTimer'
 import { themeVars, type Theme } from '@/lib/design/tokens'
 import { Spark, IconMoon, IconSun, IconCheck, IconUser, IconHome, IconClock, IconHash } from '@/components/mg/icons'
 
 // Тема CRM (дизайн B+C): светлая по умолчанию, выбор человека — в браузере.
 const THEME_KEY = 'mg-crm-theme'
-
-type Waiting = { state: string; waiting_since: string | null }
 
 const VIEWS = [
   { href: '/crm/pipeline', label: 'Воронка', icon: BoardIcon },
@@ -30,13 +27,6 @@ const LISTS = [
   { href: '/crm/me', label: 'Мои цифры', icon: IconHash },
 ] as const
 
-// Красный счётчик у «Входящих» — срочные: пропущенные звонки и те, кто ждёт
-// первого ответа дольше норматива (15 рабочих минут), как на макете.
-function urgentCount(w: Waiting[], now: Date): number {
-  return w.filter(x => x.state === 'missed'
-    || (x.waiting_since && workMinutesBetween(new Date(x.waiting_since), now) >= SOFT_LIMIT_MIN)).length
-}
-
 export default function CrmShell({ userName, isOwner = false, canObjects = false, canTeam = false, children }: { userName: string; isOwner?: boolean; canObjects?: boolean; canTeam?: boolean; children: React.ReactNode }) {
   const path = usePathname()
   const [theme, setTheme] = useState<Theme>('light')
@@ -50,9 +40,13 @@ export default function CrmShell({ userName, isOwner = false, canObjects = false
 
   useEffect(() => {
     let alive = true
-    const load = () => fetch('/api/crm/today', { cache: 'no-store' })
+    const load = () => fetch('/api/crm/inbox/urgent-count', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
-      .then(j => { if (!alive || !j) return; const d = new Date(); setNow(d); setUrgent(Array.isArray(j.waiting) ? urgentCount(j.waiting, d) : null) })
+      .then(j => {
+        if (!alive || !j || !Number.isSafeInteger(j.count) || j.count < 0) return
+        setNow(new Date())
+        setUrgent(j.count)
+      })
       .catch(() => {})
     load()
     const t = setInterval(load, 60_000)

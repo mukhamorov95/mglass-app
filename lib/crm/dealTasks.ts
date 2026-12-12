@@ -47,6 +47,21 @@ export function parseTask(b: TaskInput, now = Date.now()): { ok: true; task: New
   return { ok: true, task: { title, kind, due_at: new Date(due).toISOString(), assignee } }
 }
 
+/** Значение поля datetime-local в московском времени, независимо от системной зоны. */
+export function toMoscowDateTimeInput(iso: string): string {
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) ? new Date(ms + MSK).toISOString().slice(0, 16) : ''
+}
+
+export function parseMoscowDateTimeInput(value: string, now = Date.now()): { ok: true; at: string } | { ok: false; error: string } {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return { ok: false, error: 'Укажите дату и время' }
+  const dueAt = `${value}:00+03:00`
+  // Date.parse нормализует некоторые невозможные даты. Не переносим задачу на другой день молча.
+  if (toMoscowDateTimeInput(dueAt) !== value) return { ok: false, error: 'Проверьте дату и время' }
+  const parsed = parseTask({ due_at: dueAt }, now)
+  return parsed.ok ? { ok: true, at: parsed.task.due_at } : parsed
+}
+
 /** Следующий шаг — ближайшая невыполненная задача. */
 export function nextTask<T extends Pick<DealTask, 'due_at' | 'done_at'>>(tasks: T[]): T | null {
   return tasks.filter(t => !t.done_at).sort((a, b) => a.due_at.localeCompare(b.due_at))[0] ?? null

@@ -17,7 +17,7 @@ import BoardRibbon from '@/components/shopBoard/BoardRibbon'
 
 export const dynamic = 'force-dynamic'
 
-const TASK_COLS = 'id,order_id,station,stage_key,status,assigned_to,started_by_name,completed_at,completed_by_name'
+const TASK_COLS = 'id,order_id,item_index,station,stage_key,status,assigned_to,started_by_name,completed_at,completed_by_name'
 
 type HomeData = { tasks: ShopTask[]; orders: ShopOrder[]; reqOpen: number; stations: string[] | null }
 

@@ -1,6 +1,7 @@
 'use client'
 
 import DealTasks from './DealTasks'
+import DealQuoteVersions from './DealQuoteVersions'
 import DealFeed from './DealFeed'
 import DealAiPanel from './DealAiPanel'
 import Composer, { type ComposeChannel } from './Composer'
@@ -13,6 +14,7 @@ import { useParams, usePathname } from 'next/navigation'
 import { formatPhone, telHref, waHref } from '@/lib/b2c/phoneKey'
 import type { DealStage } from '@/lib/b2c/dealProgress'
 import { kpItemsFromCalcs } from '@/lib/kp/fromQuick'
+import { calculationFamilies, type CalculationFamily } from '@/lib/kp/calculationRevisions'
 import { toast, sendOrToast, responseError, NETWORK_ERROR } from '@/lib/toast'
 import { confirmDialog } from '@/lib/dialog'
 import { PAYMENT_LABEL } from '@/lib/measure/money'
@@ -154,6 +156,7 @@ export default function DealPage() {
   const [money, setMoney] = useState<{ value: number; paid: number; remaining: number } | null>(null)
   const [kpPick, setKpPick] = useState<KpCandidate[] | null>(null)
   const [kpBusy, setKpBusy] = useState(false)
+  const [kpVersions, setKpVersions] = useState<CalculationFamily<Calc>[] | null>(null)
   const [archiving, setArchiving] = useState(false)
   const [notes, setNotes] = useState<Note[]>([])
   const [noteText, setNoteText] = useState('')
@@ -490,11 +493,18 @@ export default function DealPage() {
   // «Сделать КП» из карточки: клиент, адрес и позиции из расчётов сделки уже подставлены —
   // менеджер их вводил при просчёте, повторно не заставляем. deal_id несёт связь в КП.
   function makeKp() {
-    if (!deal) return
-    const { items, total } = kpItemsFromCalcs(calcs.map(c => ({
+    if (!deal || !calcs.length) return
+    const families = calculationFamilies(calcs)
+    if (families.some(f => f.versions.length > 1)) setKpVersions(families)
+    else openKpDraft(families.map(f => f.latest))
+  }
+
+  function openKpDraft(selected: Calc[]) {
+    if (!deal || !selected.length) return
+    const { items, total } = kpItemsFromCalcs(selected.map(c => ({
       product_type: c.product_type,
       final_price: c.final_price,
-      label: (PRODUCT[c.product_type] ?? c.product_type) + (c.parent_calc_id ? ' (пересчёт)' : ''),
+      label: PRODUCT[c.product_type] ?? c.product_type,
       input_data: c.input_data,
     })))
     const prefill = {
@@ -502,7 +512,11 @@ export default function DealPage() {
       items, subtotal: total, total,
       deal_id: deal.id, client_name: deal.client_name, client_phone: deal.phone, client_address: deal.address,
     }
-    try { sessionStorage.setItem('mglass_kp_prefill', JSON.stringify(prefill)) } catch { /* ignore */ }
+    try { sessionStorage.setItem('mglass_kp_prefill', JSON.stringify(prefill)) } catch {
+      toast.error('Черновик КП не открыт', { detail: 'Браузер не смог передать расчёты и связь со сделкой. Попробуйте ещё раз.' })
+      return
+    }
+    setKpVersions(null)
     window.location.assign('/kp')
   }
 
@@ -1298,6 +1312,12 @@ export default function DealPage() {
     </>
   )
 
+  const quoteVersions = kpVersions && (
+    <DealQuoteVersions families={kpVersions}
+      describe={c => `№${c.id} · ${PRODUCT[c.product_type] ?? c.product_type} · ${fmt(Number(c.final_price) || 0)} · ${date(c.created_at)}`}
+      onCancel={() => setKpVersions(null)} onConfirm={openKpDraft} />
+  )
+
   // В CRM — три колонки, как в amo: слева клиент и сделка (данные, документы, деньги), в середине
   // вся переписка и звонки с примечаниями и строка ввода внизу, справа — ИИ: что обсудили и что дальше.
   if (inCrm) return (
@@ -1360,6 +1380,7 @@ export default function DealPage() {
           </div>
         </div>
       </aside>
+      {quoteVersions}
     </div>
   )
 
@@ -1372,6 +1393,7 @@ export default function DealPage() {
         <DealFeed dealId={deal.id} reloadKey={`${deal.updated_at}-${feedVersion}`} />
       </div>
       {partBottom}
+      {quoteVersions}
     </div>
   )
 }

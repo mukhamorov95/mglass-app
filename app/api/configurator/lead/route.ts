@@ -3,8 +3,7 @@ import { createServiceClient } from '@/lib/supabase-service'
 import { sendMessage, type InlineKeyboard } from '@/lib/telegram'
 import { withCors, corsPreflight } from '@/lib/configurator/cors'
 import { parseLead } from '@/lib/configurator/leadPayload'
-import { linkSiteLead, isCallbackLead } from '@/lib/configurator/leadDeal'
-import { startCallback, type CallbackStatus } from '@/lib/contactWidget/startCallback'
+import { acceptSiteLead } from '@/lib/contactWidget/acceptSiteLead'
 import { appUrl } from '@/lib/appUrl'
 
 // Заявка с публичного сайта. Путь /api/configurator/ уже открыт в middleware —
@@ -46,30 +45,20 @@ export async function POST(req: NextRequest) {
     return withCors({ error: 'Слишком много заявок. Попробуйте позже.' }, { status: 429 })
   }
 
-  const parsed = parseLead(await req.json().catch(() => null))
+  const body = await req.json().catch(() => null)
+  const parsed = parseLead(body)
   if (parsed.kind === 'bot') return withCors({ ok: true })
   if (parsed.kind === 'invalid') return withCors({ error: parsed.error }, { status: 400 })
 
-  let leadId: number | null = null
-  let deal: { dealId: number; created: boolean } | null = null
-  let callback: CallbackStatus | null = null
-  try {
-    const svc = createServiceClient()
-    // Supabase не бросает исключение на ошибку вставки, а возвращает её —
-    // без этой проверки заявка терялась бы из базы молча. Телефон в лог не пишем.
-    const { data, error } = await svc.from('site_leads').insert({ ...parsed.row, ip, config: parsed.config }).select('id').single()
-    if (error) console.error('[configurator/lead] site_leads insert:', error.message)
-    else leadId = Number(data.id)
-    // Каждая заявка с сайта заводит сделку у нас (3D — решение 11 от 02.10, остальные — 09.12).
-    if (leadId) {
-      try { deal = await linkSiteLead(svc, leadId, parsed.row) }
-      catch { console.error('[configurator/lead] CRM delivery failed', { leadId }) }
-    }
-    // «Перезвоните мне» (В2): звоним до уведомления — клиент ждёт звонка, а не сообщения владельцу.
-    if (isCallbackLead(parsed.row.source)) callback = await startCallback(svc, parsed.row.phone, deal?.dealId ?? null, new Date(), leadId ?? undefined)
-  } catch {
-    // База недоступна — заявку всё равно доставим сообщением, а не потеряем.
+  const result = await acceptSiteLead(createServiceClient(), parsed.row, parsed.config, ip, body?.callback_request_id)
+    .catch(() => ({ kind: 'storage_failed' as const }))
+  if (result.kind === 'key_conflict') return withCors({ error: 'Отправьте новую заявку.' }, { status: 409 })
+  if (result.kind === 'storage_failed') {
+    await notifyOwners(parsed.message + '\n⚠️ Заявка не сохранена в CRM')
+    return withCors({ error: 'Не удалось сохранить заявку. Попробуйте позже.' }, { status: 503 })
   }
+  const { id: leadId, deal, callback, repeated } = result
+  const crmPending = !deal?.ready
 
   const keyboard: InlineKeyboard = []
   if (parsed.config && leadId) keyboard.push([{ text: 'Открыть расчёт', url: appUrl(`/calculator/build?lead=${leadId}`) }])
@@ -78,10 +67,8 @@ export async function POST(req: NextRequest) {
     : callback?.status === 'pending' ? '\n☎️ Запрос отправлен, проверяем статус звонка по журналу АТС'
     : callback?.status === 'failed' ? '\n⚠️ АТС не смогла позвонить — перезвоните вручную'
     : callback?.status === 'closed' ? `\n🌙 Вне рабочего времени — клиенту обещано: ${callback.label ?? 'в рабочее время'}` : ''
-  await notifyOwners(parsed.message + callbackLine + (deal ? '' : '\n⚠️ Заявка не привязана к сделке CRM'), keyboard.length ? keyboard : undefined)
-
-  if (!leadId) return withCors({ error: 'Не удалось сохранить заявку. Попробуйте позже.' }, { status: 503 })
-  return withCors(callback ? { ok: true, callback } : { ok: true })
+  if (!repeated) await notifyOwners(parsed.message + callbackLine + (crmPending ? '\n⚠️ Доставка в CRM ожидает повтора: сделка, задача или ответственный ещё не подтверждены' : ''), keyboard.length ? keyboard : undefined)
+  return withCors({ ok: true, ...(callback ? { callback } : {}), ...(crmPending ? { crm_pending: true } : {}) })
 }
 
 // Форма живёт на другом домене — браузер шлёт предварительный запрос.

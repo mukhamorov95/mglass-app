@@ -56,8 +56,7 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
   const { data: orders } = orderIds.length
     ? await svc.from('b2b_orders').select('id, total_after_discount').in('id', orderIds)
     : { data: [] }
-  const outcomes = inquiryOutcomes(inqRows, (orders ?? []) as { id: number; total_after_discount: number | null }[])
-  const outTotal = [...outcomes.values()].reduce((a, o) => ({ inquiries: a.inquiries + o.inquiries, orders: a.orders + o.orders, amount: a.amount + o.amount }), { inquiries: 0, orders: 0, amount: 0 })
+  const { byListing: outcomes, total: outTotal } = inquiryOutcomes(inqRows, orders ?? [])
 
   const rows = (cur ?? []) as Row[]
   const prevRows = (prev ?? []) as Row[]
@@ -135,8 +134,8 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
           </section>
 
           <p className="mt-3 text-sm text-[#111110]">
-            Заявок с Авито за период — {outTotal.inquiries}, из них заказ — {outTotal.orders}
-            {showMoney && outTotal.orders > 0 && <> на {rub(outTotal.amount)}</>}.
+            Заявок с Авито за период — {outTotal.inquiries}. Привязанных уникальных заказов — {outTotal.orders}
+            {showMoney && outTotal.orders > 0 && <> на {rub(outTotal.bookedAmount)} по стоимости заказов, не по оплатам</>}.
             {outTotal.inquiries > 0 && outTotal.orders === 0 && (
               <span className="text-[#9a9a95]"> Заказ считается, когда в «Заявках» его привязали кнопкой «Заказ».</span>
             )}
@@ -162,8 +161,8 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
                   <th className="px-4 py-2 text-right font-normal">Конверсия</th>
                   <th className="px-4 py-2 text-right font-normal">В избранном</th>
                   <th className="px-4 py-2 text-right font-normal">Заявки</th>
-                  <th className="px-4 py-2 text-right font-normal">Заказы</th>
-                  {showMoney && <th className="px-4 py-2 text-right font-normal">Сумма заказов</th>}
+                  <th className="px-4 py-2 text-right font-normal">Связанные заказы</th>
+                  {showMoney && <th className="px-4 py-2 text-right font-normal">Стоимость заказов</th>}
                 </tr>
               </thead>
               <tbody>
@@ -185,7 +184,7 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
                       <td className="px-4 py-2 text-right tabular-nums">{r.favorites}</td>
                       <td className="px-4 py-2 text-right tabular-nums">{r.out?.inquiries ?? 0}</td>
                       <td className="px-4 py-2 text-right tabular-nums">{r.out?.orders ?? 0}</td>
-                      {showMoney && <td className="px-4 py-2 text-right tabular-nums">{r.out?.orders ? rub(r.out.amount) : '—'}</td>}
+                      {showMoney && <td className="px-4 py-2 text-right tabular-nums">{r.out?.orders ? rub(r.out.bookedAmount) : '—'}</td>}
                     </tr>
                   )
                 })}
@@ -196,7 +195,8 @@ export default async function AvitoStatsPage({ searchParams }: { searchParams: P
           <p className="mt-4 text-xs text-[#9a9a95]">
             Обращение у Авито — человек, который нажал «Написать» или открыл телефон. Это
             не то же, что заявка в приложении: заявку заводит только написанный текст,
-            поэтому обращений здесь всегда немного больше.
+            поэтому обращений здесь может быть больше. Заказ, связанный с несколькими объявлениями,
+            виден в каждой такой строке, но в общем итоге считается один раз.
           </p>
         </>
       )}

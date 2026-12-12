@@ -1,7 +1,7 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isOnlinePbxConfigured, onlinePbxCall, onlinePbxDefaultExt } from '@/lib/onlinepbx'
-import { callbackWindow, type CallbackHours } from '@/lib/contactWidget/callbackHours'
+import { callbackWindow, type CallbackHours, type CallbackWindow } from '@/lib/contactWidget/callbackHours'
 
 // «Перезвоните мне» с сайта (В2): в рабочие часы АТС сразу звонит тому, кто в настройке
 // site_callback_settings.call_first, и после ответа набирает клиента. Вне часов — говорим
@@ -17,22 +17,30 @@ export type CallbackStatus =
 
 type Settings = { enabled: boolean; call_first: string | null; hours: CallbackHours }
 
-export async function startCallback(svc: SupabaseClient, phone: string, dealId: number | null, now = new Date(), leadId?: number): Promise<CallbackStatus> {
-  const { data, error } = await svc.from('site_callback_settings').select('enabled, call_first, hours').eq('id', 1).maybeSingle()
-  if (error) { console.error('[callback] settings:', error.message); return { status: 'off' } }
-  const s = data as Settings | null
-  if (!s?.enabled || !s.call_first?.trim() || !isOnlinePbxConfigured()) return { status: 'off' }
+export type CallbackPlan = { window: CallbackWindow; first: string }
 
-  const win = callbackWindow(now, s.hours ?? {})
+export async function readCallbackPlan(svc: SupabaseClient, now: Date): Promise<CallbackPlan | null> {
+  const { data, error } = await svc.from('site_callback_settings').select('enabled, call_first, hours').eq('id', 1).maybeSingle()
+  if (error) { console.error('[callback] settings:', error.message); return null }
+  const s = data as Settings | null
+  if (!s?.enabled) return null
+  return { window: callbackWindow(now, s.hours ?? {}), first: s.call_first?.trim() ?? '' }
+}
+
+export async function startCallback(svc: SupabaseClient, phone: string, dealId: number | null, now = new Date(), leadId?: number, planned?: CallbackPlan, claimedExtension?: string): Promise<CallbackStatus> {
+  const plan = planned ?? await readCallbackPlan(svc, now)
+  if (!plan) return { status: 'off' }
+  const win = plan.window
+  if (win.open && (!plan.first || !isOnlinePbxConfigured())) return { status: 'off' }
   let result: CallbackStatus
   let note: string
   if (!win.open) {
     result = { status: 'closed', label: win.label }
     note = `Звонок с сайта вне рабочего времени — клиенту сказали: перезвоним ${win.label ?? 'в рабочее время'}`
   } else {
-    let ext = ''
+    let ext = claimedExtension ?? ''
     try {
-      if (dealId) {
+      if (claimedExtension === undefined && dealId) {
         const { data: deal, error } = await svc.from('deals').select('manager_id').eq('id', dealId).maybeSingle()
         if (error) throw new Error('Не удалось прочитать ответственного')
         if (deal?.manager_id) {
@@ -41,8 +49,8 @@ export async function startCallback(svc: SupabaseClient, phone: string, dealId: 
           ext = user.data?.pbx_ext?.trim() || ''
         }
       }
-      const configured = s.call_first.trim()
-      ext ||= /^52\d{2}$/.test(configured) ? onlinePbxDefaultExt()?.trim() || '' : configured
+      const configured = plan.first
+      if (claimedExtension === undefined) ext ||= /^52\d{2}$/.test(configured) ? onlinePbxDefaultExt()?.trim() || '' : configured
       if (!ext || /^52\d{2}$/.test(ext)) throw new Error('Не задан добавочный абонента для обратного звонка')
       const r = await onlinePbxCall(phone, ext)
       if (!r.ok) console.warn('[widget/callback] PBX rejected call', { dealId, code: String(r.body.errorCode ?? 'unknown').slice(0, 40) })

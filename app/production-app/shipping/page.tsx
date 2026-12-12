@@ -11,6 +11,8 @@
 // Отмечать может любой из цеха и менеджер: чаще это Никита, но подходит тот, кто
 // оказался у машины. Один ответственный — верный способ снова получить ноль отметок.
 
+import Link from 'next/link'
+import { SERVICE_DISPATCH_PATH } from '@/lib/serviceDispatch/model'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import ProductionTabs from '@/components/ProductionTabs'
 import { createClient } from '@/lib/supabase-browser'
@@ -170,6 +172,9 @@ export default function ShippingPage() {
             <p className="text-[13px] text-[#9a9a95] mt-0.5">
               {loading ? 'Загрузка…' : `${ready.length} ждут отгрузки`}
             </p>
+            <Link href={SERVICE_DISPATCH_PATH} className="mt-1 inline-flex min-h-9 items-center text-[13px] text-[#005bbb] underline" prefetch={false}>
+              Сервисные отгрузки
+            </Link>
           </div>
           <div className="relative flex-shrink-0">
             <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Номер заказа или клиент"

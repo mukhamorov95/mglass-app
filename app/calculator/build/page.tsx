@@ -15,6 +15,7 @@ import { FINANCE_FALLBACK } from '@/lib/pricing/pickFinance'
 import { MirrorPanel, type MirrorModel, type MirrorMaterial } from './MirrorPanel'
 import { ComposePanel } from './ComposePanel'
 import { kpSectionsFromBom, type BomItem } from '@/lib/kp/bomSections'
+import { kpDealId, validKpDealId } from '@/lib/kp/dealLink'
 import { drawingToRequest, type DrawingApply, type ShowerDrawingParse } from '@/lib/calc/drawingParse'
 import { targetLight, type TargetLight } from '@/lib/pricing/orderFunds'
 import type { LeadOpen } from '@/lib/calc/leadToBuild'
@@ -185,6 +186,7 @@ export default function BuildCalcPage() {
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
   const lastSavedSigRef = useRef('')
+  const pendingKpPrefill = useRef<string | null>(null)
   // М1: обвязка профилем — «пол + стена» (по умолчанию) или по всему периметру.
   // Меняет BOM: периметр добавляет верхний профиль и свободную вертикаль.
   const [profileFrame, setProfileFrame] = useState<'partial' | 'perimeter'>('partial')
@@ -294,7 +296,7 @@ export default function BuildCalcPage() {
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get('deal')
     const id = Number(raw)
-    if (!Number.isFinite(id) || id <= 0) return
+    if (!validKpDealId(id)) return
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDealId(id)
     ;(async () => {
@@ -514,6 +516,16 @@ export default function BuildCalcPage() {
     setScreen('models')
   }
 
+  function openKpWithPrefill(raw: string) {
+    try { sessionStorage.setItem('mglass_kp_prefill', raw) } catch {
+      pendingKpPrefill.current = raw
+      toast.error('Черновик КП не открыт', { detail: 'Браузер не дал передать расчёт. Он сохранён; нажмите «Сохранить» ещё раз, чтобы открыть КП без повторного расчёта.' })
+      return
+    }
+    pendingKpPrefill.current = null
+    router.push('/kp')
+  }
+
   async function save() {
     if (!clientOk) {
       setSaveMsg('Впишите имя и телефон клиента')
@@ -529,7 +541,12 @@ export default function BuildCalcPage() {
     const snapshot = { code, dims, finishId, glassId, profileFrame, choice, qtyChoice, ...(byDrawing ? { byDrawing, panelOver, drawn, ...(drawingFrom ? { drawingFrom } : {}) } : {}), ...(viaPartner ? { partner: true } : {}), margin, tax, perSection, delivery, lift, discount, cart: list, clientName, clientPhone, objectAddress }
     const total = list.reduce((s, i) => s + i.total, 0)
     const sig = JSON.stringify(snapshot) + '|' + total
-    if (sig === lastSavedSigRef.current) { setSaveMsg('Уже сохранено ✓'); setTimeout(() => setSaveMsg(null), 2500); return }
+    if (sig === lastSavedSigRef.current) {
+      if (pendingKpPrefill.current) openKpWithPrefill(pendingKpPrefill.current)
+      else { setSaveMsg('Уже сохранено ✓'); setTimeout(() => setSaveMsg(null), 2500) }
+      return
+    }
+    pendingKpPrefill.current = null
     setSaving(true); setSaveMsg(null)
     try {
       const { saveCalculation } = await import('@/lib/saveCalculation')
@@ -555,6 +572,7 @@ export default function BuildCalcPage() {
       // Сбой привязки не отменяет сохранение, но человек должен знать, где теперь расчёт.
       // Уведомление живёт в корневом layout и переживает переход в КП ниже.
       // Сделка AmoCRM — клиент ведётся там, своей сделки в приложении не заводим.
+      let ensured: unknown = null
       if (amoLeadId && !dealId) {
         toast.success(`Расчёт сохранён в сделку AmoCRM №${amoLeadId}`, { detail: 'Он в «Расчётах» и в строке сделки на «Сделки в AmoCRM». Осталось оформить КП — открываю.' })
       } else if (dealId) {
@@ -562,9 +580,10 @@ export default function BuildCalcPage() {
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ calc_id: newId }) },
           'Он лежит в «Расчётах» — привяжите его из карточки сделки')
       } else {
-        await sendOrToast('Расчёт сохранён, сделка не заведена', '/api/deals/ensure',
+        const response = await sendOrToast('Расчёт сохранён, сделка не заведена', '/api/deals/ensure',
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ calc_id: newId, client_name: clientName.trim(), phone: clientPhone.trim(), address: objectAddress.trim() }) },
           'Он в «Мой день» → «Расчёты без клиента»')
+        ensured = await response?.json().catch(() => null)
       }
       // КП из этого расчёта: позиции корзины → префилл /kp.
       const items = list.map(i => ({ name: i.title, qty: 1, price: i.productPrice + i.install + i.delivery + i.lift, sum: i.total }))
@@ -572,11 +591,14 @@ export default function BuildCalcPage() {
       // Душевая из расчёта → конфигуратор в КП по ссылке открывается на её размерах и комплектации.
       const showerReq = list.find(i => i.req)?.req
       const configurator = showerReq ? { model: showerReq.model, dims: showerReq.dims, finishId: showerReq.finishId, choice: showerReq.choice, qtyChoice: showerReq.qtyChoice, ...(showerReq.variant ? { variant: showerReq.variant } : {}) } : undefined
-      const content = { title: (clientName || 'Коммерческое предложение').toUpperCase(), items, subtotal: total, total, client_name: clientName, client_phone: clientPhone, client_address: objectAddress, ...(kpSections.length ? { sections: kpSections } : {}), ...(configurator ? { configurator } : {}), ...(amoLeadId ? { amo_lead_id: amoLeadId } : {}) }
-      try { sessionStorage.setItem('mglass_kp_prefill', JSON.stringify(content)) } catch {
-        toast.error('КП откроется без позиций', { detail: 'Браузер не дал передать данные расчёта. Сам расчёт сохранён в «Расчётах» — откройте его оттуда и нажмите «Сделать КП».' })
+      const kpForDeal = kpDealId(dealId, ensured)
+      const content = {
+        title: (clientName || 'Коммерческое предложение').toUpperCase(), items, subtotal: total, total,
+        client_name: clientName, client_phone: clientPhone, client_address: objectAddress,
+        ...(kpSections.length ? { sections: kpSections } : {}), ...(configurator ? { configurator } : {}),
+        ...(kpForDeal ? { deal_id: kpForDeal } : {}), ...(amoLeadId ? { amo_lead_id: amoLeadId } : {}),
       }
-      router.push('/kp')
+      openKpWithPrefill(JSON.stringify(content))
     } finally { setSaving(false); setTimeout(() => setSaveMsg(null), 4000) }
   }
 

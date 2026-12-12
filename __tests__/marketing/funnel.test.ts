@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adCosts, buildFunnel, lastDays, share, unitCost, windowDays, type DailyRow } from '@/lib/marketing/funnel'
+import { adCosts, buildFunnel, FUNNEL_LINES, lastDays, share, unitCost, windowDays, type DailyRow } from '@/lib/marketing/funnel'
 
 const site = { slug: 'zerkala', channels: ['zerkala' as const] }
 const day = (date: string, kind: string, key: string, metrics: Record<string, number>): DailyRow => ({ date, kind, key, metrics })
@@ -39,6 +39,16 @@ describe('сквозная цепочка сайта', () => {
     expect(unitCost(15000, 7)).toBe(2143)
     expect(unitCost(null, 3)).toBeNull()
     expect(unitCost(15000, 0)).toBeNull()
+  })
+
+  it('подписи отделяют покрытие amoCRM и этап сделки от факта оплаты', () => {
+    const f = buildFunnel(rows, site, '2026-12-01', '2026-12-02')
+    expect(FUNNEL_LINES.find((x) => x.key === 'crm')?.label).toBe('Заявки в amoCRM')
+    expect(FUNNEL_LINES.find((x) => x.key === 'paidDeal')?.label).toMatch(/производство.*по этапу/i)
+    expect(adCosts(f).find((x) => x.key === 'deal')).toMatchObject({
+      label: 'сделка в производстве или «Успешно» по amoCRM',
+      count: 1,
+    })
   })
 
   it('стоимость по рекламе: расход на каждое звено; пустое звено и нет расхода — «—»', () => {

@@ -28,7 +28,15 @@ export async function GET(req: Request) {
     .order('created_at', { ascending: false }).limit(1000)
   if (mine) q = q.or(`manager_id.eq.${actor.userId},created_by.eq.${actor.userId}`)
 
-  const [deals, tasks, users] = await Promise.all([
+  const now = Date.now()
+  // Эти чтения независимы от списка сделок. Время фиксируем один раз для всех разделов.
+  const dayEnd = new Date(Date.parse(`${new Date(now + 3 * 3600_000).toISOString().slice(0, 10)}T23:59:59+03:00`)).toISOString()
+  let rq = svc.from('contact_reminders')
+    .select('id, contact_id, title, due_at, assignee, assignee_name, contact:contacts(name, contact_channels(kind, value))')
+    .is('done_at', null).lte('due_at', dayEnd).order('due_at', { ascending: true }).limit(300)
+  if (mine) rq = rq.eq('assignee', actor.userId)
+
+  const [deals, tasks, users, inbox, rem] = await Promise.all([
     q,
     svc.from('deal_tasks')
       .select('id, deal_id, title, kind, due_at, assignee_name, deal:deals!inner(system_of_record, lost_at, won_at, archived_at)')
@@ -36,9 +44,16 @@ export async function GET(req: Request) {
       .eq('deal.system_of_record', 'app').is('deal.lost_at', null).is('deal.won_at', null).is('deal.archived_at', null)
       .limit(5000),
     svc.from('users').select('id, name'),
+    loadInboxPeople(svc, now).then(
+      people => ({ ok: true as const, people }),
+      error => ({ ok: false as const, error: errMsg(error) }),
+    ),
+    rq,
   ])
   const err = deals.error ?? tasks.error ?? users.error
   if (err) return NextResponse.json({ error: err.message }, { status: 500 })
+  if (!inbox.ok) return NextResponse.json({ error: inbox.error }, { status: 500 })
+  if (rem.error) return NextResponse.json({ error: rem.error.message }, { status: 500 })
 
   const names = new Map((users.data ?? []).map(u => [u.id as string, (u.name as string) || null]))
   const rows: TodayDeal[] = ((deals.data ?? []) as DealRow[]).map(d => ({
@@ -50,31 +65,16 @@ export async function GET(req: Request) {
   const open: TodayTask[] = (tasks.data ?? []).map(t => ({
     id: t.id, deal_id: t.deal_id, title: t.title, kind: t.kind, due_at: t.due_at, assignee_name: t.assignee_name,
   }))
-  const now = Date.now()
   const lists = buildToday(rows, open, now)
 
-  let waiting: Person[] | null = null
-  let ball: Person[] | null = null
-  {
-    let people: Person[]
-    try { people = await loadInboxPeople(svc, now) } catch (e) { return NextResponse.json({ error: errMsg(e) }, { status: 500 }) }
-    // Менеджер в «Ждут ответа» и «Мяч у клиента» видит только своих клиентов — то же правило, что во «Входящих».
-    if (mine) people = people.filter(p => p.owner === actor.userId)
-    waiting = people
-      .filter(r => r.state === 'missed' || r.state === 'waiting')
-      .sort((a, b) => (a.state === b.state ? 0 : a.state === 'missed' ? -1 : 1)
-        || (a.waiting_since ?? '').localeCompare(b.waiting_since ?? ''))
-    ball = people.filter(r => r.ball).sort((a, b) => a.last_at.localeCompare(b.last_at))
-  }
+  // Менеджер видит только своих клиентов, как во «Входящих».
+  const people = mine ? inbox.people.filter(p => p.owner === actor.userId) : inbox.people
+  const waiting: Person[] = people
+    .filter(r => r.state === 'missed' || r.state === 'waiting')
+    .sort((a, b) => (a.state === b.state ? 0 : a.state === 'missed' ? -1 : 1)
+      || (a.waiting_since ?? '').localeCompare(b.waiting_since ?? ''))
+  const ball = people.filter(r => r.ball).sort((a, b) => a.last_at.localeCompare(b.last_at))
 
-  // Напоминания по клиентам без сделки в приложении: просроченные и на сегодня (до конца дня МСК).
-  const dayEnd = new Date(Date.parse(`${new Date(now + 3 * 3600_000).toISOString().slice(0, 10)}T23:59:59+03:00`)).toISOString()
-  let rq = svc.from('contact_reminders')
-    .select('id, contact_id, title, due_at, assignee, assignee_name, contact:contacts(name, contact_channels(kind, value))')
-    .is('done_at', null).lte('due_at', dayEnd).order('due_at', { ascending: true }).limit(300)
-  if (mine) rq = rq.eq('assignee', actor.userId)
-  const rem = await rq
-  if (rem.error) return NextResponse.json({ error: rem.error.message }, { status: 500 })
   type RemRow = { id: number; contact_id: number; title: string; due_at: string; assignee_name: string | null
     contact: { name: string | null; contact_channels: { kind: string; value: string }[] } | null }
   const reminders = ((rem.data ?? []) as unknown as RemRow[]).map(r => ({

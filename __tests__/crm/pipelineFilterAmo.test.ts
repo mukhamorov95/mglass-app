@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LOST, matchCard, periodRange, WON, type BoardCard } from '@/lib/crm/pipelineBoard'
+import { LOST, matchCard, openTaskCounts, periodRange, WON, type BoardCard, type BoardColumn } from '@/lib/crm/pipelineBoard'
 
 // Понедельник 07.12.2026, 12:00 МСК
 const NOW = Date.parse('2026-12-07T12:00:00+03:00')
@@ -48,5 +48,30 @@ describe('matchCard: фильтры как в amo', () => {
   it('кем создана', () => {
     expect(matchCard(card({ createdBy: 'Яна' }), { createdBy: ['Яна'] }, NOW)).toBe(true)
     expect(matchCard(card({ createdBy: null }), { createdBy: ['Яна'] }, NOW)).toBe(false)
+  })
+})
+
+describe('openTaskCounts: быстрые фильтры задач', () => {
+  const columns: BoardColumn[] = [
+    { id: 10, name: 'Проработка', kind: 'open', zone: null, cards: [
+      card({ origin: 'app', responsibleUuid: 'u1', name: 'Зеркало', taskState: 'late' }),
+      card({ responsibleId: 5, name: 'Зеркало', taskState: 'none' }),
+      card({ responsibleId: 5, name: 'Зеркало', taskState: 'today' }),
+      card({ responsibleId: 5, name: 'Душевая', taskState: 'future' }),
+      card({ responsibleId: 6, name: 'Зеркало', taskState: 'late' }),
+    ] },
+    { id: WON, name: 'Завершено', kind: 'won', zone: null, cards: [
+      card({ stageId: WON, name: 'Зеркало', taskState: 'late' }),
+    ] },
+  ]
+
+  it('считает только открытые сделки, учитывает Мои и поиск, игнорирует выбранную кнопку задач', () => {
+    expect(openTaskCounts(columns, { mine: { uuid: 'u1', amoId: 5 }, q: 'зеркало', task: 'none' }, NOW))
+      .toEqual({ none: 1, late: 1, today: 1, future: 0 })
+  })
+
+  it('учитывает остальные фильтры, включая этап', () => {
+    expect(openTaskCounts(columns, { stageIds: [20] }, NOW))
+      .toEqual({ none: 0, late: 0, today: 0, future: 0 })
   })
 })

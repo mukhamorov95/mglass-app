@@ -1,6 +1,6 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isOrderCut, parseNotes, PROD_SINCE } from '@/lib/orderFlags'
+import { isOrderCut, parseNotes, partialCutShortageIndices, PROD_SINCE } from '@/lib/orderFlags'
 import { readPaged, readIn } from '@/lib/production/paged'
 import { runCuttingOptimizer, DEFAULT_CUTTING_SETTINGS, type CuttingSettings } from '@/lib/cuttingOptimizer'
 import {
@@ -20,6 +20,7 @@ export type ActiveOrder = {
   items: OrderItem[]
   // Цех нажал «Нет мат.» и ещё не сказал «пришёл»: его плашка и его заявка закупщику.
   shopWaiting: boolean; shopWaitingSince: string | null
+  partialShortages: { position: number; material: string; pieces: number; netM2: number }[]
 }
 
 // Заявки цеха, которые ещё не закрыты (need → ordered → arrived).
@@ -46,26 +47,52 @@ export async function loadOrders(svc: SupabaseClient, onlyIds?: number[]): Promi
     return n.status !== 'quote' && n.historical !== true
   })
 
-  // Нарезан = материал уже был. Смотрим и отметку этапа, и задачу резки цеха:
-  // пишут их две разные точки, и одна без другой бывает.
+  // The legacy order-wide state stays unchanged unless a distinct uncut
+  // position is explicitly marked. Read cutting evidence and requests together.
   const ids = rows.map(o => o.id)
-  // Задач резки — по одной на позицию: 500 заказов дают больше 1000 строк, дочитываем.
-  const cutTasks = await readIn<{ order_id: number }, number>(ids, (part, from, to) =>
-    svc.from('production_tasks').select('id, order_id').eq('stage_key', 'cutting').eq('status', 'done')
-      .in('order_id', part).order('id', { ascending: true }).range(from, to))
-  const cutByTask = new Set(cutTasks.map(t => Number(t.order_id)))
-
-  const reqs = await readIn<{ b2b_order_id: number; created_at: string }, number>(ids, (part, from, to) =>
-    svc.from('shop_purchase_requests').select('id, b2b_order_id, created_at')
-      .in('b2b_order_id', part).in('status', OPEN_SHOP_REQUEST).order('id', { ascending: true }).range(from, to))
-  const waitingSince = new Map<number, string>()
-  for (const r of reqs) if (!waitingSince.has(Number(r.b2b_order_id))) waitingSince.set(Number(r.b2b_order_id), r.created_at)
+  const [cutTasks, reqs] = await Promise.all([
+    readIn<{ order_id: number; item_index: number | null }, number>(ids, (part, from, to) =>
+      svc.from('production_tasks').select('id, order_id, item_index')
+        .eq('stage_key', 'cutting').eq('status', 'done')
+        .in('order_id', part).order('id', { ascending: true }).range(from, to)),
+    readIn<{ b2b_order_id: number; item_index: number | null; created_at: string }, number>(ids, (part, from, to) =>
+      svc.from('shop_purchase_requests').select('id, b2b_order_id, item_index, created_at')
+        .in('b2b_order_id', part).in('status', OPEN_SHOP_REQUEST).order('id', { ascending: true }).range(from, to)),
+  ])
+  const cutByTask = new Map<number, Set<number>>()
+  for (const t of cutTasks) {
+    const id = Number(t.order_id)
+    const cut = cutByTask.get(id) ?? new Set<number>()
+    if (t.item_index != null && Number.isInteger(t.item_index) && t.item_index >= 0) cut.add(t.item_index)
+    cutByTask.set(id, cut)
+  }
+  const requestsByOrder = new Map<number, typeof reqs>()
+  for (const r of reqs) {
+    const id = Number(r.b2b_order_id)
+    const list = requestsByOrder.get(id) ?? []
+    list.push(r)
+    requestsByOrder.set(id, list)
+  }
 
   return rows.map(o => {
     const n = parseNotes(o.notes)
-    const itemsWaiting = Array.isArray(n.material_needed_items) && n.material_needed_items.length > 0
+    const marks = Array.isArray(n.material_needed_items) ? n.material_needed_items : []
+    const requests = requestsByOrder.get(o.id) ?? []
     const stages = (n.stages ?? {}) as Record<string, string | null>
     const items = (Array.isArray(o.items) ? o.items : []) as OrderItem[]
+    const pending = partialCutShortageIndices(stages, cutByTask.get(o.id) ?? new Set(), [
+      ...marks, ...requests.map(r => r.item_index),
+    ], items.length)
+    const relevantRequests = pending.length ? requests.filter(r => r.item_index != null && pending.includes(r.item_index)) : requests
+    const partialShortages = pending.map(i => {
+      const item = items[i]
+      return {
+        position: i + 1,
+        material: withThickness(item.materialName || item.category || '', item.thickness) || 'Материал не указан',
+        pieces: Math.max(1, Number(item.quantity) || 1),
+        netM2: Math.round(areaOf(item) * 100) / 100,
+      }
+    })
     return {
       id: o.id,
       number: (o.custom_number ?? '').trim() || `№${o.id}`,
@@ -76,13 +103,14 @@ export async function loadOrders(svc: SupabaseClient, onlyIds?: number[]): Promi
       materialOrdered: stages.material_ordered ?? null,
       updatedAt: (n.material_status_updated_at as string | undefined) ?? null,
       updatedBy: typeof n.material_status_updated_by === 'string' ? n.material_status_updated_by : null,
-      cut: isOrderCut(stages, cutByTask.has(o.id)),
+      cut: pending.length === 0 && isOrderCut(stages, cutByTask.has(o.id)),
       pieces: items.reduce((s, it) => s + Math.max(1, Number(it.quantity) || 1), 0),
       netM2: Math.round(items.reduce((s, it) => s + areaOf(it), 0) * 100) / 100,
       materials: [...new Set(items.map(it => withThickness(it.materialName ?? '', it.thickness)).filter(Boolean))].slice(0, 3),
       items,
-      shopWaiting: n.material_status === 'needed' || itemsWaiting || waitingSince.has(o.id),
-      shopWaitingSince: waitingSince.get(o.id)
+      partialShortages,
+      shopWaiting: pending.length > 0 || n.material_status === 'needed' || marks.length > 0 || requests.length > 0,
+      shopWaitingSince: relevantRequests[0]?.created_at
         ?? (n.material_status === 'needed' && typeof n.material_checked_at === 'string' ? n.material_checked_at : null),
     }
   })

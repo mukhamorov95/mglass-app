@@ -23,7 +23,7 @@ export type Funnel = {
   contactsAd: number
   crm: number
   crmPaid: number
-  // Из заявок с рекламы: дошли до замера (зона 2+), до оплаты (зона 3 или «Успешно»), «Успешно», «Провал»
+  // Из заявок с рекламы: текущий этап: замер и дальше (зона 2+), производство или «Успешно» (не платёж), «Успешно», «Провал»
   paidMeasure: number
   paidDeal: number
   paidWon: number
@@ -47,10 +47,10 @@ export const FUNNEL_LINES: { key: FunnelKey; label: string; sub?: boolean; money
   { key: 'phone', label: 'клик по телефону', sub: true },
   { key: 'messenger', label: 'клик в мессенджер', sub: true },
   { key: 'contactsAd', label: 'из них с рекламы', sub: true },
-  { key: 'crm', label: 'Заявки в CRM' },
+  { key: 'crm', label: 'Заявки в amoCRM' },
   { key: 'crmPaid', label: 'с рекламы (по меткам)', sub: true },
   { key: 'paidMeasure', label: 'с рекламы — дошли до замера', sub: true },
-  { key: 'paidDeal', label: 'с рекламы — дошли до оплаты', sub: true },
+  { key: 'paidDeal', label: 'с рекламы — производство / успешно по этапу', sub: true },
   { key: 'won', label: 'Успешно' },
   { key: 'lost', label: 'Провал' },
   { key: 'open', label: 'В работе' },
@@ -130,8 +130,8 @@ export function adCosts(f: Pick<Funnel, 'spend' | 'adVisits' | 'contactsAd' | 'c
   return [
     line('visit', 'визит с рекламы', f.adVisits),
     line('contact', 'обращение на сайте с рекламы', f.contactsAd),
-    line('lead', 'заявка в CRM с рекламы', f.crmPaid),
+    line('lead', 'заявка в amoCRM с рекламы', f.crmPaid),
     line('measure', 'заявка, дошедшая до замера', f.paidMeasure),
-    line('deal', 'сделка с оплатой', f.paidDeal),
+    line('deal', 'сделка в производстве или «Успешно» по amoCRM', f.paidDeal),
   ]
 }

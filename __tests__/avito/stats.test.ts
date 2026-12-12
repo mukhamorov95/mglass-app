@@ -65,7 +65,7 @@ describe('ряд по дням', () => {
 
 describe('объявление → заявки → заказы', () => {
   it('считает заявки, заказы и сумму по объявлению; заказ с двумя заявками — один раз', () => {
-    const m = inquiryOutcomes([
+    const { byListing, total } = inquiryOutcomes([
       { avito_item_id: '8308282933', b2b_order_id: 10 },
       { avito_item_id: 8308282933, b2b_order_id: 10 },
       { avito_item_id: 8308282933, b2b_order_id: null },
@@ -76,11 +76,29 @@ describe('объявление → заявки → заказы', () => {
       { id: 11, total_after_discount: 1500 },
       { id: 12, total_after_discount: 9999 },
     ])
-    expect(m.get(8308282933)).toEqual({ inquiries: 3, orders: 1, amount: 25000.5 })
-    expect(m.get(8567109091)).toEqual({ inquiries: 1, orders: 1, amount: 1500 })
-    expect(m.size).toBe(2)
+    expect(byListing.get(8308282933)).toEqual({ inquiries: 3, orders: 1, bookedAmount: 25000.5 })
+    expect(byListing.get(8567109091)).toEqual({ inquiries: 1, orders: 1, bookedAmount: 1500 })
+    expect(byListing.size).toBe(2)
+    expect(total).toEqual({ inquiries: 4, orders: 2, bookedAmount: 26500.5 })
   })
+  it('один заказ виден в каждом связанном объявлении, но общий итог его не дублирует', () => {
+    const { byListing, total } = inquiryOutcomes([
+      { avito_item_id: '11', b2b_order_id: 5 },
+      { avito_item_id: 11, b2b_order_id: 5 },
+      { avito_item_id: 12, b2b_order_id: 5 },
+      { avito_item_id: 12, b2b_order_id: 6 },
+    ], [
+      { id: 5, total_after_discount: 10000 },
+      { id: 6, total_after_discount: null },
+    ])
+    expect(byListing.get(11)).toEqual({ inquiries: 2, orders: 1, bookedAmount: 10000 })
+    expect(byListing.get(12)).toEqual({ inquiries: 2, orders: 2, bookedAmount: 10000 })
+    expect(total).toEqual({ inquiries: 4, orders: 2, bookedAmount: 10000 })
+  })
+
   it('заказ, которого нет в выборке (архив, нет доступа), не считается', () => {
-    expect(inquiryOutcomes([{ avito_item_id: 1, b2b_order_id: 99 }], []).get(1)).toEqual({ inquiries: 1, orders: 0, amount: 0 })
+    const { byListing, total } = inquiryOutcomes([{ avito_item_id: 1, b2b_order_id: 99 }], [])
+    expect(byListing.get(1)).toEqual({ inquiries: 1, orders: 0, bookedAmount: 0 })
+    expect(total).toEqual({ inquiries: 1, orders: 0, bookedAmount: 0 })
   })
 })

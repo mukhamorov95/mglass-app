@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { calcFinancialModel, savedProfit } from '@/lib/pricing/financialModel'
 import { kpFromQuick } from '@/lib/kp/fromQuick'
+import { reopenedKpDealId, validKpDealId } from '@/lib/kp/dealLink'
 import { discountPercentOf } from '@/lib/calcInvariants'
 import { toast, responseError, NETWORK_ERROR } from '@/lib/toast'
 import { useAmoLeadFromUrl } from '@/lib/useAmoLead'
@@ -100,8 +101,8 @@ export default function QuickCalcPage() {
       if (p.designer === 10 || p.designer === 15) setDesigner(p.designer)
       if (p.extraMode === 'pct' || p.extraMode === 'sum') setExtraMode(p.extraMode)
       // Контекст пересчёта: связь с первичным и сделкой (см. карточку /deal).
-      if (typeof p.__parentCalcId === 'number') parentCalcIdRef.current = p.__parentCalcId
-      if (typeof p.__dealId === 'number') reopenDealIdRef.current = p.__dealId
+      parentCalcIdRef.current = validKpDealId(p.__parentCalcId) ? p.__parentCalcId : null
+      reopenDealIdRef.current = reopenedKpDealId(p.__parentCalcId, p.__dealId)
     } catch { /* ignore */ }
   }, [])
 
@@ -156,7 +157,15 @@ export default function QuickCalcPage() {
       clientName, clientPhone,
     })
     if (!content) return
-    try { sessionStorage.setItem('mglass_kp_prefill', JSON.stringify(amoLeadId ? { ...content, amo_lead_id: amoLeadId } : content)) } catch { /* ignore */ }
+    const dealId = reopenDealIdRef.current
+    try {
+      sessionStorage.setItem('mglass_kp_prefill', JSON.stringify({
+        ...content, ...(dealId ? { deal_id: dealId } : {}), ...(amoLeadId ? { amo_lead_id: amoLeadId } : {}),
+      }))
+    } catch {
+      toast.error('Черновик КП не открыт', { detail: 'Браузер не смог передать расчёт. Попробуйте ещё раз.' })
+      return
+    }
     router.push('/kp')
   }
 
