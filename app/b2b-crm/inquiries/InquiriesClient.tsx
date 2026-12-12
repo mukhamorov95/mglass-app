@@ -274,7 +274,7 @@ export default function InquiriesClient() {
                     <div className="flex gap-1.5 shrink-0">
                       {i.chat_url && (
                         <a href={i.chat_url} target="_blank" rel="noopener noreferrer"
-                          className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f8f8f7]">Чат</a>
+                          className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[#e4e4e0] text-[#111110] hover:bg-[#f8f8f7]">{i.listing === 'Яндекс Почта' ? 'Почта' : 'Чат'}</a>
                       )}
                       {i.phone && (
                         <a href={`tel:${i.phone.replace(/[^\d+]/g, '')}`}
