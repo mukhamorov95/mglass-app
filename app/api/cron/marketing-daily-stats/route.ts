@@ -30,9 +30,18 @@ async function searchPages(counterId: number, date1: string, date2: string, toke
     limit: '10000',
   })
   const res = await fetch(`https://api-metrika.yandex.net/stat/v1/data?${q}`, { headers: { Authorization: `OAuth ${token}` }, cache: 'no-store' })
-  const body = (await res.json().catch(() => ({}))) as { data?: { dimensions: { name?: string | null }[]; metrics: number[] }[]; message?: string }
+  const body = (await res.json().catch(() => ({}))) as { data?: { dimensions: { id?: string | null; name?: string | null }[]; metrics: number[] }[]; total_rows?: number; message?: string }
   if (!res.ok) throw new Error(`Метрика (страницы) ${res.status}: ${body.message ?? 'без пояснения'}`)
-  return (body.data ?? []).map((r) => ({ date: String(r.dimensions[0]?.name ?? ''), path: String(r.dimensions[1]?.name ?? ''), visits: r.metrics[0] ?? 0 }))
+  // Первый снимок 09.12 не записал ни одной страницы при 17 входах с поиска на сайт зеркал:
+  // берём путь и из id, а пустой результат при непустом ответе — ошибка в журнал, а не тишина.
+  const rows = (body.data ?? []).map((r) => ({
+    date: String(r.dimensions[0]?.name ?? r.dimensions[0]?.id ?? ''),
+    path: String(r.dimensions[1]?.name ?? r.dimensions[1]?.id ?? ''),
+    visits: r.metrics[0] ?? 0,
+  }))
+  const usable = rows.filter((r) => r.path && r.visits > 0).length
+  if ((body.data?.length ?? 0) > 0 && !usable) throw new Error(`Метрика (страницы): ${body.data!.length} строк без пути, пример ${JSON.stringify(body.data![0].dimensions).slice(0, 200)}`)
+  return rows
 }
 
 type MetrikaData = { data?: { dimensions: { id?: string | null; name?: string | null }[]; metrics: number[] }[]; message?: string }
@@ -113,7 +122,14 @@ export async function GET(req: NextRequest) {
             }
           }
           rows.push(...site)
-          rows.push(...pageRows(s.slug, await searchPages(s.metrikaId, from, to, token)))
+          try {
+            const pages = pageRows(s.slug, await searchPages(s.metrikaId, from, to, token))
+            const searchVisits = site.reduce((n, r) => n + (r.metrics.yandex ?? 0) + (r.metrics.google ?? 0) + (r.metrics.otherSearch ?? 0), 0)
+            if (!pages.length && searchVisits > 0) errors.push(`${s.domain}: Метрика (страницы) — пусто при ${searchVisits} входах с поиска`)
+            rows.push(...pages)
+          } catch (e) {
+            errors.push(`${s.domain}: ${e instanceof Error ? e.message : String(e)}`)
+          }
         } catch (e) {
           errors.push(`${s.domain}: ${e instanceof Error ? e.message : String(e)}`)
         }
