@@ -1,3 +1,4 @@
+import { createServiceClient } from '@/lib/supabase-service'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { canAccessRoute } from '@/lib/getRole'
@@ -47,11 +48,24 @@ export async function GET(req: NextRequest) {
   // Читаем клиентом вошедшего — политика чтения в миграции 20261127_b2b_inquiry_triage.sql.
   const { data: th } = await g.sb.from('b2b_inquiry_triage_settings')
     .select('batch_from, large_from, is_starter').eq('id', true).maybeSingle()
+  // Read only chats already authorized by the inquiry RLS above.
+  const chats = (data ?? []).flatMap(i => i.avito_chat_id ? [i.avito_chat_id] : [])
+  const messages = new Map<string, NonNullable<Inquiry['messages']>>()
+  const service = createServiceClient()
+  for (let offset=0; offset<chats.length; offset+=40) {
+    const history = await service.from('glasmen_chat_messages').select('chat_id,direction,body,sent_at')
+      .in('chat_id',chats.slice(offset,offset+40)).order('sent_at',{ascending:false}).limit(1000)
+    for (const m of history.data ?? []) {
+      const list = messages.get(m.chat_id) ?? []
+      list.unshift({direction:m.direction,body:m.body,sent_at:m.sent_at})
+      messages.set(m.chat_id,list)
+    }
+  }
   const thresholds = th
     ? { batchFrom: Number(th.batch_from), largeFrom: Number(th.large_from), isStarter: !!th.is_starter }
     : { ...STARTER_THRESHOLDS, isStarter: true }
   return NextResponse.json({
-    inquiries: data ?? [], me: g.user.id, thresholds,
+    inquiries: (data ?? []).map(i=>({...i,messages:messages.get(i.avito_chat_id)})), me: g.user.id, thresholds,
     canEditThresholds: isOwnerRole(g.role),
   })
 }

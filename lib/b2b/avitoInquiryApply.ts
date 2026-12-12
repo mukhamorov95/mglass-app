@@ -39,6 +39,10 @@ export async function applyInquiryMessage(
   opts: ApplyOpts = {},
 ): Promise<ApplyResult> {
   const notify = opts.notify !== false
+  const logged = await svc.from('glasmen_chat_messages').upsert({
+    msg_id:ev.msgId, chat_id:ev.chatId, direction:ev.kind, body:ev.text || '[вложение]', sent_at:ev.at,
+  }, {onConflict:'msg_id',ignoreDuplicates:true})
+  if (logged.error) return {kind:'db-error',message:logged.error.message}
 
   const { data: fresh, error: dupErr } = await svc.from('avito_processed_messages')
     .upsert({ msg_id: `glasmen:${ev.msgId}` }, { onConflict: 'msg_id', ignoreDuplicates: true })
@@ -54,7 +58,9 @@ export async function applyInquiryMessage(
   if (ev.kind === 'out') {
     // Мы ответили клиенту: первая реакция закрывает таймер 30 минут.
     if (!cur) return { kind: 'out', marked: 'no-inquiry' }
-    const answered = cur.status === 'new'
+    const {data: welcome} = await svc.from('avito_sales_dispatch').select('body')
+      .match({segment:'b2b',chat_id:ev.chatId,action:'welcome'}).maybeSingle()
+    const answered = cur.status === 'new' && welcome?.body !== ev.text
     const patch = answered
       ? { ...statusPatch(cur, 'answered', ev.at, null), last_message_at: ev.at }
       : { last_message_at: ev.at }

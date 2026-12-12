@@ -15,6 +15,7 @@ export type InquiryStatus = typeof INQUIRY_STATUSES[number]['value']
 export const OPEN_STATUSES: InquiryStatus[] = ['new', 'answered', 'quoted']
 
 export type Inquiry = {
+  messages?: {direction:string;body:string;sent_at:string}[]
   id: number
   created_at: string
   updated_at: string
