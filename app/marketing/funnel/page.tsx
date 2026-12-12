@@ -6,7 +6,8 @@ import { SITES } from '@/lib/marketing/sites'
 import { buildWeeks, todayMoscow } from '@/lib/marketing/traffic'
 import { createServiceClient } from '@/lib/supabase-service'
 import { MarketingTabs, requireMarketing } from '../MarketingTabs'
-import { loadDailyRows } from './data'
+import { loadDailyRows, loadNativeIntake } from './data'
+import { MAX_NATIVE_INTAKE_ROWS, type NativeIntakeResult } from '@/lib/marketing/nativeIntake'
 import { SnapshotForm } from './SnapshotForm'
 
 export const dynamic = 'force-dynamic'
@@ -20,6 +21,57 @@ const rub = (x: number | null) => (x === null ? '—' : `${Math.round(x).toLocal
 const pct = (x: number | null) => (x === null ? '—' : `${x.toLocaleString('ru-RU')} %`)
 const short = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`
 const span = (from: string, to: string) => `${short(from)}–${short(to)}`
+
+function NativeIntake({ intake }: { intake: NativeIntakeResult }) {
+  return (
+    <section className="mt-6 rounded-xl border border-[#e4e4e0] bg-white p-4" aria-labelledby="native-intake-title">
+      <h2 id="native-intake-title" className="text-lg font-semibold text-[#111110]">Заявки сайта в M‑Glass App</h2>
+      <p className="mt-1 text-sm text-[#706f6b]">
+        Отдельно от amoCRM, за тот же период по дате записи заявки (МСК).
+        Считаем только известные коды форм и виджета этого сайта; это не рекламная атрибуция и не оплаты.
+      </p>
+      {intake.kind === 'ready' ? (
+        <>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-[#706f6b]">
+                  <th scope="col" className="px-2 py-1 text-left font-normal">Канал приёма</th>
+                  <th scope="col" className="px-2 py-1 text-right font-normal">Записано заявок</th>
+                  <th scope="col" className="px-2 py-1 text-right font-normal">Уникальные сделки M‑Glass</th>
+                  <th scope="col" className="px-2 py-1 text-right font-normal">Без привязки</th>
+                  <th scope="col" className="px-2 py-1 text-right font-normal">Другие связи</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[{ code: 'total', label: 'Итого по сайту', ...intake.counts.total }, ...intake.counts.routes].map(r => (
+                  <tr key={r.code} className="border-t border-[#e4e4e0]">
+                    <th scope="row" className="px-2 py-2 text-left font-medium">{r.label}</th>
+                    <td className="px-2 py-2 text-right tabular-nums">{num(r.requests)}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{num(r.nativeDeals)}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{num(r.unlinked)}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{num(r.otherLinks)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-[#706f6b]">
+            Повторная форма — отдельная заявка, но не новая сделка. Сделка может встречаться в нескольких строках
+            или на разных сайтах; в итоге этого сайта она считается один раз. «Другие связи» — привязки вне M‑Glass CRM
+            или без подтверждённого типа сделки. Ноль в «Записано заявок» означает, что в этом окне по этим кодам нет записей.
+          </p>
+        </>
+      ) : (
+        <p className="mt-3 text-sm text-[#706f6b]" role="status">
+          {intake.kind === 'limit' ? `Больше ${MAX_NATIVE_INTAKE_ROWS} записей. Выберите более короткий период: частичный итог скрыт.`
+            : intake.kind === 'not-mapped' ? 'Для этого сайта ещё не определены коды форм и виджета.'
+              : 'Данные M‑Glass App не прочитались. Отсутствие цифр не означает ноль заявок.'}
+        </p>
+      )}
+    </section>
+  )
+}
 
 export default async function FunnelPage({ searchParams }: { searchParams: Promise<{ s?: string; d?: string }> }) {
   // Роль проверена здесь: дальше чтение service-role (таблицы без политик)
@@ -42,7 +94,10 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
   const compare = base ? lastDays(today, windowDays(base.window_from, base.window_to)) : null
 
   const loadFrom = [weeks[0].from, period.from, compare?.from ?? period.from].sort()[0]
-  const { rows, error } = await loadDailyRows(site, loadFrom)
+  const [{ rows, error }, nativeIntake] = await Promise.all([
+    loadDailyRows(site, loadFrom),
+    loadNativeIntake(site.slug, period.from, period.to),
+  ])
   const f = buildFunnel(rows, site, period.from, period.to)
   const now = compare ? buildFunnel(rows, site, compare.from, compare.to) : null
   const direct = site.directLogin ? await getDirectSpendToken() : null
@@ -131,7 +186,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
       )}
 
       <p className="mb-3 text-sm text-[#706f6b]">
-        Здесь только заявки и этапы из amoCRM. Заявки, записанные только в M‑Glass App, и фактические оплаты в этот отчёт не входят.
+        В этой воронке только заявки и этапы из amoCRM. Записи M‑Glass App показаны отдельно ниже. Фактических оплат в отчёте нет.
       </p>
 
       <section className="grid gap-2 lg:grid-cols-5">
@@ -149,6 +204,8 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
           </div>
         ))}
       </section>
+
+      <NativeIntake intake={nativeIntake} />
 
       {site.directLogin && (
         <section className="mt-6">
