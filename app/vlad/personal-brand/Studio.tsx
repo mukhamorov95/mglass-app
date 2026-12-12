@@ -1,5 +1,7 @@
 'use client'
 
+import ForgotPin from '@/components/vlad/ForgotPin'
+
 import { useState, useEffect, type ReactNode } from 'react'
 import {
   accounts,
@@ -328,7 +330,7 @@ export default function Studio({ children }: { children: ReactNode }) {
         body: JSON.stringify({ pin }),
       })
       if (!r.ok) {
-        warn('Не удалось открыть карточки. Проверьте ПИН личного раздела.')
+        warn((await r.json().catch(() => null))?.error || 'Не удалось открыть карточки.')
         return
       }
       await load()
@@ -372,6 +374,7 @@ export default function Studio({ children }: { children: ReactNode }) {
       {pending ? (
         <p role="status">Открываю личную базу…</p>
       ) : locked ? (
+        <>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -397,6 +400,8 @@ export default function Studio({ children }: { children: ReactNode }) {
             <button className={button}>Открыть</button>
           </div>
         </form>
+        <ForgotPin />
+        </>
       ) : (
         <button className={light} onClick={() => void load()}>
           Повторить
