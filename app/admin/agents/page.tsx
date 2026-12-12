@@ -1,114 +1,136 @@
 'use client'
 
-// Все ИИ-агенты M-Glass на одном экране. Список и функции — из lib/agents/registry.ts,
-// статус и «сделано сегодня» — /api/admin/agents. Нажатие на агента — его карточка.
-
 import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
-import { AGENTS, KIND_LABEL, missingLinks, type AgentKind } from '@/lib/agents/registry'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AGENTS, KIND_LABEL, missingLinks } from '@/lib/agents/registry'
 import type { AgentCard } from '@/lib/agents/load'
 import { STATE_STYLE } from './stateStyle'
 import Automations from './Automations'
 
-const KINDS: AgentKind[] = ['background', 'on-demand', 'claude-code']
+const filters = ['Все', 'Требуют внимания', 'Активность сегодня', 'Ждут вызова', 'Выключены'] as const
+const priority = { error: 0, stale: 1, unknown: 2, ok: 3, idle: 4, off: 5 }
+const dateTime = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+})
 
 export default function AgentsPage() {
   const [cards, setCards] = useState<Record<string, AgentCard>>({})
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [updated, setUpdated] = useState<Date | null>(null)
+  const [error, setError] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<typeof filters[number]>('Все')
+  const request = useRef<AbortController | null>(null)
 
   const load = useCallback(async () => {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(true)
+    const timeout = setTimeout(() => controller.abort(), 25000)
     try {
-      const res = await fetch('/api/admin/agents', { cache: 'no-store' })
+      const res = await fetch('/api/admin/agents', { cache: 'no-store', signal: controller.signal })
       const data = await res.json()
-      if (!data.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      if (!res.ok || !data.ok || !Array.isArray(data.agents)) throw new Error()
+      if (request.current !== controller) return
       setCards(Object.fromEntries((data.agents as AgentCard[]).map(c => [c.key, c])))
-      setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setUpdated(new Date())
+      setError(false)
+    } catch {
+      if (request.current === controller) setError(true)
+    } finally {
+      clearTimeout(timeout)
+      if (request.current === controller) {
+        request.current = null
+        setBusy(false)
+      }
     }
-    setLoading(false)
   }, [])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    load()
-    const t = setInterval(load, 60_000)
-    return () => clearInterval(t)
+    void load()
+    const timer = setInterval(load, 60000)
+    return () => {
+      clearInterval(timer)
+      request.current?.abort()
+      request.current = null
+    }
   }, [load])
 
-  const list = Object.values(cards)
-  const count = (st: string) => list.filter(c => c.status.state === st).length
+  const rows = AGENTS.map(def => {
+    const card = cards[def.key]
+    const state = card?.status.state ?? 'unknown'
+    const gaps = missingLinks(def.formula)
+    const matches = {
+      'Все': true,
+      'Требуют внимания': priority[state] < 3 || gaps.length > 0,
+      'Активность сегодня': card?.todayCount > 0,
+      'Ждут вызова': state === 'idle',
+      'Выключены': state === 'off',
+    }
+    return { def, card, state, gaps, matches }
+  })
+  const needle = query.trim().toLowerCase()
+  const visible = rows.filter(({ def, matches }) => matches[filter] &&
+    [def.name, def.role, KIND_LABEL[def.kind], def.key].join(' ').toLowerCase().includes(needle))
+    .sort((a, b) => priority[a.state] - priority[b.state])
 
   return (
-    <div className="min-h-screen bg-[#f7f7f6]">
-      <div className="max-w-5xl mx-auto px-4 py-4">
-        <div className="flex items-start justify-between mb-4 gap-3">
+    <div className="min-h-screen bg-[#f6f7f8] text-slate-900">
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-base font-semibold text-[#111110]">ИИ-агенты M-Glass</h1>
-            <p className="text-xs text-[#9a9a95] mt-0.5">
-              {AGENTS.length} агентов, у каждого одна функция.
-              {!loading && <> Работают: {count('ok')} · молчат: {count('stale') + count('unknown')} · ошибки: {count('error')} · выключены: {count('off')}</>}
-            </p>
+            <h1 className="text-xl font-semibold">ИИ-агенты M-Glass</h1>
+            <p className="mt-1 text-xs text-slate-600">{updated ? 'Данные на ' + dateTime.format(updated) + ' МСК' : error ? 'Статусы недоступны' : 'Загружаем статусы…'}</p>
           </div>
-          <button onClick={load}
-            className="h-7 px-2.5 rounded-lg text-[11px] border border-[#e8e8e5] text-[#6b6b66] hover:bg-white">
-            ↻ Обновить
-          </button>
+          <button onClick={load} disabled={busy} className="rounded-xl border bg-white px-4 py-3 text-sm disabled:opacity-60">{busy ? 'Обновляем…' : 'Обновить'}</button>
+        </header>
+        {error && <p role="alert" className="mt-3 rounded-xl bg-amber-100 p-3 text-sm">Не удалось обновить статусы. {updated ? 'Показаны последние полученные данные.' : 'Пока доступен только справочник.'}</p>}
+        <nav aria-label="Фильтры агентов" className="my-4 flex flex-wrap gap-2">
+          {filters.map(label => (
+            <button key={label} aria-pressed={filter === label} disabled={!updated && label !== 'Все'}
+              onClick={() => setFilter(label)}
+              className="rounded-xl border bg-white px-3 py-3 text-sm aria-pressed:bg-slate-900 aria-pressed:text-white">
+              {label} · {updated || label === 'Все' ? rows.filter(r => r.matches[label]).length : '—'}
+            </button>
+          ))}
+        </nav>
+        <div className="mb-4 flex flex-wrap items-center gap-4 text-sm">
+          <input type="search" aria-label="Поиск по агентам CRM" placeholder="Поиск по имени или задаче" value={query} onChange={e => setQuery(e.target.value)}
+            className="min-w-0 grow rounded-xl border bg-white px-4 py-3 text-base" />
+          <a className="text-blue-700" href="#automations">Автоматизации ↓</a>
+          <Link className="text-blue-700" href="/marketing/agents">Маркетинг →</Link>
         </div>
-
-        {error && <p className="mb-3 text-xs text-red-600">Не удалось загрузить статусы: {error}</p>}
-
-        {KINDS.map(kind => (
-          <section key={kind} className="mb-6">
-            <p className="text-[11px] font-semibold text-[#a8a8a3] uppercase tracking-wide mb-2">{KIND_LABEL[kind]}</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {AGENTS.filter(a => a.kind === kind).map(def => {
-                const c = cards[def.key]
-                const st = STATE_STYLE[c?.status.state ?? 'unknown']
-                const gaps = missingLinks(def.formula)
-                return (
-                  <Link key={def.key} href={`/admin/agents/${def.key}`}
-                    className="block bg-white rounded-xl border border-[#e8e8e5] hover:border-[#c8c8c4] px-4 py-3 transition-colors">
-                    <div className="flex items-start gap-3">
-                      <span className="text-2xl leading-none mt-0.5">{def.emoji}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-semibold text-[#111110]">{def.name}</p>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${st.badge}`}>
-                            {loading ? '…' : st.label}
-                          </span>
-                          {def.writesOutside && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">пишет наружу</span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-[#6b6b66] mt-0.5 leading-snug">{def.role}</p>
-                        {c && (
-                          <p className="text-[10px] text-[#9a9a95] mt-1.5 leading-snug">
-                            {c.status.reason}
-                            {' · '}сегодня: {c.todayCount}
-                            {c.nextRun && <> · дальше: {c.nextRun}</>}
-                          </p>
-                        )}
-                        {gaps.length > 0 && (
-                          <p className="text-[10px] text-red-500 mt-1">Нет звена: {gaps.map(g => ({ model: 'модель', instruction: 'инструкция', tools: 'инструменты', loop: 'цикл', memory: 'память', check: 'проверка' }[g])).join(', ')}</p>
-                        )}
-                      </div>
-                      <span className="text-[#c8c8c4] text-sm mt-1">›</span>
-                    </div>
-                  </Link>
-                )
-              })}
-            </div>
-          </section>
-        ))}
-
-        <Automations />
-
-        <p className="text-[10px] text-[#9a9a95] leading-relaxed">
-          Список агентов и их функции — в lib/agents/registry.ts. Агенты Claude Code отчитываются сюда сами:
-          node scripts/agent-report.mjs &lt;агент&gt; start|done|plan|error «текст».
-        </p>
+        <details className="mb-4 rounded-xl border bg-white px-4 text-sm">
+          <summary className="cursor-pointer py-3 font-medium">В Codex · Авитолог и Видеомонтажёр</summary>
+          <p className="pb-3">Откройте закреплённые чаты «Настроить интеграцию с Авито» и «монтаж видео и ИНСТАГРАМ». Их работа не входит в счётчики CRM.</p>
+        </details>
+        {!visible.length && <div className="py-8 text-center">Агенты не найдены. <button className="text-blue-700" onClick={() => { setQuery(''); setFilter('Все') }}>Сбросить фильтры</button></div>}
+        <div className="mb-6 grid gap-3 md:grid-cols-2">
+          {visible.map(({ def, card, state, gaps }) => (
+            <Link key={def.key} href={`/admin/agents/${def.key}`} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm hover:border-slate-400 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold">{def.emoji} {def.name}</h2>
+                {updated && <span className={`rounded-full px-2 py-1 text-xs ${STATE_STYLE[state].badge}`}>{state === 'ok' ? 'В норме' : state === 'stale' ? 'Нет свежего отчёта' : STATE_STYLE[state].label}</span>}
+              </div>
+              <p className="text-slate-600">{def.role}</p>
+              <p className="text-xs text-slate-600">{KIND_LABEL[def.kind]} {def.writesOutside && <strong className="text-amber-800"> · Пишет наружу</strong>}</p>
+              {card && <>
+                <p className={state === 'error' ? 'text-red-700' : 'text-slate-700'}>{card.status.reason}</p>
+                {card.lastAction && <p className="line-clamp-2">Последнее действие · {card.lastAction}</p>}
+                {card.plan && <p className="line-clamp-2">План · {card.plan}</p>}
+                {card.nextRun && state !== 'off' && <p>По расписанию · {card.nextRun}</p>}
+              </>}
+              {gaps.length > 0 && <p className="text-red-700">Не заполнено · {gaps.map(g => ({ model: 'модель', instruction: 'инструкция', tools: 'инструменты', loop: 'цикл', memory: 'память', check: 'проверка' }[g])).join(', ')}</p>}
+              <div className="mt-auto flex flex-wrap justify-between gap-2 border-t pt-3 text-xs">
+                {card && <span>{def.status === 'ivan' ? 'Ответов сегодня' : 'Записей сегодня'} · {card.todayCount}</span>}
+                <span className="text-blue-700">Карточка и история →</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+        <div id="automations"><Automations /></div>
       </div>
     </div>
   )
