@@ -49,7 +49,7 @@ export default async function ObjectPage({ params }: { params: Promise<{ slug: s
 
   return (
     <>
-      <JsonLd data={[breadcrumbSchema(crumbs), article, faqSchema(o.faq)]} />
+      <JsonLd data={[breadcrumbSchema(crumbs), article, ...(o.faq.length ? [faqSchema(o.faq)] : [])]} />
       <Container>
         <Breadcrumbs items={crumbs} />
       </Container>
@@ -174,7 +174,7 @@ export default async function ObjectPage({ params }: { params: Promise<{ slug: s
         </section>
       ))}
 
-      <Faq items={o.faq} />
+      {o.faq.length > 0 && <Faq items={o.faq} />}
 
       <WorkReading work={slug} />
       {related.length > 0 && (

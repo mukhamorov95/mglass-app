@@ -3,9 +3,10 @@ import { QUESTIONS } from "@/content/questions";
 import { WORK_PREVIEWS } from "@/content/work-previews";
 
 const reading: Record<string, string[]> = {
+  "dva-arochnyh-zerkala-nad-rakovinami": ["razmer-zerkala-nad-tumboy", "odno-ili-dva-zerkala-nad-rakovinami"],
   "dva-zerkala-v-prihozhey": ["kak-prohodit-zamer", "zerkalo-v-nishu", "kak-krepitsya-zerkalo-na-stenu"],
   "zerkala-ot-pola-do-potolka-zhk-sobytie": ["zerkalo-na-vsyu-stenu", "panno-ili-odno-zerkalo", "kak-prohodit-montazh"],
-  "zerkala-s-podsvetkoj-zhk-subbota": ["aura-ili-frontalnaya-podsvetka", "kak-vybrat-zerkalo-v-vannuyu", "kak-podklyuchit-zerkalo-s-podsvetkoj", "iz-chego-skladyvaetsya-cena-zerkala"],
+  "zerkala-s-podsvetkoj-zhk-subbota": ["stoimost-zerkala-s-montazhom", "aura-ili-frontalnaya-podsvetka", "kak-vybrat-zerkalo-v-vannuyu", "kak-podklyuchit-zerkalo-s-podsvetkoj", "iz-chego-skladyvaetsya-cena-zerkala"],
 };
 
 export function WorkReading({ work, question }: { work?: string; question?: string }) {
