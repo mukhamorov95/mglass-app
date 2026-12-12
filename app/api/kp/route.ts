@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase-server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { checkLeadAccess } from '@/lib/amoViewer'
 import { learnFromKpEdit } from '@/lib/deals/smetaServer'
+import { canSeeDeal, requireDealActor } from '@/lib/b2c/dealScope'
+import { validKpDealId } from '@/lib/kp/dealLink'
 
 // Модуль КП: создание (с автономером), список (история), обновление черновика.
 const OWNER = new Set(['admin', 'ceo'])
@@ -65,7 +67,7 @@ export async function DELETE(req: Request) {
 export async function POST(req: Request) {
   const u = await authUser()
   if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  const body = await req.json() as { content?: Record<string, unknown>; deal_id?: number; amo_lead_id?: number }
+  const body = await req.json() as { content?: Record<string, unknown>; deal_id?: unknown; amo_lead_id?: number }
   const content = body.content ?? {}
   const amoLeadId = body.amo_lead_id != null ? Number(body.amo_lead_id) : null
   if (amoLeadId != null) {
@@ -73,6 +75,15 @@ export async function POST(req: Request) {
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   }
   const svc = createServiceClient()
+  const dealId = body.deal_id
+  if (dealId != null) {
+    if (!validKpDealId(dealId)) return NextResponse.json({ error: 'Неверный номер сделки' }, { status: 400 })
+    const actor = await requireDealActor()
+    if (actor instanceof NextResponse) return actor
+    const { data: deal, error } = await svc.from('deals').select('created_by, manager_id').eq('id', dealId).maybeSingle()
+    if (error) return NextResponse.json({ error: 'Не удалось проверить сделку. Повторите сохранение.' }, { status: 503 })
+    if (!deal || !canSeeDeal(actor, deal)) return NextResponse.json({ error: 'Сделка не найдена или нет доступа' }, { status: 404 })
+  }
 
   const number = await documentNumber(svc, 'next_cp_number', content.number)
   if (!number) return NextResponse.json({ error: 'Не удалось получить номер документа. Повторите сохранение.' }, { status: 503 })
@@ -92,8 +103,8 @@ export async function POST(req: Request) {
     manager_id: u.id,
     manager_name: u.name,
     status: 'draft',
-    // Связь со сделкой ставится в момент создания из карточки (не задним числом).
-    ...(body.deal_id ? { deal_id: body.deal_id } : {}),
+    // Связь со сделкой ставится при создании из карточки или расчёта.
+    ...(dealId != null ? { deal_id: dealId } : {}),
     ...(amoLeadId != null ? { amo_lead_id: amoLeadId } : {}),
   }).select('id, number').single()
 
