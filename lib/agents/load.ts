@@ -49,7 +49,7 @@ function planOf(memory: Record<string, unknown> | null | undefined): string | nu
 async function ivanStats(since: string) {
   const sb = createServiceClient()
   const base = () => sb.from('crm_lead_events').select('id', { count: 'exact', head: true }).eq('author', 'AI').gte('created_at', since)
-  const [replies, handovers, errors, lastReply, lastErr, enabled] = await Promise.all([
+  const [replies, handovers, errors, lastReply, lastErr, enabled, controls, sent, review] = await Promise.all([
     base().eq('kind', 'message'),
     base().eq('kind', 'system').like('text', '🤝 Передано менеджеру%'),
     base().eq('kind', 'system').or('text.like.Ошибка AI%,text.like.⚠️ AI недоступен%'),
@@ -59,10 +59,18 @@ async function ivanStats(since: string) {
       .or('text.like.Ошибка AI%,text.like.⚠️ AI недоступен%')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     isBotEnabled(sb),
+    sb.from('avito_sales_control').select('segment').not('enabled_since', 'is', null),
+    sb.from('avito_sales_dispatch').select('created_at', {count:'exact'}).eq('state','sent')
+      .gte('created_at',since).order('created_at',{ascending:false}).limit(1),
+    sb.from('avito_sales_dispatch').select('state',{count:'exact',head:true}).eq('state','review'),
   ])
   if ([replies, handovers, errors, lastReply, lastErr].some(r => r.error)) throw Error('Недоступна история Ивана')
   return {
     enabled,
+    sales: controls.error || sent.error || review.error ? null : {
+      channels: (controls.data ?? []).map(row => row.segment as string),
+      sent: sent.count ?? 0, review: review.count ?? 0, last: sent.data?.[0]?.created_at as string | undefined,
+    },
     replies: replies.count ?? 0, handovers: handovers.count ?? 0, errors: errors.count ?? 0,
     lastReplyAt: (lastReply.data?.created_at as string | undefined) ?? null,
     lastErrorAt: (lastErr.data?.created_at as string | undefined) ?? null,

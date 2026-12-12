@@ -138,7 +138,7 @@ export default function AgentDetailPage() {
         <Section title={`Сделано сегодня${a.today.length ? ` · ${a.today.length}` : ''}`}>
           {a.ivanToday && (
             <p className="text-sm text-[#111110] mb-2">
-              Ответов клиентам: {a.ivanToday.replies} · передано менеджеру: {a.ivanToday.handovers}
+              Ответов общего бота: {a.ivanToday.replies} · передано менеджеру: {a.ivanToday.handovers}
               {a.ivanToday.errors > 0 && <span className="text-red-500"> · ошибок: {a.ivanToday.errors}</span>}
             </p>
           )}

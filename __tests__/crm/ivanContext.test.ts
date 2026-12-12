@@ -46,3 +46,10 @@ describe('запрет обещаний', () => {
     expect(stripPromises(s)).toEqual({ text: s, hits: 0 })
   })
 })
+
+it('не обещает проверить склад и не теряет вопрос по образцу', () => {
+  const result = stripPromises('Уточняю на производстве остаток и отпишусь. Какой образец нужен?')
+  expect(result).toEqual({ text: HAND_OVER + ' Какой образец нужен?', hits: 1 })
+  expect(stripPromises('Я отпишусь.').hits).toBe(1)
+  expect(stripPromises('Уточню у менеджера.').hits).toBe(0)
+})

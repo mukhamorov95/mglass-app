@@ -71,3 +71,17 @@ describe('Иван и рубильник ботов', () => {
     expect(st.state).toBe('off')
   })
 })
+
+describe('Иван — отдельная отправка Авито', () => {
+  const snapshot = { lastReplyAt:null, lastErrorAt:null, lastError:null, enabled:false }
+  const sales = {channels:['b2b','b2c'], sent:0, review:0}
+  it('показывает разрешённые каналы без фиктивной активности', () => {
+    const s = computeStatus(AGENT_BY_KEY.ivan,{ivan:{...snapshot,sales}},new Date())
+    expect(s.state).toBe('idle')
+    expect(s.reason).toContain('GLASMEN, M-Glass')
+  })
+  it('отличает отправку от ошибки и отсутствия данных', () => {
+    for (const [data,state] of [[null,'unknown'],[{...sales,sent:1},'ok'],[{...sales,review:1},'error'],[{...sales,channels:[]},'off']] as const)
+      expect(computeStatus(AGENT_BY_KEY.ivan,{ivan:{...snapshot,sales:data && {...data,channels:[...data.channels]}}},new Date()).state).toBe(state)
+  })
+})
