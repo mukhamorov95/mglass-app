@@ -259,6 +259,19 @@ export function matchCard(c: BoardCard, f: BoardFilter, now: number): boolean {
   return true
 }
 
+/** Быстрые счётчики: текущий поиск, этапы и ответственные, но без уже выбранного фильтра задач. */
+export function openTaskCounts(columns: BoardColumn[], filter: BoardFilter, now: number): Record<TaskState, number> {
+  const counts: Record<TaskState, number> = { none: 0, late: 0, today: 0, future: 0 }
+  const scope = { ...filter, task: 'any' as const }
+  for (const column of columns) {
+    if (column.kind !== 'open') continue
+    for (const card of column.cards) {
+      if (matchCard(card, scope, now)) counts[card.taskState]++
+    }
+  }
+  return counts
+}
+
 /** Сумма бюджетов колонки: так amo пишет её в шапке этапа. */
 export function columnTotal(cards: BoardCard[]): number {
   return cards.reduce((s, c) => s + (c.price ?? 0), 0)
