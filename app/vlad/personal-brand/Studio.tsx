@@ -12,7 +12,9 @@ import {
   parseCard,
   safeLink,
   shots,
+  speech,
   stages,
+  talking,
   type Card,
 } from './model'
 
@@ -110,6 +112,7 @@ function Edit({
       )}
     </label>
   )
+  const spoken = c.format === talking.title
   const task = crew(c.ready)
   const missing = shots.filter((f) => !c.ready.includes(f))
   const cancel = () => {
@@ -192,7 +195,7 @@ function Edit({
             </select>
           </label>
         </div>
-        {field('source', 'Папка на Диске или статья')}
+        {field('source', spoken ? 'Ссылка на пример или источник' : 'Папка на Диске или статья')}
         {c.source && <LinkOut url={c.source}>Открыть источник</LinkOut>}
         {c.format === formats[0].title && (
           <section className="space-y-3 rounded-xl bg-[#eff6f4] p-4">
@@ -231,7 +234,19 @@ function Edit({
           </section>
         )}
         {field('start', 'Первая фраза', 2)}
-        {field('plan', 'Кадры и текст для монтажа', 5)}
+        {spoken && (
+          <p className={muted}>
+            Расскажи одному знакомому. Замени подсказки ниже своей речью, а кадры и паузы оставь в заметках.
+          </p>
+        )}
+        {field('plan', spoken ? 'Продолжение для записи' : 'Кадры и текст для монтажа', spoken ? 10 : 5)}
+        {spoken && speech(c) && c.plan !== talking.plan && (
+          <details className="rounded-xl bg-[#eff5f3] p-4">
+            <summary className="cursor-pointer font-semibold">Читать в кадре</summary>
+            <p className="my-4 whitespace-pre-line break-words text-xl leading-8">{speech(c)}</p>
+            <Copy label="Скопировать речь" text={speech(c)} />
+          </details>
+        )}
         <Copy
           label="Скопировать план"
           text={[c.title, c.start, c.plan, c.source].filter(Boolean).join('\n\n')}
@@ -264,7 +279,7 @@ function Edit({
             ))}
           </div>
         </details>
-        {field('note', 'Когда сняли статистику, что спросили и что проверить', 3)}
+        {field('note', spoken ? 'Кадры, паузы, источники и результаты' : 'Когда сняли статистику, что спросили и что проверить', spoken ? 7 : 3)}
         {error && (
           <p role="alert" className="text-red-700">
             {error}
