@@ -1,5 +1,7 @@
 'use client'
 
+import ForgotPin from '@/components/vlad/ForgotPin'
+
 // Личная вкладка владельца: выгрузить голову голосом → структура по ролям →
 // план на день. Вкладки: Сегодня / Входящее / Задачи / Финансы.
 // Данные — в отдельной базе vlad-personal, доступ только сервером.
@@ -92,6 +94,7 @@ export default function VladPage() {
           />
           {pinErr && <p className="text-red-400 text-[12px] mt-2">{pinErr}</p>}
           <button onClick={submitPin} className="mt-4 w-full py-3 rounded-xl bg-white text-[#111110] text-[14px] font-semibold">Войти</button>
+          <div className="text-white"><ForgotPin /></div>
         </div>
       </div>
     )
