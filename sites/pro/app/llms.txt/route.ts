@@ -1,3 +1,4 @@
+import { readings } from "@/content/readings";
 import { SITE, abs } from "@/lib/site";
 import { PRICES, PRICE_TERMS } from "@/content/prices.generated";
 import { LANDINGS } from "@/content/landings";
@@ -38,6 +39,9 @@ export function GET() {
     `- [Отзывы](${abs("/otzyvy")}): отзывы клиентов с карточки MGLASS на Яндекс Картах`,
     `- [Вопросы о душевых перегородках](${abs("/vopros")}): цены, стекло, монтаж, гарантия, уход — короткие ответы`,
     `- [Контакты](${abs("/kontakty")}): телефон, мессенджеры, адрес производства, часы работы`,
+    "",
+    "## Проекты и разборы",
+    ...Object.values(readings).map(r => `- [${r.title}](${abs(r.path)}) — ${r.caption}`),
     "",
     "## Дополнительно",
     "",

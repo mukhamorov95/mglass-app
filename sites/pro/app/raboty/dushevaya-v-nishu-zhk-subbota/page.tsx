@@ -1,3 +1,4 @@
+import { ArticleData, Related } from "@/components/Reading";
 import StoryGallery from "../dushevaya-v-nishu-na-rolikah/StoryGallery";
 import "../dushevaya-v-nishu-na-rolikah/story.css";
 import "./layout.css";
@@ -23,6 +24,7 @@ export default function SubbotaStory() {
   return (<div className="project-story subbota">
 <div className="crumb wrap">
 <a href="https://mglass.pro">Душевые на заказ</a> / <a href="https://mglass.pro/raboty">Наши работы</a> / Душевая в ЖК «Суббота»</div>
+<ArticleData id="sub" />
 <article>
 <section className="hero">
 <div className="intro">
@@ -143,5 +145,6 @@ export default function SubbotaStory() {
 <a className="btn" href="https://mglass.pro/?project=subbota#zayavka">Рассчитать свою душевую</a>
 </section>
 </article>
+<Related ids={["door","price"]} />
 </div>);
 }

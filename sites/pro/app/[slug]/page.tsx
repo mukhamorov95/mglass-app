@@ -1,3 +1,4 @@
+import { Related } from "@/components/Reading";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { Faq, KeyFacts, KindCards, KindPriceTable, QuizSection, Steps, WorksGrid, YandexReviews } from "@/components/blocks";
@@ -121,6 +122,7 @@ export default async function KindPage({ params }: { params: Promise<{ slug: str
 
       {l.priceKinds && !l.noPriceTable && <KindPriceTable kinds={l.priceKinds} title={l.priceTitle ?? "Сколько стоит: примеры размеров"} />}
 
+      {l.slug === "dver-v-nishu" ? <Related ids={["sub","roll","door","width"]}/> : l.slug === "uglovye" ? <Related ids={["corner","door"]}/> : l.slug === "ceny" ? <Related ids={["price","sub"]}/> : l.slug === "montazh" ? <Related ids={["roll","width"]}/> : l.slug === "steklo-i-profil" ? <Related ids={["sub","corner"]}/> : null}
       <QuizSection title="Посчитайте стоимость за минуту" sub="Выберите параметры — покажем цену-ориентир в двух категориях" kind={l.quizKind} opening={l.quizOpening} />
 
       <section className="py-12 sm:py-16">

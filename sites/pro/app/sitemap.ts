@@ -1,3 +1,4 @@
+import { readings } from "@/content/readings";
 import type { MetadataRoute } from "next";
 import { LANDINGS } from "@/content/landings";
 import { SITE, abs } from "@/lib/site";
@@ -11,8 +12,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: abs("/razdvizhnye"), lastModified, changeFrequency: "monthly", priority: 0.8 },
     ...LANDINGS.map((l) => ({ url: abs(`/${l.slug}`), lastModified, changeFrequency: "monthly" as const, priority: 0.8 })),
     { url: abs("/3d-proekt"), lastModified, changeFrequency: "monthly", priority: 0.8 },
-    { url: abs("/raboty/dushevaya-v-nishu-zhk-subbota"), lastModified: new Date("2026-12-11"), changeFrequency: "yearly", priority: 0.7 },
-    { url: abs("/raboty/dushevaya-v-nishu-na-rolikah"), lastModified: new Date("2026-12-10"), changeFrequency: "yearly", priority: 0.7 },
+    ...Object.values(readings).map(r => ({ url: abs(r.path), lastModified: new Date(r.date), priority: 0.7 })),
     { url: abs("/raboty"), lastModified, changeFrequency: "monthly", priority: 0.7 },
     { url: abs("/otzyvy"), lastModified, changeFrequency: "monthly", priority: 0.6 },
     { url: abs("/vopros"), lastModified, changeFrequency: "monthly", priority: 0.7 },

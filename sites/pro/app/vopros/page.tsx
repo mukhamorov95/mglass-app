@@ -1,3 +1,4 @@
+import { Related } from "@/components/Reading";
 import Link from "next/link";
 import { Faq, QuizSection } from "@/components/blocks";
 import { Breadcrumbs, Container, JsonLd } from "@/components/ui";
@@ -42,6 +43,7 @@ export default function QuestionsPage() {
           ))}
         </p>
       </Container>
+      <Related ids={["price","door","width","corner"]}/>
       {FAQ_GROUPS.map((g) => (
         <div key={g.title} id={g.id} className="scroll-mt-24">
           <Faq items={g.items} title={g.title} />
