@@ -525,11 +525,11 @@ function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[
 
 function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard; kind: BoardColumn['kind']; now: number; sig: Signal | null; onDragStart: () => void; onDragEnd: () => void }) {
   const app = c.origin === 'app'
-  const lateDays = c.taskAt ? Math.max(1, Math.ceil((now - Date.parse(c.taskAt)) / 86_400_000)) : 1
+  const lateDays = c.taskAt ? Math.floor((now - Date.parse(c.taskAt)) / 86_400_000) : 0
   const task =
     kind !== 'open' ? null
       : c.taskState === 'none' ? { cls: 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]', t: 'Без задачи' }
-        : c.taskState === 'late' ? { cls: 'bg-[var(--mg-redBg)] text-[var(--mg-red)]', t: `Просрочено · ${lateDays} дн.` }
+        : c.taskState === 'late' ? { cls: 'bg-[var(--mg-redBg)] text-[var(--mg-red)]', t: lateDays > 0 ? `Просрочено · ${lateDays} дн.` : 'Просрочено' }
           : c.taskState === 'today' ? { cls: 'text-[var(--mg-green)]', t: 'Сегодня' }
             : { cls: 'text-[var(--mg-green)]', t: c.taskAt ? dt(c.taskAt) : '' }
   // № заказа стоит отдельно жирным — из названия убираем его повтор («Заказ 0249-0 · …»).
@@ -558,7 +558,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         <span className="mt-[5px] flex flex-wrap items-center gap-1 text-[12px]">
           {c.price ? <span className="mr-0.5 tabular-nums text-[var(--mg-label3)]">{rub(c.price)}</span> : null}
           {c.tags.filter(t => !TECH_TAG.test(t)).map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
-          {task && task.t && <span className={`ml-auto inline-flex items-center whitespace-nowrap rounded px-1 text-[11px] font-medium ${task.cls}`}>{task.t}</span>}
+          {task && task.t && <span title={c.taskAt ? `Срок: ${tm(c.taskAt)} МСК` : undefined} className={`ml-auto inline-flex items-center whitespace-nowrap rounded px-1 text-[11px] font-medium ${task.cls}`}>{task.t}</span>}
         </span>
         {sig && <a href={`/crm/inbox?c=${sig.c}`} className="relative mt-2 inline-flex min-h-7 items-center gap-1 rounded px-1 text-[12px] font-medium text-[var(--mg-blue)] hover:underline" aria-label={`Открыть переписку · ${who}`}>Переписка ↗</a>}
         {kind === 'open' && sig && <SignalTag sig={sig} now={now} />}
