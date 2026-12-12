@@ -218,10 +218,13 @@ export default function TodayClient() {
                 <h2 className="text-base font-semibold">{big ? {call:'Перезвонить',wait:'Ждут ответа',ball:'Напомнить клиенту',deals:'Дела и напоминания'}[big] : 'Очередь на сегодня'}</h2>
                 {big && <button className="min-h-9 rounded px-2 text-sm text-[var(--mg-blue)] hover:underline" onClick={() => setBig(null)}>Все дела</button>}
               </div>
+              {show('deals') && (
+                <p className="mb-2 text-[12px] text-[var(--mg-label2)]">Задачи по сделкам — из M‑Glass App. Задачи из amoCRM здесь не отображаются.</p>
+              )}
               <div className="overflow-hidden rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)]">
                 {show('call') && missed.length > 0 && <>{sec('Перезвонить', missed.length, 'Пропущенные входящие, на которые ещё не перезвонили. «Позвонить» — через АТС: она звонит вам, вы берёте трубку, АТС набирает клиента.')}{missed.map(p => personRow(p, 'missed'))}</>}
                 {show('wait') && waiting.length > 0 && <>{sec('Ждут ответа', waiting.length, 'Таймер считает рабочие минуты: 9:00–18:00 МСК, выходные не считаются. Красный — новый клиент ждёт больше 15 мин.')}{waiting.map(p => personRow(p, 'wait'))}</>}
-                {show('ball') && ball.length > 0 && <>{sec('Напомнить о переписке', ball.length, 'Последнее слово ваше (цена, КП, вопрос), клиент молчит 3 дня и больше. Смотрим обращения за 14 дней.')}{ball.map(p => personRow(p, 'ball'))}</>}
+                {show('ball') && ball.length > 0 && <>{sec('Напомнить о переписке', ball.length, 'Последнее слово ваше, клиент молчит 3 дня и больше. Явные обещания менеджера ответить сюда не попадают. Смотрим обращения за 14 дней.')}{ball.map(p => personRow(p, 'ball'))}</>}
                 {show('deals') && reminders.length > 0 && <>
                   {sec('Напомнить клиентам', reminders.length, 'Напоминания по клиентам без сделки в приложении: просроченные и на сегодня. Ставятся в карточке клиента во «Входящих» — «Напомнить…».')}
                   {reminders.map(r => {

@@ -347,7 +347,7 @@ export default function InboxClient() {
               ? <span>за 7 дней ответили <b className="tabular-nums text-[var(--mg-label)]">{health.stats.within} из {health.stats.episodes}</b> за {SOFT_LIMIT_MIN} мин{health.truncated ? ' · данные неполные' : ''}</span>
               : healthFail ? <span>скорость ответа не загрузилась — обновится через 5 минут</span>
                 : <Bar w={210} h={10} />}
-            <Help tip={`Таймер — рабочие минуты (${WORK_HOURS.start}–${WORK_HOURS.end} МСК, выходные не считаются). Новый клиент краснеет после ${SOFT_LIMIT_MIN} мин, повторный — янтарный. Без перезвона дольше ${STALE_MISSED_DAYS} дней пропущенный уходит из списка. «Мяч у клиента» — последним было ваше сообщение (не звонок и не «спасибо»), клиент молчит ${BALL_DAYS}+ дня.`} />
+            <Help tip={`Таймер — рабочие минуты (${WORK_HOURS.start}–${WORK_HOURS.end} МСК, выходные не считаются). Новый клиент краснеет после ${SOFT_LIMIT_MIN} мин, повторный — янтарный. Без перезвона дольше ${STALE_MISSED_DAYS} дней пропущенный уходит из списка. «Мяч у клиента» — последним было ваше сообщение (не звонок, не прощание и не явное обещание менеджера ответить), клиент молчит ${BALL_DAYS}+ дня.`} />
           </div>
           {health?.silent.map(c => (
             <div key={c.channel} className="mx-3 mt-2 rounded-lg bg-[var(--mg-orangeBg)] px-3 py-2 text-[12px] leading-[1.45] text-[#6b4005]">
