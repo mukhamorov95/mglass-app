@@ -82,3 +82,13 @@ describe('inAppLeadUrl', () => {
     expect(inAppLeadUrl(null)).toBe(null)
   })
 })
+
+it('отделяет текущие сделки от снимка amo и сохраняет остальные фильтры', () => {
+  const amo = card()
+  const app = { ...amo, origin: 'app' as const }
+  expect(matchCard(amo, { origin: 'app' }, NOW)).toBe(false)
+  expect(matchCard(app, { origin: 'amo' }, NOW)).toBe(false)
+  expect(matchCard(app, { origin: 'app', task: 'none' }, NOW)).toBe(true)
+  expect(matchCard(app, { origin: 'app', task: 'late' }, NOW)).toBe(false)
+  expect(matchCard(amo, { origin: 'all' }, NOW)).toBe(true)
+})

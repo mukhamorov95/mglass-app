@@ -1,5 +1,6 @@
 'use client'
 
+import { OriginFilter, type Origin } from '../OriginFilter'
 import { useCrmRefresh } from '@/lib/crm/useCrmRefresh'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -164,6 +165,7 @@ export default function PipelineClient() {
   const [losing, setLosing] = useState<BoardCard | null>(null)
 
   // Состояние меняется только в колбэке ответа, не в теле эффекта.
+  const [origin, setOrigin] = useState<Origin>('all')
   const request = useRef(0)
   const moving = useRef(new Set<number>())
   const load = useCallback((fresh = false) => {
@@ -259,16 +261,16 @@ export default function PipelineClient() {
   const filter: BoardFilter = useMemo(() => ({
     ...PRESETS.find(p => p.key === preset)?.f,
     ...(preset === 'mine' ? { mine: board?.me ?? { uuid: null, amoId: null } } : {}),
-    ...extra,
+    ...extra, origin,
     created: period ? periodRange(period, now) : null,
     q,
-  }), [preset, extra, q, period, board, now])
+  }), [preset, extra, q, period, board, now, origin])
   // «Успешные» и «Нереализованные» — как в amo: только закрытые, без колонок открытых этапов.
   // Счётчики в фильтре, как в amo: сколько сделок даст набор и сколько у каждого ответственного
   // при остальных условиях — так РОП видит «без задач» и «просрочено» по каждому менеджеру.
   const presetCounts = useMemo(() => new Map(PRESETS.map(p => [p.key, all.filter(c => matchCard(c, {
-    ...p.f, ...(p.key === 'mine' ? { mine: board?.me ?? { uuid: null, amoId: null } } : {}),
-  }, now)).length])), [all, board, now])
+    ...p.f, origin, ...(p.key === 'mine' ? { mine: board?.me ?? { uuid: null, amoId: null } } : {}),
+  }, now)).length])), [all, board, now, origin])
   const respCounts = useMemo(() => {
     const m = new Map<string, number>((board?.people ?? []).map(p => [p, 0]))
     for (const c of all) if (c.responsible && matchCard(c, { ...filter, responsibles: [] }, now)) m.set(c.responsible, (m.get(c.responsible) ?? 0) + 1)
@@ -303,7 +305,7 @@ export default function PipelineClient() {
     taskFocus ? [TASK_LABEL[taskFocus], TASK_SHORT[taskFocus]] : null,
     extra.priceFrom != null || extra.priceTo != null ? [`Бюджет ${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'}`, `${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'} ₽`] : null,
   ].filter(Boolean) as [string, string][])
-  const reset = () => { setPreset('all'); setExtra({}); setQ(''); setPeriod(''); setTagQ('') }
+  const reset = () => { setOrigin('all'); setPreset('all'); setExtra({}); setQ(''); setPeriod(''); setTagQ('') }
   const toggle = (k: 'tags' | 'sources' | 'products', v: string) =>
     setExtra(e => { const cur: string[] = e[k] ?? []; return { ...e, [k]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] } })
 
@@ -324,7 +326,7 @@ export default function PipelineClient() {
             <input value={q} onChange={e => setQ(e.target.value)} onFocus={() => setOpen(true)}
               placeholder={chips.length ? '' : 'Поиск и фильтр'}
               className="w-0 min-w-[16px] flex-1 md:min-w-[40px] bg-transparent text-[13px] outline-none placeholder:text-[var(--mg-label3)]" />
-            {(chips.length > 0 || q) && <button onClick={e => { e.stopPropagation(); reset() }} className="flex-none text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-label)]">сбросить</button>}
+            {(chips.length > 0 || q || origin !== 'all') && <button onClick={e => { e.stopPropagation(); reset() }} className="flex-none text-[12px] text-[var(--mg-label3)] hover:text-[var(--mg-label)]">сбросить</button>}
           </div>
           {open && board && (
             <div className="crm-in absolute left-0 top-10 z-40 flex max-h-[calc(100vh-130px)] w-[1040px] max-w-[96vw] flex-col rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] shadow-[0_12px_32px_rgba(0,0,0,.12)]">
@@ -426,10 +428,11 @@ export default function PipelineClient() {
           className="ml-auto h-9 whitespace-nowrap rounded-[8px] border border-[var(--mg-blue)] bg-[var(--mg-blue)] px-2.5 text-[13px] font-semibold text-white hover:bg-[#184f9f] disabled:opacity-40 lg:ml-0">+ Новая сделка</button>
       </div>
 
-      {board && !filter.status && (
+      {board && (
         <div role="group" aria-label="Быстрые фильтры по задачам" className="flex flex-none flex-wrap items-center gap-1.5 border-b border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-1.5 md:px-4">
-          <span className="mr-1 text-[12px] text-[var(--mg-label2)]">Задачи</span>
-          {QUICK_TASKS.map(({ key, label, tone }) => (
+          <OriginFilter value={origin} onChange={v => { revealTaskMatches.current = true; setOrigin(v) }} />
+          {!filter.status && <span className="mr-1 text-[12px] text-[var(--mg-label2)]">Задачи</span>}
+          {!filter.status && QUICK_TASKS.map(({ key, label, tone }) => (
             <button type="button" key={key} aria-pressed={taskFocus === key}
               onClick={() => {
                 revealTaskMatches.current = taskFocus !== key
