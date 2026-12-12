@@ -17,12 +17,13 @@ export const dynamic = 'force-dynamic'
 
 const ROLES = ['admin', 'ceo', 'buyer'] as const
 const STATES: SupplyState[] = ['not_ordered', 'ordered', 'in_stock']
-// Колонки канбана закупок, в которых материал ещё не пришёл (вместе со старыми
-// значениями, которые канбан сам сводит к этим колонкам).
+// Открытые этапы закупки, включая старые значения. Готовность поставщика
+// подтверждает только paid_ready; факт оплаты и складской приход — отдельно.
 const OPEN_PO = ['invoice_received', 'sent_to_payment', 'paid_ready', 'pending_approval', 'waiting_payment', 'partially_paid', 'paid', 'in_transit']
 const PO_LABEL: Record<string, string> = {
-  invoice_received: 'Счёт получен', sent_to_payment: 'На оплате', paid_ready: 'Оплачен / к забору',
-  pending_approval: 'Счёт получен', waiting_payment: 'На оплате', partially_paid: 'На оплате', paid: 'Оплачен / к забору', in_transit: 'В пути',
+  invoice_received: 'Счёт получен', sent_to_payment: 'Оплата / ждём готовности', paid_ready: 'Готов к забору',
+  pending_approval: 'Счёт получен', waiting_payment: 'Оплата / ждём готовности',
+  partially_paid: 'Оплата / ждём готовности', paid: 'Оплата / ждём готовности', in_transit: 'В пути',
 }
 
 export async function GET(req: NextRequest) {
