@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { fmtDue, kindLabel, nextTask, quickDue, type DealTask } from '@/lib/crm/dealTasks'
+import { useCallback, useEffect, useId, useState } from 'react'
+import { fmtDue, kindLabel, nextTask, parseMoscowDateTimeInput, quickDue, toMoscowDateTimeInput, type DealTask } from '@/lib/crm/dealTasks'
 import { defaultNextStep, NextStepPicker, type NextStepValue } from '@/app/crm/NextStepPicker'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
 import { loadJson } from '@/lib/toast'
@@ -13,7 +13,9 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
 }) {
   const [tasks, setTasks] = useState<DealTask[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [mode, setMode] = useState<'view' | 'done' | 'plan'>(startMode)
+  const [mode, setMode] = useState<'view' | 'done' | 'plan' | 'reschedule'>(startMode)
+  const [customDue, setCustomDue] = useState('')
+  const customDueId = useId()
   const [result, setResult] = useState('')
   const [next, setNext] = useState<NextStepValue>(defaultNextStep)
   const [busy, setBusy] = useState(false)
@@ -50,7 +52,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
       <div className="flex items-center justify-between gap-3">
         <p className="text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">Следующий шаг</p>
         {current && mode === 'view' && (
-          <button onClick={() => setMode('plan')} className="text-[12px] text-[var(--mg-label2)] hover:text-[var(--mg-label)]">+ ещё дело</button>
+          <button disabled={busy} onClick={() => setMode('plan')} className="text-[12px] text-[var(--mg-label2)] hover:text-[var(--mg-label)]">+ ещё дело</button>
         )}
       </div>
 
@@ -64,7 +66,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
         </div>
       )}
 
-      {current && mode === 'view' && (
+      {current && (mode === 'view' || mode === 'reschedule') && (
         <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 ${late ? 'border-[var(--mg-redBg)] bg-[var(--mg-redBg)]' : 'border-[var(--mg-separator)] bg-[var(--mg-surface2)]'}`}>
           <div className="min-w-[170px] flex-1">
             <p className="text-[14px] font-medium text-[var(--mg-label)]">{current.title}</p>
@@ -72,13 +74,43 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
               {late ? 'просрочено · ' : ''}{fmtDue(current.due_at, now)}{current.assignee_name ? ` · ${current.assignee_name}` : ''}
             </p>
           </div>
-          <button onClick={() => setMode('done')} className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)]">Выполнено</button>
-          <select value="" disabled={busy} onChange={e => { const at = e.target.value; if (at) run(() => call(`/api/crm/tasks/${current.id}`, 'PATCH', { due_at: at })) }}
-            className="h-8 rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-2 text-[13px]">
-            <option value="">Перенести…</option>
-            {quickDue(now).map(q => <option key={q.label} value={q.at}>{q.label}</option>)}
-          </select>
+          {mode === 'view' && <>
+            <button type="button" disabled={busy} onClick={() => setMode('done')} className="rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">Выполнено</button>
+            <select aria-label="Перенести следующий шаг" value="" disabled={busy} onChange={e => {
+              const at = e.target.value
+              if (at === 'custom') {
+                setErr(null)
+                setCustomDue(toMoscowDateTimeInput(current.due_at))
+                setMode('reschedule')
+              } else if (at) {
+                run(() => call(`/api/crm/tasks/${current.id}`, 'PATCH', { due_at: at }))
+              }
+            }} className="h-8 rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-2 text-[13px]">
+              <option value="">Перенести…</option>
+              {quickDue(now).map(q => <option key={q.label} value={q.at}>{q.label}</option>)}
+              <option value="custom">Выбрать дату и время…</option>
+            </select>
+          </>}
         </div>
+      )}
+
+      {mode === 'reschedule' && current && (
+        <form className="space-y-2 rounded-lg border border-[var(--mg-separator)] px-3 py-3" onSubmit={e => {
+          e.preventDefault()
+          if (busy) return
+          const due = parseMoscowDateTimeInput(customDue)
+          if (!due.ok) { setErr(due.error); return }
+          run(() => call(`/api/crm/tasks/${current.id}`, 'PATCH', { due_at: due.at }))
+        }}>
+          <label htmlFor={customDueId} className="block text-[13px] font-medium">Дата и время (МСК)</label>
+          <input id={customDueId} type="datetime-local" autoFocus required value={customDue} disabled={busy}
+            onChange={e => { setCustomDue(e.target.value); setErr(null) }}
+            className="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[16px] sm:text-[13px]" />
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-[var(--mg-tint)] px-3 py-1.5 text-[13px] font-semibold text-[var(--mg-onTint)] disabled:opacity-40">{busy ? 'Сохраняю…' : 'Перенести'}</button>
+            <button type="button" disabled={busy} onClick={() => { setErr(null); setMode('view') }} className="min-h-11 px-2 text-[13px] text-[var(--mg-label3)]">Отмена</button>
+          </div>
+        </form>
       )}
 
       {mode === 'done' && current && (
@@ -109,7 +141,7 @@ export default function DealTasks({ dealId, closed, onChanged, startMode = 'view
         </div>
       )}
 
-      {err && tasks !== null && <p className="text-[12.5px] text-[var(--mg-red)]">{err}</p>}
+      {err && tasks !== null && <p role="alert" className="text-[12.5px] text-[var(--mg-red)]">{err}</p>}
 
       {/* В CRM «что уже сделано» свёрнуто списком под кнопкой — на виду только следующий шаг. */}
       {done.length > 0 && doneCollapsed && (

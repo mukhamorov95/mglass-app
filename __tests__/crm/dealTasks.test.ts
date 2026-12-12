@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dueState, fmtDue, nextTask, parseTask, quickDue } from '@/lib/crm/dealTasks'
+import { dueState, fmtDue, nextTask, parseMoscowDateTimeInput, parseTask, quickDue, toMoscowDateTimeInput } from '@/lib/crm/dealTasks'
 
 const NOW = Date.parse('2026-12-07T09:00:00+03:00')
 
@@ -51,5 +51,19 @@ describe('fmtDue', () => {
     expect(fmtDue('2026-12-07T12:00:00Z', NOW)).toBe('сегодня 15:00')
     expect(fmtDue('2026-12-08T07:00:00Z', NOW)).toBe('завтра 10:00')
     expect(fmtDue('2026-12-12T07:00:00Z', NOW)).toMatch(/^12\.12 10:00$/)
+  })
+})
+
+describe('точный перенос в московском времени', () => {
+  it('показывает местную дату при пересечении полуночи и пишет время в UTC', () => {
+    const input = toMoscowDateTimeInput('2026-12-07T22:25:00.000Z')
+    expect(input).toBe('2026-12-08T01:25')
+    expect(parseMoscowDateTimeInput(input, NOW)).toEqual({ ok: true, at: '2026-12-07T22:25:00.000Z' })
+  })
+
+  it('не принимает пустую, невозможную или выходящую за допустимый диапазон дату', () => {
+    for (const input of ['', '2026-12-08', '2026-02-30T12:30', '2026-12-08T24:00', '2028-01-10T10:00']) {
+      expect(parseMoscowDateTimeInput(input, NOW).ok, input).toBe(false)
+    }
   })
 })
