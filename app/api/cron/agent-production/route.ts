@@ -105,16 +105,18 @@ export async function GET(req: Request) {
     const lateSplit = `до 3 дн — ${overdueB2b.filter(o => o.lateDays <= 3).length}, 4–14 дн — ${overdueB2b.filter(o => o.lateDays > 3 && o.lateDays <= 14).length}, больше 14 дн — ${overdueB2b.filter(o => o.lateDays > 14).length}`
 
     // Розница (orders) — реальные статусы конечного автомата
-    const { data: retail } = await supabase
+    const { data: retail, error: retailError } = await supabase
       .from('orders').select('id, status').in('status', ['in_work', 'approved'])
+    if (retailError) throw retailError
     const retailInWork  = (retail ?? []).filter(o => o.status === 'in_work').length
     const retailWaiting = (retail ?? []).filter(o => o.status === 'approved').length
 
     // Новые заказы за 24ч
-    const { data: newOrders } = await supabase
+    const { data: newOrders, error: newError } = await supabase
       .from('orders')
       .select('id, total_sale_price, status')
       .gte('created_at', since.toISOString())
+    if (newError) throw newError
     const newToday   = newOrders?.length ?? 0
     const newRevenue = newOrders?.reduce((s, o) => s + (o.total_sale_price ?? 0), 0) ?? 0
 
@@ -191,7 +193,8 @@ export async function GET(req: Request) {
       `${statusLine} · новых ${newToday}`,
       { inShop: shopOrderIds.length, overdue: overdueB2b.length, problem: problemCount, doneToday })
 
-    await finishRun('production', statusLine)
+    const oldest = overdueB2b.slice(0, 3).map(o => (o.custom_number?.trim() || '#' + o.id) + ' (' + o.lateDays + ' дн.)')
+    await finishRun('production', statusLine + (oldest.length ? ' · Сверить отгрузку ' + oldest.join(', ') : ''))
     return NextResponse.json({ ok: true, inShop: shopOrderIds.length, overdue: overdueB2b.length, problem: problemCount })
 
   } catch (err) {

@@ -2,12 +2,12 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AGENTS, KIND_LABEL, missingLinks } from '@/lib/agents/registry'
+import { OWNER_AGENTS, KIND_LABEL, missingLinks } from '@/lib/agents/registry'
 import type { AgentCard } from '@/lib/agents/load'
 import { STATE_STYLE } from './stateStyle'
 import Automations from './Automations'
 
-const filters = ['Все', 'Требуют внимания', 'Активность сегодня', 'Ждут вызова', 'Выключены'] as const
+const filters = ['Все', 'Требуют внимания', 'Активность сегодня'] as const
 const priority = { error: 0, stale: 1, unknown: 2, ok: 3, idle: 4, off: 5 }
 const dateTime = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
@@ -58,16 +58,15 @@ export default function AgentsPage() {
     }
   }, [load])
 
-  const rows = AGENTS.map(def => {
+  const rows = OWNER_AGENTS.map(def => {
     const card = cards[def.key]
     const state = card?.status.state ?? 'unknown'
     const gaps = missingLinks(def.formula)
     const matches = {
       'Все': true,
-      'Требуют внимания': priority[state] < 3 || gaps.length > 0,
-      'Активность сегодня': card?.todayCount > 0,
-      'Ждут вызова': state === 'idle',
-      'Выключены': state === 'off',
+      'Требуют внимания': priority[state] < 3 || gaps.length > 0 || (card?.pending ?? 0) > 0,
+      'Активность сегодня': card?.todayCount > 0 || !!card?.drafts || !!card?.ranToday,
+
     }
     return { def, card, state, gaps, matches }
   })
@@ -112,19 +111,22 @@ export default function AgentsPage() {
             <Link key={def.key} href={`/admin/agents/${def.key}`} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm hover:border-slate-400 [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-semibold">{def.emoji} {def.name}</h2>
-                {updated && <span className={`rounded-full px-2 py-1 text-xs ${STATE_STYLE[state].badge}`}>{state === 'ok' ? 'В норме' : state === 'stale' ? 'Нет свежего отчёта' : STATE_STYLE[state].label}</span>}
+                {updated && <span className={`rounded-full px-2 py-1 text-xs ${STATE_STYLE[state].badge}`}>{state === 'off' && def.key === 'ivan' ? 'Автоответы отключены' : state === 'ok' ? 'В норме' : state === 'stale' ? 'Нет свежего отчёта' : STATE_STYLE[state].label}</span>}
               </div>
               <p className="text-slate-600">{def.role}</p>
-              <p className="text-xs text-slate-600">{KIND_LABEL[def.kind]} {def.writesOutside && <strong className="text-amber-800"> · Пишет наружу</strong>}</p>
+              <p className="text-xs text-slate-600">{KIND_LABEL[def.kind]} {def.writesOutside && state !== 'off' && <strong className="text-amber-800"> · Пишет наружу</strong>}</p>
               {card && <>
                 <p className={state === 'error' ? 'text-red-700' : 'text-slate-700'}>{card.status.reason}</p>
-                {card.lastAction && <p className="line-clamp-2">Последнее действие · {card.lastAction}</p>}
+                 {card.pending !== undefined && <p className="font-semibold text-blue-800">{card.pending === null ? 'Очередь недоступна' : 'Ждут решения · ' + card.pending}</p>}
+                {card.drafts !== undefined && <p>Черновиков сегодня · {card.drafts ?? 'нет данных'}</p>}
+                {card.lastAction && def.key !== 'ivan' && <p className="line-clamp-2">Последнее действие · {card.lastAction}</p>}
                 {card.plan && <p className="line-clamp-2">План · {card.plan}</p>}
                 {card.nextRun && state !== 'off' && <p>По расписанию · {card.nextRun}</p>}
               </>}
               {gaps.length > 0 && <p className="text-red-700">Не заполнено · {gaps.map(g => ({ model: 'модель', instruction: 'инструкция', tools: 'инструменты', loop: 'цикл', memory: 'память', check: 'проверка' }[g])).join(', ')}</p>}
               <div className="mt-auto flex flex-wrap justify-between gap-2 border-t pt-3 text-xs">
-                {card && <span>{def.status === 'ivan' ? 'Ответов сегодня' : 'Записей сегодня'} · {card.todayCount}</span>}
+                {card && def.cronJob && <span>{card.ranToday ? 'Запуск сегодня' : 'Сегодня нет успешного запуска'}</span>}
+                {card && !def.cronJob && <span>{def.status === 'ivan' ? 'Ответов сегодня' : 'Записей сегодня'} · {card.todayCount}</span>}
                 <span className="text-blue-700">Карточка и история →</span>
               </div>
             </Link>
