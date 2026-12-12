@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
 
   const body = (await req.json().catch(() => null)) as AvitoWebhook | null
   const v = body?.payload?.value
-  if (!v?.chat_id || body?.payload?.type !== 'message') {
+  if (!v?.chat_id || v.type === 'system' || v.type === 'deleted' || v.author_id === 0 || body?.payload?.type !== 'message') {
     return NextResponse.json({ ok: true, skipped: true })
   }
   // Исходящее в этом чате: либо эхо самого Ивана, либо менеджер написал клиенту
@@ -87,7 +87,9 @@ export async function POST(req: NextRequest) {
   // сегодня вебхук просто выходил на таком сообщении и не знал, что в чате уже
   // работает человек — бот продолжал отвечать клиенту параллельно с менеджером.
   if (outgoing) {
-    const outText = (v.content?.text ?? '').trim()
+    const outText = (v.content?.text ?? '').trim() || '📎 вложение (' + (v.type || 'файл') + ')'
+    const { data: dispatch } = await service.from('avito_sales_dispatch').select('body')
+      .eq('segment','b2c').eq('chat_id',v.chat_id).eq('body',outText).limit(1).maybeSingle()
     const { data: outLeadRows } = await service.from('crm_leads')
       .select('id, bot_muted').eq('avito_chat_id', v.chat_id).order('id').limit(1)
     const outLead = (outLeadRows?.[0] ?? null) as { id: number; bot_muted: boolean | null } | null
@@ -103,6 +105,10 @@ export async function POST(req: NextRequest) {
     const mgrTexts = texts.filter(t => t.startsWith('МЕНЕДЖЕР: ')).map(t => t.slice(10))
     if (isOwnBotEcho(outText, botTexts)) return NextResponse.json({ ok: true, echo: true })
 
+    if (dispatch) {
+      await service.from('crm_lead_events').insert({ lead_id: outLead.id, kind: 'message', author: 'AI', text: 'БОТ: ' + outText })
+      return NextResponse.json({ok:true,echo:true})
+    }
     const alreadyLogged = isOwnBotEcho(outText, mgrTexts)
     if (!alreadyLogged) {
       await service.from('crm_lead_events').insert({

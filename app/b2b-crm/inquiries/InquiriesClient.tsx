@@ -289,6 +289,9 @@ export default function InquiriesClient() {
                   )}
                   {i.request && <p className="text-[13px] text-[#111110] mt-2 whitespace-pre-line line-clamp-4">{i.request}</p>}
 
+                  {!!i.messages?.length && <details className="my-2 text-sm"><summary className="cursor-pointer">Переписка Авито · {i.messages.length}</summary>
+                    {i.messages.map((m,n)=><p key={n} className="mt-2 whitespace-pre-wrap break-words"><b>{m.direction==='in'?'Клиент':'GLASMEN'}</b> · {new Date(m.sent_at).toLocaleString('ru-RU')}<br/>{m.body}</p>)}
+                  </details>}
                   {i.ivan_quote_id && <Link href={`/b2b-quotes/${i.ivan_quote_id}/kp`} className="text-sm underline">Смета Ивана · открыть черновик КП №{i.ivan_quote_id}</Link>}
                   {!!i.ivan_questions?.length && <div className="mt-2 text-sm">
                     <p>Иван уточняет: {i.ivan_questions.join(' ')}</p>

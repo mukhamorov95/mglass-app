@@ -33,8 +33,8 @@ export function parseAvitoEvent(body: AvitoWebhookBody | null, ownUserId: number
   if (!v.chat_id || typeof v.chat_id !== 'string') return { kind: 'skip', reason: 'нет чата' }
   if (v.user_id !== ownUserId) return { kind: 'skip', reason: 'чужой аккаунт' }
   if (v.chat_type && v.chat_type !== 'u2i') return { kind: 'skip', reason: 'не чат по объявлению' }
-  if (v.author_id == null || v.author_id === 0) return { kind: 'skip', reason: 'системное сообщение' }
-  const text = (v.content?.text ?? '').trim().slice(0, 2000)
+  if (v.type === 'system' || v.type === 'deleted' || v.author_id == null || v.author_id === 0) return { kind: 'skip', reason: 'системное сообщение' }
+  const text = (v.content?.text ?? '').trim().slice(0, 2000) || (v.type && v.type !== 'text' ? '[' + v.type + ']' : '')
   const msgId = v.id || `${v.chat_id}|${v.created ?? ''}|${text.slice(0, 80)}`
   const at = typeof v.created === 'number' ? new Date(v.created * 1000).toISOString() : new Date().toISOString()
   return {

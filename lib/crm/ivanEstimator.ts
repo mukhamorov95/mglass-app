@@ -36,8 +36,8 @@ export function inquiryText(events: QualEvent[]) {
 }
 
 export function ivanRoute(flags: LeadFlags, text: string) {
-  const retail = /под ключ|с монтажом|включая монтаж/i.test(text.replace(/(?:не (?:нужен |надо )?|без )под ключ/gi, ''))
-  if (!flags.price_asked && !/рассчита|посчита|сколько стоит|нуж[енаны]+.*(?:цен|смет)|запрос.*(?:цен|кп)/i.test(text)) return null
+  const retail = /под ключ|с установкой|с монтажом|включая монтаж/i.test(text.replace(/(?:не (?:нужен |надо )?|без )под ключ/gi, ''))
+  if (!flags.price_asked && !/цен[ауые]|стоимость|рассчита|посчита|сколько стоит|нуж[енаны]+.*(?:цен|смет)|запрос.*(?:цен|кп)/i.test(text)) return null
   if (retail) return 'b2c'
   if (/оптом|оптов|для производства|прямой b2b|детали по размерам/i.test(text)) return 'b2b'
   if (flags.b2b) return /стекл|раскро|детал|закал|резк/i.test(text) ? 'b2b' : null
@@ -80,11 +80,13 @@ export async function routeQualification(db: SupabaseClient, contactId: number) 
   }
   const text = inquiryText(events.data ?? [])
   const flags = qualificationFlags(q.flags ?? {}, q, text)
+  if (/перегород|душев/i.test(text)) flags.product = true
+  if (/\d{3,4}\s*[/х×x]\s*\d{3,4}/iu.test(text)) flags.sizes = true
   const channel = ivanRoute(flags,text)
   if (!text || !channel) return finish(flags.price_asked ? 'Что нужно рассчитать: поставку от производства или заказ MGlass для частного клиента?' : q.draft || 'Какое изделие нужно рассчитать?')
   if (channel === 'b2c') {
     if (!flags.product || !flags.sizes) return finish(!flags.product ? 'Какое изделие нужно рассчитать?' : 'Какие ширина и высота изделия?')
-    if (!flags.address_known && !/самовывоз/i.test(text)) return finish('Предусмотрен самовывоз или доставка и монтаж? Если нужен выезд, укажите адрес.')
+    if (!flags.address_known && !/самовывоз|[а-яё]+ (?:проезд|проспект|шоссе|переулок)/iu.test(text)) return finish('Предусмотрен самовывоз или доставка и монтаж? Если нужен выезд, укажите адрес.')
   }
   const target = await db.rpc('ivan_target',{p_contact:contactId,p_at:q.based_on_at,p_channel:channel,p_text:text})
   if (target.error) throw new Error(target.error.message)

@@ -125,6 +125,13 @@ export async function saveDealSmeta(svc: SupabaseClient, dealId: number, input: 
     },
   }).select(ESTIMATE_COLS).single()
   if (error) throw new Error(error.message)
+  // The intake "missing" list is not the final calculation. Only a complete result may be sent.
+  if (!missing.length && saved?.estimated_at && saved?.price_target > 0) {
+    const marked = await svc.from('avito_estimate_ready').upsert({
+      estimate_id:saved.id, estimated_at:saved.estimated_at, amount:saved.price_target,
+    })
+    if (marked.error) console.error('[avito] sales confirmation failed',saved.id)
+  }
   const kp = proposal ? { id: Number((saved as { kp_id: number }).kp_id), number: String(proposal.number) } : null
   return { estimate: saved, smeta: { ...out, missing }, kp }
 }
