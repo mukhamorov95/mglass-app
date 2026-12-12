@@ -1,3 +1,5 @@
+import { WorkReading } from "@/components/WorkReading";
+import { readingSchema } from "@/lib/seo";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { Faq, LandingCard, LeadSection, Table, Proof } from "@/components/blocks";
@@ -7,7 +9,7 @@ import { getLanding } from "@/content/landings";
 import { OBJECTS, getObject, type ObjPhoto } from "@/content/objects";
 import { breadcrumbSchema, faqSchema, pageMetadata } from "@/lib/seo";
 import { outbound } from "@/lib/outbound";
-import { SITE, abs } from "@/lib/site";
+import { SITE } from "@/lib/site";
 
 export const dynamicParams = false;
 
@@ -43,18 +45,7 @@ export default async function ObjectPage({ params }: { params: Promise<{ slug: s
     { name: o.h1, path },
   ];
   const related = o.related.map(getLanding).filter((x): x is NonNullable<typeof x> => Boolean(x));
-  const article = {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline: o.h1,
-    description: o.description,
-    datePublished: o.published,
-    inLanguage: "ru-RU",
-    mainEntityOfPage: abs(path),
-    image: o.photos.map((p) => abs(p.img.src)),
-    author: { "@id": `${SITE.url}/#organization` },
-    publisher: { "@id": `${SITE.url}/#organization` },
-  };
+  const article = readingSchema(path, o.h1, o.description, o.photos.map(p => ({src: p.img.src, alt: p.alt})), o.published);
 
   return (
     <>
@@ -185,6 +176,7 @@ export default async function ObjectPage({ params }: { params: Promise<{ slug: s
 
       <Faq items={o.faq} />
 
+      <WorkReading work={slug} />
       {related.length > 0 && (
         <section className="py-10 sm:py-14">
           <Container>

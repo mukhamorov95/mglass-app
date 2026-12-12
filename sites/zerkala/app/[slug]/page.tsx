@@ -5,7 +5,7 @@ import { BLOCKS, Faq, Gallery, Highlights, LandingCard, LeadSection, PriceFrom, 
 import { Breadcrumbs, ButtonLink, Container, JsonLd } from "@/components/ui";
 import { LANDINGS, getLanding } from "@/content/landings";
 import { ObjectCard, objectGridClass } from "@/components/ObjectCard";
-import { OBJECTS } from "@/content/objects";
+import { WORK_PREVIEWS } from "@/content/work-previews";
 import { PHOTOS } from "@/content/photos";
 import { questionsForLanding } from "@/content/questions";
 import { CLUSTERS } from "@/content/types";
@@ -103,12 +103,12 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
       })}
 
       <Gallery keys={l.gallery} />
-      {OBJECTS.some((o) => o.related.includes(l.slug)) && (
+      {WORK_PREVIEWS.some((o) => o.related.includes(l.slug)) && (
         <section className="py-10 sm:py-14">
           <Container>
             <h2 className="mb-6 text-2xl font-semibold tracking-tight sm:text-3xl">Объекты с размерами и ценами</h2>
-            <div className={objectGridClass(OBJECTS.filter((o) => o.related.includes(l.slug)).length)}>
-              {OBJECTS.filter((o) => o.related.includes(l.slug)).map((o) => (
+            <div className={objectGridClass(WORK_PREVIEWS.filter((o) => o.related.includes(l.slug)).length)}>
+              {WORK_PREVIEWS.filter((o) => o.related.includes(l.slug)).map((o) => (
                 <ObjectCard key={o.slug} o={o} />
               ))}
             </div>

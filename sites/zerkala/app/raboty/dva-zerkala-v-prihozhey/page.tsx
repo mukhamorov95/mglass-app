@@ -1,3 +1,5 @@
+import { WorkReading } from "@/components/WorkReading";
+import { readingSchema } from "@/lib/seo";
 import type { Metadata } from "next";
 import { JsonLd } from "@/components/ui";
 import { breadcrumbSchema } from "@/lib/seo";
@@ -45,6 +47,7 @@ export default function ProjectStory() {
 ])} />
 <div className="crumb wrap">
 <a href="https://www.mglass-zerkala.ru">Зеркала на заказ</a> / <a href="https://www.mglass-zerkala.ru/raboty">Наши работы</a> / Два зеркала в полный рост для одной прихожей</div>
+<JsonLd data={readingSchema("/raboty/dva-zerkala-v-prihozhey", "Два зеркала в полный рост для одной прихожей", "Одно зеркало отражает входную дверь. Второе вписано в узкий простенок между проходами.", photos, "2026-12-10")} />
 <article>
 <section className="hero">
 <div className="intro">
@@ -151,6 +154,8 @@ export default function ProjectStory() {
 </p>
 </section>
 </div>
+<p><a href="/zerkala-v-prihozhuyu">Зеркала в прихожую</a> · <a href="/zerkala-v-polnyj-rost">Зеркала в полный рост</a> · <a href="/ustanovka-zerkal">Установка зеркал</a></p>
+<WorkReading work="dva-zerkala-v-prihozhey" />
 </article>
 </div>);
 }
