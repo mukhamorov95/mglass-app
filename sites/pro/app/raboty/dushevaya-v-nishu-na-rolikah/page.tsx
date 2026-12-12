@@ -1,3 +1,4 @@
+import { ArticleData, Related } from "@/components/Reading";
 import type { Metadata } from "next";
 import StoryGallery from "./StoryGallery";
 import "./story.css";
@@ -36,6 +37,7 @@ export default function ProjectStory() {
   return (<div className="project-story">
 <div className="crumb wrap">
 <a href="https://mglass.pro">Душевые на заказ</a> / <a href="https://mglass.pro/raboty">Наши работы</a> / Раздвижная душевая дверь на роликах для ниши 1183 мм по замеру</div>
+<ArticleData id="roll" />
 <article>
 <section className="hero">
 <div className="intro">
@@ -165,5 +167,6 @@ export default function ProjectStory() {
 </section>
 </div>
 </article>
+<Related ids={["door","width"]} />
 </div>);
 }

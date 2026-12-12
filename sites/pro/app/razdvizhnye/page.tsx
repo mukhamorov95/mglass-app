@@ -1,3 +1,4 @@
+import { Related } from "@/components/Reading";
 import Image from "next/image";
 import { Faq, PriceFrom, QuizSection, Steps } from "@/components/blocks";
 import { MessengerRow } from "@/components/Messengers";
@@ -113,6 +114,7 @@ export default function SlidingPage() {
         </Container>
       </section>
 
+      <Related ids={["roll","corner","width","door"]}/>
       <Faq items={FAQ} />
       <QuizSection title="Закажите раздвижную перегородку в MGLASS" sub="Москва и область, монтаж под ключ: замер засчитываем в заказ. Бесплатный 3D-проект" kind="niche" opening="sliding" />
     </>
