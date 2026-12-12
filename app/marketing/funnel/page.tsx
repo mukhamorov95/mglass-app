@@ -70,20 +70,20 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
       ],
     },
     {
-      title: 'Заявки в CRM',
+      title: 'Заявки в amoCRM',
       value: num(f.crm),
       lines: [`с рекламы по меткам ${num(f.crmPaid)}`, unitCost(f.spend, f.crmPaid) !== null ? `${rub(unitCost(f.spend, f.crmPaid))} за заявку с рекламы` : 'цена заявки — когда будут расход и заявки с меткой'],
     },
     {
-      title: 'Итог по заявкам',
+      title: 'Этапы в amoCRM',
       value: `${num(f.won)} успешно`,
-      lines: [`провал ${num(f.lost)} · в работе ${num(f.open)}`, `с рекламы: замер ${num(f.paidMeasure)} · оплата ${num(f.paidDeal)} · провал ${num(f.paidLost)}`, 'статус — на момент ночного сбора'],
+      lines: [`провал ${num(f.lost)} · в работе ${num(f.open)}`, `с рекламы: замер ${num(f.paidMeasure)} · производство / успешно ${num(f.paidDeal)} · провал ${num(f.paidLost)}`, 'статус — на момент ночного сбора'],
     },
   ]
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-6">
-      <MarketingTabs active="/marketing/funnel" sub="Сквозная аналитика: расход → визиты → обращения на сайте → заявки в CRM → итог" />
+      <MarketingTabs active="/marketing/funnel" sub="Сквозная аналитика: расход → визиты → обращения на сайте → заявки и этапы в amoCRM" />
 
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
         {SITES.map((x) => (
@@ -130,6 +130,10 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
+      <p className="mb-3 text-sm text-[#706f6b]">
+        Здесь только заявки и этапы из amoCRM. Заявки, записанные только в M‑Glass App, и фактические оплаты в этот отчёт не входят.
+      </p>
+
       <section className="grid gap-2 lg:grid-cols-5">
         {steps.map((st, i) => (
           <div key={st.title} className="relative rounded-xl border border-[#e4e4e0] bg-white p-4">
@@ -151,7 +155,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
           <h2 className="text-lg font-semibold text-[#111110]">Сколько стоит реклама: заявка и сделка</h2>
           <p className="mt-1 text-sm text-[#9a9a95]">
             Расход Директа за {span(period.from, period.to)} ÷ сколько пришло с рекламы. Заявки и сделки — по меткам рекламы в amoCRM, по дню создания
-            заявки; «дошла до замера» — сейчас на этапе «Замер назначен» или дальше, «сделка с оплатой» — сейчас в зоне «Производство» или «Успешно».
+            заявки. Для сделок считаются текущие этапы «Производство» или «Успешно», а не факт поступления денег.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-5">
             {adCosts(f).map((c) => (
@@ -165,7 +169,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
             ))}
           </div>
           <p className="mt-2 text-xs text-[#9a9a95]">
-            От заявки до оплаты проходит около 56 дней (медиана): в коротком окне «сделка с оплатой» отстаёт от расхода. Для вердикта по каналу берите 90 дней.
+            В коротком окне часть новых заявок ещё не успевает перейти на следующие этапы. Для сравнения каналов учитывайте возраст заявок.
           </p>
         </section>
       )}
@@ -261,7 +265,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
                 <th className="px-3 py-2 text-right font-normal">с рекламы</th>
                 <th className="px-3 py-2 text-right font-normal">Обращения</th>
                 <th className="px-3 py-2 text-right font-normal">с рекламы</th>
-                <th className="px-3 py-2 text-right font-normal">Заявки в CRM</th>
+                <th className="px-3 py-2 text-right font-normal">Заявки в amoCRM</th>
                 <th className="px-3 py-2 text-right font-normal">с рекламы</th>
                 <th className="px-3 py-2 text-right font-normal">₽ за заявку с рекламы</th>
                 <th className="px-3 py-2 text-right font-normal">Успешно</th>
@@ -297,7 +301,7 @@ export default async function FunnelPage({ searchParams }: { searchParams: Promi
       <p className="mt-6 text-xs text-[#9a9a95]">
         Визиты и обращения — Метрика, по последнему значимому источнику; «с рекламы» — источник «Реклама». Заявки — amoCRM по дню создания,
         «с рекламы» — по меткам формы (utm_medium cpc/cpm или yclid). Расход — Директ через Метрику, как в кабинете. Сбор каждую ночь в 05:40 МСК,
-        последние 35 дней пересчитываются. Деньги по оплатам — следующий этап, только владельцу и CFO.
+        последние 35 дней пересчитываются.
       </p>
     </div>
   )
