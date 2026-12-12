@@ -1,15 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { BrandReference } from './reference'
 
 export default function ReelReference({ reference }: { reference: BrandReference }) {
+  const titleId = useId()
   const [embedOpen, setEmbedOpen] = useState(false)
 
   return (
-    <section aria-labelledby="brand-reference-title" className="rounded-2xl border border-[#e5e5ea] bg-white p-5 sm:p-6">
+    <section aria-labelledby={titleId} className="rounded-2xl border border-[#e5e5ea] bg-white p-5 sm:p-6">
       <p className="text-xs font-semibold text-[#51515b]">Референс · {reference.source}{reference.handle ? ` · ${reference.handle}` : ''}</p>
-      <h2 id="brand-reference-title" className="mt-1 text-xl font-bold tracking-tight">{reference.title}</h2>
+      <h2 id={titleId} className="mt-1 text-xl font-bold tracking-tight">{reference.title}</h2>
       {reference.observation && (
         <p className="mt-1 max-w-prose text-sm leading-6 text-[#51515b]">{reference.observation}</p>
       )}

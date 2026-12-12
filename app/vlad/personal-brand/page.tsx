@@ -30,7 +30,10 @@ export default async function PersonalBrandPage() {
   // A shared layout can be reused on navigation; protect this RSC payload too.
   const user = await getSessionUser()
   if (user?.email !== 'admin@mglass.ru') redirect('/')
-  const reference = readBrandReference(process.env.PERSONAL_BRAND_REFERENCE_JSON)
+  const references = [
+    readBrandReference(process.env.PERSONAL_BRAND_REFERENCE_JSON),
+    readBrandReference(process.env.PERSONAL_BRAND_SECOND_REFERENCE_JSON),
+  ].filter(reference => reference !== null)
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 text-[#1c1c1e] sm:px-7 sm:py-9">
       <header>
@@ -41,7 +44,7 @@ export default async function PersonalBrandPage() {
         </p>
       </header>
 
-      {reference && <ReelReference reference={reference} />}
+      {references.map(reference => <ReelReference key={reference.url} reference={reference} />)}
 
       <section aria-labelledby="brand-workflow-title" className="rounded-2xl border border-[#e5e5ea] bg-white p-5 sm:p-6">
         <h2 id="brand-workflow-title" className="text-xl font-bold tracking-tight">Ты снимаешь, монтаж отдаёшь</h2>

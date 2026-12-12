@@ -22,6 +22,7 @@ describe('personal-brand entry', () => {
     vi.resetAllMocks()
     mocks.redirect.mockImplementation(() => { throw new Error('test redirect') })
     vi.stubEnv('PERSONAL_BRAND_REFERENCE_JSON', JSON.stringify(fixture))
+    vi.stubEnv('PERSONAL_BRAND_SECOND_REFERENCE_JSON', '')
   })
   afterEach(() => vi.unstubAllEnvs())
 
@@ -50,6 +51,19 @@ describe('personal-brand entry', () => {
     expect(html).toContain('noopener noreferrer')
     expect(html).not.toContain('<iframe')
     expect(html).not.toContain('embed/')
+  })
+
+  it('renders two separate references with distinct accessible headings', async () => {
+    mocks.pageUser.mockResolvedValue({ email: 'admin@mglass.ru' })
+    const secondUrl = 'https://www.instagram.com/reel/FixtureCode456/'
+    vi.stubEnv('PERSONAL_BRAND_SECOND_REFERENCE_JSON', JSON.stringify({
+      ...fixture, title: 'Второй пример', url: secondUrl,
+    }))
+    const html = renderToStaticMarkup(await PersonalBrandPage())
+    expect(html).toContain(EXAMPLE_REEL)
+    expect(html).toContain(secondUrl)
+    expect(new Set([...html.matchAll(/<h2 id="([^"]+)"/g)].map(match => match[1])).size).toBe(4)
+    expect(html).not.toContain('<iframe')
   })
 
   it('allows only Instagram reel URLs and drops all query, fragment and credential data', () => {
