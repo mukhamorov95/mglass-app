@@ -142,6 +142,19 @@ async function checkAvitoQueue(sb: SupabaseClient, now: Date): Promise<Verdict> 
   }
 }
 
+async function checkSiteLeadRecovery(sb: SupabaseClient): Promise<Verdict> {
+  const { count, data, error } = await sb.from('site_leads').select('id, created_at', { count: 'exact' })
+    .eq('crm_status', 'pending').order('created_at').limit(1)
+  if (error) throw new Error('Не удалось проверить очередь заявок')
+  if (!count) return { status: 'ok', detail: 'Новых заявок, ожидающих доставки в CRM, нет.' }
+  const oldest = data?.[0]
+  return {
+    status: 'warn',
+    detail: `Ожидают сделки, задачи или назначения: ${count}.${oldest ? ` Первая: №${oldest.id}, ${mskTime(oldest.created_at)} МСК.` : ''}`,
+    action: 'Проверить «Распределение клиентов» в списке кронов и дежурных менеджеров. Повтор восстановления не звонит клиенту.',
+  }
+}
+
 export type CronRunRow = {
   job: string; last_started_at: string | null; last_ok_at: string | null
   last_error: string | null; last_error_at: string | null
@@ -244,6 +257,7 @@ export async function runLiveChecks(sb: SupabaseClient, now = new Date()): Promi
     { id: 'book_montage', title: 'Книга «Монтажи»', run: checkMontageBook },
     { id: 'amocrm', title: 'AmoCRM', run: checkAmo },
     { id: 'avito_queue', title: 'Авито → AmoCRM', run: () => checkAvitoQueue(sb, now) },
+    { id: 'site_lead_recovery', title: 'Сайт → заявка и задача в CRM', run: () => checkSiteLeadRecovery(sb) },
     { id: 'owner_sql', title: 'SQL владельца', run: () => checkOwnerSql(sb) },
   ]
   const failed = (id: string, title: string, e: unknown): LiveCheck =>

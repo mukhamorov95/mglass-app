@@ -20,76 +20,63 @@ const LABELS: Record<string, string> = {
 export const isCallbackLead = (source: string) => source.startsWith('widget-')
 export const sourceLabel = (source: string) => LABELS[source] ?? `Сайт · ${source}`
 
-type Lead = { name: string; phone: string; source: string; comment?: string }
+type Lead = { phone: string; source: string }
+export type SiteCrmLink = { dealId: number; created: boolean; ready: boolean }
+const RETRY_DELAY = 5 * 60_000
+const RETRY_BATCH = 15
 
-export async function dealForLead(svc: SupabaseClient, lead: Lead): Promise<{ dealId: number; created: boolean } | null> {
-  const label = sourceLabel(lead.source)
-  const note = [`Заявка: ${label}`, lead.comment].filter(Boolean).join('\n')
-  const pk = phoneKey(lead.phone)
-  if (pk) {
-    const { data } = await svc.from('deals').select('id')
-      .eq('phone_key', pk).eq('system_of_record', 'app').is('archived_at', null).is('lost_at', null).is('won_at', null)
-      .order('updated_at', { ascending: false }).limit(1)
-    const id = Number((data ?? [])[0]?.id)
-    if (Number.isFinite(id) && id > 0) {
-      const { error } = await svc.from('deal_notes').insert({ deal_id: id, text: `Повторная заявка\n${note}`, author_name: label })
-      if (error) console.error('[configurator/lead] repeat note:', error.message)
-      if (isCallbackLead(lead.source)) {
-        const title = 'Перезвонить: клиент оставил номер на сайте'
-        const open = await svc.from('deal_tasks').select('id').eq('deal_id',id).eq('title',title).is('done_at',null).limit(1).maybeSingle()
-        if (open.error) throw open.error
-        if (!open.data) {
-          const task = await svc.from('deal_tasks').insert({deal_id:id,title,kind:'call',due_at:new Date().toISOString(),created_by_name:label})
-          if (task.error) throw task.error
-          await syncNextContact(svc,id)
-        }
-      }
-      return { dealId: id, created: false }
-    }
+export async function linkSiteLead(svc: SupabaseClient, leadId: number, lead: Lead): Promise<SiteCrmLink> {
+  const callback = isCallbackLead(lead.source)
+  const { data, error } = await svc.rpc('prepare_site_lead_crm', {
+    p_id: leadId,
+    p_phone_key: phoneKey(lead.phone),
+    p_stage: FIRST_STAGE,
+    p_label: sourceLabel(lead.source),
+    p_title: callback ? 'Просят перезвонить — заявка с сайта' : lead.source === 'site-pro' ? 'Заявка с mglass.pro' : 'Заявка с сайта',
+    p_task_title: callback ? 'Перезвонить: клиент оставил номер на сайте' : 'Связаться по заявке с сайта',
+  }).single()
+  if (error || !data) throw new Error('site_lead_link_pending', { cause: error })
+  const row = data as { deal_id: number; created: boolean; ready: boolean }
+  const link = { dealId: Number(row.deal_id), created: row.created, ready: row.ready }
+  if (link.ready) return link
+  try {
+    await assignSiteDeal(svc, link.dealId)
+    await syncNextContact(svc, link.dealId)
+    const result = await svc.rpc('finish_site_lead_crm', { p_id: leadId })
+    if (result.error) throw result.error
+    return { ...link, ready: result.data === true }
+  } catch {
+    // The atomic link survives. Retry CRM delivery without calling the client.
+    console.warn('[site lead] assignment pending', { leadId, dealId: link.dealId })
+    return link
   }
-
-  let contactId: number | null = null
-  if (pk) {
-    const { data: ch } = await svc.from('contact_channels').select('contact_id').in('kind', ['phone', 'whatsapp']).eq('value', pk).limit(1).maybeSingle()
-    contactId = (ch as { contact_id: number } | null)?.contact_id ?? null
-  }
-
-  const now = new Date().toISOString()
-  const { data, error } = await svc.from('deals').insert({
-    client_name: lead.name.trim(),
-    phone: lead.phone,
-    phone_key: pk,
-    title: isCallbackLead(lead.source) ? 'Просят перезвонить — заявка с сайта' : lead.source === 'site-pro' ? 'Заявка с mglass.pro' : 'Заявка с сайта',
-    tags: ['Сайт'],
-    source: 'site',
-    system_of_record: 'app',
-    segment: 'b2c',
-    contact_id: contactId,
-    stage: FIRST_STAGE,
-    stage_changed_at: now,
-    created_by_name: label,
-  }).select('id').single()
-  if (error || !data) {
-    console.error('[configurator/lead] deal insert:', error?.message)
-    return null
-  }
-  const id = Number(data.id)
-  // Правило 10.1: у новой сделки сразу есть следующий шаг — связаться сейчас.
-  const writes = await Promise.all([
-    svc.from('deal_notes').insert({ deal_id: id, text: note, author_name: label }),
-    svc.from('deal_tasks').insert({ deal_id: id, title: isCallbackLead(lead.source) ? 'Перезвонить: клиент оставил номер на сайте' : 'Связаться по заявке с сайта', kind: 'call', due_at: now, created_by_name: label }),
-  ])
-  for (const w of writes) if (w.error) console.error('[configurator/lead] deal extras:', w.error.message)
-  await syncNextContact(svc, id)
-  return { dealId: id, created: true }
 }
 
-export async function linkSiteLead(svc: SupabaseClient, leadId: number, lead: Lead) {
-  const deal = await dealForLead(svc, lead)
-  if (!deal) throw new Error('deal_not_created')
-  const { error } = await svc.from('site_leads').update({ deal_id: deal.dealId }).eq('id', leadId).select('id').single()
-  if (error) throw new Error('lead_not_linked')
-  try { await assignSiteDeal(svc, deal.dealId) }
-  catch { console.error('[configurator/lead] assignment pending', { dealId: deal.dealId }) }
-  return deal
+/** Only explicitly queued site submissions. A CRM retry never dispatches telephony. */
+export async function retrySiteLeads(svc: SupabaseClient, now = Date.now()) {
+  const { data, error } = await svc.from('site_leads').select('id,phone,source')
+    .eq('crm_status', 'pending').lte('crm_retry_at', new Date(now).toISOString())
+    .order('crm_retry_at').order('id').limit(RETRY_BATCH)
+  if (error) throw error
+  const report = { checked: 0, ready: 0, pending: 0, errors: 0 }
+  for (const lead of data ?? []) {
+    const id = Number(lead.id)
+    // Bounded recovery lease: a stuck request won't block the queue; RPCs
+    // are idempotent and repeat writes cannot recreate a deal/task.
+    const lease = await svc.from('site_leads')
+      .update({ crm_retry_at: new Date(now + RETRY_DELAY).toISOString() })
+      .eq('id', id).eq('crm_status', 'pending').lte('crm_retry_at', new Date(now).toISOString())
+      .select('id').maybeSingle()
+    if (lease.error) { report.errors++; continue }
+    if (!lease.data) continue
+    report.checked++
+    try {
+      if ((await linkSiteLead(svc, id, lead)).ready) report.ready++
+      else report.pending++
+    } catch {
+      report.errors++
+      console.warn('[site lead] CRM retry pending', { leadId: id })
+    }
+  }
+  return report
 }

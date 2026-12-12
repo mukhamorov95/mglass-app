@@ -102,6 +102,7 @@
       comment: comment,
       utm: o.utm || {},
       website: clean(o.honeypot, 200),
+      ...(o.requestId ? { callback_request_id: o.requestId } : {}),
     };
   }
 
@@ -195,6 +196,15 @@
       get: function (k, s) { try { return (s ? win.sessionStorage : win.localStorage).getItem(k); } catch (e) { return null; } },
       set: function (k, v, s) { try { (s ? win.sessionStorage : win.localStorage).setItem(k, v); } catch (e) { /* хранилище закрыто — приглашение просто покажется ещё раз */ } },
     };
+    // Keep an opaque request ID across same-tab reloads/retries. Never store the phone.
+    var requestStorageKey = 'mg-callback:' + cfg.site;
+    var requestId = store.get(requestStorageKey, true) || '';
+    var requestPhone = '';
+    function resetRequest() {
+      requestId = '';
+      requestPhone = '';
+      store.set(requestStorageKey, '', true);
+    }
     var firstSeen = Number(store.get('mg-t0', true)) || Date.now();
     var pages = (Number(store.get('mg-pages', true)) || 0) + 1;
     store.set('mg-t0', String(firstSeen), true);
@@ -316,19 +326,28 @@
     function submit(e) {
       e.preventDefault();
       var form = views.callback;
+      var btn = form.querySelector('.send');
+      if (btn.disabled) return;
       var phone = form.phone.value;
       form.querySelector('.err').hidden = true;
       if (!phoneOk(phone)) { fail(form, 'Проверьте номер: нужно 10 цифр, например +7 900 123-45-67.'); form.phone.focus(); return; }
       if (!form.consent.checked) { fail(form, 'Отметьте согласие на обработку данных — без него мы не можем перезвонить.'); return; }
+      var digits = phone.replace(/\D/g, '').slice(-10);
+      if (requestPhone && requestPhone !== digits) resetRequest();
+      if (!requestId && win.crypto && win.crypto.randomUUID) {
+        requestId = win.crypto.randomUUID();
+        store.set(requestStorageKey, requestId, true);
+      }
+      requestPhone = digits;
       var body = buildPayload({
-        phone: phone, site: cfg.site, href: win.location.href, utm: utm,
+        phone: phone, site: cfg.site, href: win.location.href, utm: utm, requestId: requestId,
         clientId: cookie(doc, '_ym_uid'), honeypot: form.website.value, via: via,
       });
-      var btn = form.querySelector('.send');
       btn.disabled = true;
       function ok(resp) {
         btn.disabled = false;
         form.reset();
+        resetRequest();
         store.set('mg-lead-at', String(Date.now()));
         goal('lead_form', { form: via === 'invite' ? 'invite' : 'callback', place: 'widget' });
         var d = doneText(resp);
@@ -338,7 +357,11 @@
       }
       if (!cfg.endpoint) { win.mgContact.lastPayload = body; ok(win.mgContact.demoResponse || {}); return; }
       win.fetch(cfg.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json().catch(function () { return {}; }); })
+        .then(function (r) {
+          if (r.status === 409) resetRequest();
+          if (!r.ok) throw new Error(String(r.status));
+          return r.json();
+        })
         .then(ok)
         .catch(function () {
           btn.disabled = false;
