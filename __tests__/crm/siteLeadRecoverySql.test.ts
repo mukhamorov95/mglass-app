@@ -94,6 +94,49 @@ describe('site lead recovery migration in disposable Postgres', () => {
     expect(await claim(id)).toBe('103')
     expect(await claim(id)).toBeNull()
   })
+  it('creates a native B2C quiz deal, records the comment, and appends repeats to that open native deal', async () => {
+    const phone = '0000000103'
+    // Neither an open amo deal nor a closed native deal is a valid match.
+    await db.query(
+      `insert into deals (client_name,phone,phone_key,system_of_record,won_at)
+        values ('Учебный amo',$1,$1,'amo',null),('Учебный закрытый',$1,$1,'app',now())`, [phone],
+    )
+    const newQuiz = async () => (await db.query<{ id:number }>(
+      `insert into site_leads(name,phone,source,comment,created_at,crm_status,crm_due_at,crm_retry_at)
+        values ('Учебный клиент',$1,'site-pro','Изделие: душевая · Связаться: WhatsApp',$2,'pending',$3,$2) returning id`,
+      [phone, created, due],
+    )).rows[0].id
+    const quiz = async (id: number) => (await db.query<{ deal_id: number; created: boolean }>(
+      'select * from prepare_site_lead_crm($1,$2,$3,$4,$5,$6)',
+      [id, phone, 'Получена новая заявка', 'Сайт mglass.pro · квиз', 'Заявка с mglass.pro', 'Связаться по заявке с сайта'],
+    )).rows[0]
+    const first = await quiz(await newQuiz())
+    expect(first.created).toBe(true)
+    const details = (await db.query(
+      'select title, system_of_record, segment, created_by_name from deals where id=$1', [first.deal_id],
+    )).rows
+    expect(details).toEqual([{ title: 'Заявка с mglass.pro', system_of_record: 'app', segment: 'b2c', created_by_name: 'Сайт mglass.pro · квиз' }])
+    const repeat = await quiz(await newQuiz())
+    expect(repeat).toMatchObject({ deal_id: first.deal_id, created: false })
+    const notes = (await db.query<{ text: string }>('select text from deal_notes where deal_id=$1 order by id', [first.deal_id])).rows
+    expect(notes).toHaveLength(2)
+    expect(notes[0].text).toContain('Связаться: WhatsApp')
+    expect(notes[1].text).toMatch(/^Повторная заявка/)
+    expect((await db.query('select title from deal_tasks where deal_id=$1', [first.deal_id])).rows)
+      .toEqual([{ title: 'Связаться по заявке с сайта' }])
+  })
+
+  it('a callback with no customer name is still a native deal and has the explicit callback task', async () => {
+    const phone = '0000000104'
+    const id = await save(phone)
+    await db.query("update site_leads set name='' where id=$1",[id])
+    const result = await prepare(id, phone)
+    expect((await db.query('select client_name,title,created_by_name from deals where id=$1', [result.deal_id])).rows)
+      .toEqual([{ client_name:'', title:'Просят перезвонить', created_by_name:'Сайт' }])
+    expect((await db.query('select title from deal_tasks where deal_id=$1', [result.deal_id])).rows)
+      .toEqual([{ title }])
+  })
+
   it('a distinct request can reuse the existing deal/task, but repair never reopens a completed call', async () => {
     const phone = '0000000102'
     const id = await save(phone)

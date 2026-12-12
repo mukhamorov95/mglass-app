@@ -1,71 +1,52 @@
 import { describe, it, expect, vi } from 'vitest'
+import { FIRST_STAGE } from '@/lib/crmStages'
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/crm/siteDealOwner', () => ({ assignSiteDeal: vi.fn() }))
+vi.mock('@/lib/crm/dealTasksSync', () => ({ syncNextContact: vi.fn() }))
 
-import { dealForLead, sourceLabel } from '@/lib/configurator/leadDeal'
+import { linkSiteLead, sourceLabel } from '@/lib/configurator/leadDeal'
+import { assignSiteDeal } from '@/lib/crm/siteDealOwner'
 
-type Call = { table: string; op: string; payload?: unknown; filters: [string, string, unknown][] }
-
-// Подставная база: запоминает, что и куда писали; на select сделки отдаёт заранее заданные строки.
-function fakeDb(existingDeals: { id: number }[] = []) {
-  const calls: Call[] = []
-  const from = (table: string) => {
-    const c: Call = { table, op: 'select', filters: [] }
-    calls.push(c)
-    const q: Record<string, unknown> = {}
-    const chain = () => q
-    for (const m of ['select', 'order', 'limit', 'in']) q[m] = chain
-    q.eq = (col: string, v: unknown) => { c.filters.push(['eq', col, v]); return q }
-    q.is = (col: string, v: unknown) => { c.filters.push(['is', col, v]); return q }
-    q.insert = (p: unknown) => { c.op = 'insert'; c.payload = p; return q }
-    q.update = (p: unknown) => { c.op = 'update'; c.payload = p; return q }
-    q.single = async () => ({ data: { id: 501 }, error: null })
-    q.maybeSingle = async () => ({ data: null, error: null })
-    q.then = (res: (v: unknown) => void) => res(table === 'deals' && c.op === 'select' ? { data: existingDeals, error: null } : { data: null, error: null })
-    return q
-  }
-  return { calls, svc: { from } as never }
+function fakeDb(deal: { dealId: number; created: boolean; ready?: boolean }, ownerReady = true) {
+  const prepare = vi.fn().mockResolvedValue({
+    data: { deal_id: deal.dealId, task_id: 53, created: deal.created, ready: deal.ready ?? false },
+  })
+  const finish = vi.fn().mockResolvedValue({ data: ownerReady })
+  const rpc = vi.fn((name: string, args: unknown) => name === 'prepare_site_lead_crm'
+    ? { single: () => prepare(args) }
+    : finish(args))
+  return { rpc, svc: { rpc } as never }
 }
 
-describe('dealForLead — заявка с сайта в CRM приложения', () => {
-  const lead = { name: 'Тест', phone: '+7 (999) 123-45-67', source: 'site-pro', comment: 'Изделие: душевая\nСвязаться: WhatsApp' }
+describe('linkSiteLead — заявка с сайта в CRM приложения', () => {
+  const lead = { phone: '+7 (999) 123-45-67', source: 'site-pro' }
 
-  it('новая заявка заводит сделку приложения с заметкой и следующим шагом', async () => {
-    const { calls, svc } = fakeDb()
-    const r = await dealForLead(svc, lead)
-    expect(r).toEqual({ dealId: 501, created: true })
-    const deal = calls.find(c => c.table === 'deals' && c.op === 'insert')!.payload as Record<string, unknown>
-    expect(deal.system_of_record).toBe('app')
-    expect(deal.segment).toBe('b2c')
-    expect(deal.title).toBe('Заявка с mglass.pro')
-    expect(deal.created_by_name).toBe('Сайт mglass.pro · квиз')
-    const note = calls.find(c => c.table === 'deal_notes')!.payload as { text: string }
-    expect(note.text).toContain('Связаться: WhatsApp')
-    const task = calls.find(c => c.table === 'deal_tasks' && c.op === 'insert')!.payload as { title: string }
-    expect(task.title).toBe('Связаться по заявке с сайта')
+  it('квиз передаёт атомарной связке правильные этап, подписи и следующий шаг', async () => {
+    const { rpc, svc } = fakeDb({ dealId: 501, created: true })
+    expect(await linkSiteLead(svc, 15, lead)).toEqual({ dealId: 501, created: true, ready: true })
+    expect(rpc).toHaveBeenNthCalledWith(1, 'prepare_site_lead_crm', {
+      p_id: 15, p_phone_key: '9991234567', p_stage: FIRST_STAGE, p_title: 'Заявка с mglass.pro',
+      p_label: 'Сайт mglass.pro · квиз', p_task_title: 'Связаться по заявке с сайта',
+    })
+    expect(assignSiteDeal).toHaveBeenCalledWith(svc, 501)
+    expect(rpc).toHaveBeenNthCalledWith(2, 'finish_site_lead_crm', { p_id: 15 })
   })
 
-  it('повтор с тем же телефоном — заметка в живую сделку приложения, второй сделки нет', async () => {
-    const { calls, svc } = fakeDb([{ id: 77 }])
-    const r = await dealForLead(svc, lead)
-    expect(r).toEqual({ dealId: 77, created: false })
-    expect(calls.some(c => c.table === 'deals' && c.op === 'insert')).toBe(false)
-    const lookup = calls.find(c => c.table === 'deals' && c.op === 'select')!
-    expect(lookup.filters).toContainEqual(['eq', 'system_of_record', 'app'])
-    const note = calls.find(c => c.table === 'deal_notes')!.payload as { deal_id: number; text: string }
-    expect(note.deal_id).toBe(77)
-    expect(note.text.startsWith('Повторная заявка')).toBe(true)
+  it('повтор использует существующую сделку и не обещает готовность без ответственного', async () => {
+    const { rpc, svc } = fakeDb({ dealId: 77, created: false }, false)
+    expect(await linkSiteLead(svc, 16, lead)).toEqual({ dealId: 77, created: false, ready: false })
+    expect(assignSiteDeal).toHaveBeenCalledWith(svc, 77)
+    expect(rpc).toHaveBeenNthCalledWith(2, 'finish_site_lead_crm', { p_id: 16 })
   })
 
-  it('«Перезвоните мне» из виджета: сделка и задача говорят, что ждут звонка', async () => {
-    const { calls, svc } = fakeDb()
-    await dealForLead(svc, { name: '', phone: '+7 (999) 123-45-67', source: 'widget-zerkala' })
-    const deal = calls.find(c => c.table === 'deals' && c.op === 'insert')!.payload as Record<string, unknown>
-    expect(deal.client_name).toBe('')
-    expect(deal.title).toBe('Просят перезвонить — заявка с сайта')
-    expect(deal.created_by_name).toBe('Сайт зеркал · «Перезвоните мне»')
-    const task = calls.find(c => c.table === 'deal_tasks' && c.op === 'insert')!.payload as { title: string }
-    expect(task.title).toBe('Перезвонить: клиент оставил номер на сайте')
+  it('виджет передаёт свой заголовок, источник и задачу на обратный звонок', async () => {
+    const { rpc, svc } = fakeDb({ dealId: 501, created: true })
+    await linkSiteLead(svc, 17, { ...lead, source: 'widget-zerkala' })
+    expect(rpc).toHaveBeenNthCalledWith(1, 'prepare_site_lead_crm', {
+      p_id: 17, p_phone_key: '9991234567', p_stage: FIRST_STAGE, p_title: 'Просят перезвонить — заявка с сайта',
+      p_label: 'Сайт зеркал · «Перезвоните мне»', p_task_title: 'Перезвонить: клиент оставил номер на сайте',
+    })
   })
 
   it('подписи источников', () => {
