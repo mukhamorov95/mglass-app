@@ -6,9 +6,11 @@ import { CONTOURS, CONTOUR_ROWS, RARE, itemsOf, contourFor, isContour, matchLeng
 const root = join(__dirname, '..', '..')
 const src = (p: string) => readFileSync(join(root, p), 'utf8')
 
-// Пункты, которых у владельца в старом меню не было: меню других ролей и личная вкладка.
+// Личные ссылки конкретного аккаунта всегда показаны над меню, вне направлений.
+const PRIVATE_OWNER_SHORTCUTS = new Set(['/vlad', '/vlad/personal-brand'])
+
+// Пункты других ролей, которых в меню владельца не было.
 const NOT_OWNER_MENU = new Set([
-  '/vlad',                 // личная вкладка — рисуется над меню отдельно
   '/admin/guide',          // закупщик
   '/b2b-analytics', '/ai-sales', '/ai-assistant', '/kp-generator',  // роли seo / ceo
 ])
@@ -192,8 +194,16 @@ describe('меню по направлениям', () => {
   it('ни один пункт старого меню режимов не потерялся', () => {
     const old = new Set([...hrefsIn(src('components/Sidebar.tsx')), ...hrefsIn(src('lib/nav/managerMenu.ts'))])
     expect(old.size).toBeGreaterThan(100)   // разбор исходника жив: пустой список «потерь» иначе ничего не доказывает
-    const lost = [...old].filter(h => !all.has(h) && !NOT_OWNER_MENU.has(h))
+    const lost = [...old].filter(h => !all.has(h) && !NOT_OWNER_MENU.has(h) && !PRIVATE_OWNER_SHORTCUTS.has(h))
     expect(lost).toEqual([])
+  })
+
+  it('личные ссылки остаются отдельно от направлений и архива', () => {
+    const sidebarHrefs = hrefsIn(src('components/Sidebar.tsx'))
+    for (const href of PRIVATE_OWNER_SHORTCUTS) {
+      expect(sidebarHrefs).toContain(href)
+      expect(all.has(href)).toBe(false)
+    }
   })
 
   it('ни один пункт меню по контурам не потерялся', () => {
