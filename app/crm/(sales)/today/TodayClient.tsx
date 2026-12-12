@@ -20,6 +20,8 @@ type Data = TodayLists & { waiting: Person[] | null; ball: Person[] | null; remi
 type Health = {
   silent: { channel: string; lastInAt: string | null; perDay: number; silentWorkDays: number }[]
   channels?: { channel: string; lastInAt: string | null }[]
+  byOwner?: ManagerRow[]
+  truncated?: boolean
   stats: { episodes: number; replied: number; within: number; byManager: { name: string; replied: number; within: number }[] }
 }
 type Big = 'call' | 'wait' | 'deals' | 'ball'
@@ -75,6 +77,7 @@ export default function TodayClient() {
     loadJson<Health>('/api/crm/inbox/health', { cache: 'no-store' })
       .then(r => { if (r.error !== null) { setHealthErr(r.error); return } setHealth(r.data); setHealthErr(null) }), [])
   useEffect(() => { loadHealth() }, [loadHealth])
+  const reloadHealth = () => { setHealthErr(null); void loadHealth() }
   const seeAll = !!data?.seeAll
   useEffect(() => {
     if (!seeAll) return
@@ -268,9 +271,9 @@ export default function TodayClient() {
         </div>
 
         <aside className="flex flex-col gap-3">
-          {data?.seeAll && <SpeedPanel />}
+          {data?.seeAll && <SpeedPanel week={health} weekError={healthErr} reloadWeek={reloadHealth} />}
           {data?.seeAll && <StuckPanel />}
-          <ChannelsPanel h={health} err={healthErr} onRetry={() => { setHealthErr(null); loadHealth() }} now={now} />
+          <ChannelsPanel h={health} err={healthErr} onRetry={reloadHealth} now={now} />
         </aside>
       </div>
     </div>
@@ -301,16 +304,32 @@ type ManagerRow = { name: string; episodes: number; replied: number; within: num
 
 // Скорость ответа по менеджерам для РОПа: за сегодня или 7 дней. Менеджер — ответственный за клиента,
 // у незакреплённого клиента — тот, кто ответил (правило statsByManager в lib/crm/responseStats.ts).
-function SpeedPanel() {
+function SpeedPanel({ week, weekError, reloadWeek }: { week: Health | null; weekError: string | null; reloadWeek: () => void }) {
   const [days, setDays] = useState<1 | 7>(7)
-  const [rows, setRows] = useState<{ days: number; list: ManagerRow[]; truncated: boolean } | null>(null)
-  const [err, setErr] = useState<string | null>(null)
+  const [day, setDay] = useState<Pick<Health, 'byOwner' | 'truncated'> | null>(null)
+  const [dayError, setDayError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   useEffect(() => {
-    loadJson<{ byOwner?: ManagerRow[]; truncated?: boolean }>(`/api/crm/inbox/health${days === 1 ? '?days=1' : ''}`, { cache: 'no-store' })
-      .then(r => { if (r.error !== null) { setErr(r.error); return } setRows({ days, list: r.data.byOwner ?? [], truncated: !!r.data.truncated }); setErr(null) })
+    if (days !== 1) return
+    let stale = false
+    loadJson<Pick<Health, 'byOwner' | 'truncated'>>('/api/crm/inbox/health?days=1', { cache: 'no-store' })
+      .then(r => {
+        if (stale) return
+        if (r.error !== null) { setDayError(r.error); return }
+        setDay(r.data)
+        setDayError(null)
+      })
+    return () => { stale = true }
   }, [days, tick])
-  const list = rows?.days === days ? rows.list : null
+  const pick = (period: 1 | 7) => {
+    if (period === days) return
+    if (period === 7) reloadWeek()
+    else { setDay(null); setDayError(null) }
+    setDays(period)
+  }
+  const rows = days === 7 ? week : day
+  const err = days === 7 ? weekError : dayError
+  const list = rows ? rows.byOwner ?? [] : null
   const tot = list?.reduce((a, r) => ({ eps: a.eps + r.episodes, within: a.within + r.within, noCb: a.noCb + r.missedNoCallback }), { eps: 0, within: 0, noCb: 0 })
   return (
     <div className="rounded-[14px] bg-[var(--mg-surface)] shadow-[var(--mg-shadowCard)] px-3.5 py-3">
@@ -319,11 +338,14 @@ function SpeedPanel() {
         <Help tip="Первый ответ на обращение в рабочих минутах (9–18 МСК, будни), норматив 15 минут. Менеджер — ответственный за клиента; если клиент не закреплён — тот, кто ответил. «Без ответа» — обращения, на которые ещё никто не ответил, «не перезвонили» — пропущенные звонки без перезвона." />
         <span className="ml-auto inline-flex rounded-[8px] bg-[var(--mg-fill)] p-0.5 normal-case tracking-normal">
           {([[1, 'Сегодня'], [7, '7 дней']] as const).map(([v, l]) => (
-            <button key={v} onClick={() => setDays(v)} className={`rounded px-2 py-px text-[11px] ${days === v ? 'bg-[var(--mg-surface)] font-semibold text-[var(--mg-label)] shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[var(--mg-label2)]'}`}>{l}</button>
+            <button key={v} onClick={() => pick(v)} className={`rounded px-2 py-px text-[11px] ${days === v ? 'bg-[var(--mg-surface)] font-semibold text-[var(--mg-label)] shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[var(--mg-label2)]'}`}>{l}</button>
           ))}
         </span>
       </div>
-      {err && <LoadFail reason={err} onRetry={() => { setErr(null); setTick(t => t + 1) }} className="mt-2 text-[12px]" />}
+      {err && <LoadFail reason={err} onRetry={() => {
+        if (days === 7) reloadWeek()
+        else { setDayError(null); setTick(t => t + 1) }
+      }} className="mt-2 text-[12px]" />}
       {!list && !err && <PanelSkeleton rows={4} />}
       {list && tot && (
         <>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { columnTotal, matchCard, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
+import { columnTotal, matchCard, openTaskCounts, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
 import { initialDealStage, PRODUCTS, SOURCE_TAGS, WON_STAGE } from '@/lib/crm/appDeals'
 import { defaultNextStep, NextStepPicker } from '@/app/crm/NextStepPicker'
 import { LOSS_REASONS } from '@/lib/crm/lossReasons'
@@ -63,6 +63,11 @@ const CHANNEL_SOURCE: Record<string, string> = { phone: 'Входящий зво
 // Порядок и названия — как в фильтре amo, к которому привыкли менеджеры.
 const TASK_LABEL = { any: 'Задачи: все', none: 'Без задач', late: 'Просроченные задачи', today: 'Задачи на сегодня' } as const
 const TASK_SHORT = { any: 'Все', none: 'Без задач', late: 'Просрочено', today: 'Сегодня' } as const
+const QUICK_TASKS = [
+  { key: 'late', label: 'Просрочено', tone: 'bg-[var(--mg-redBg)] text-[var(--mg-red)]' },
+  { key: 'none', label: 'Без задач', tone: 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]' },
+  { key: 'today', label: 'На сегодня', tone: 'bg-[var(--mg-blueBg)] text-[var(--mg-blue)]' },
+] as const
 
 const WHO_KEY = 'crm-pipeline-who'
 const PRESETS: Preset[] = [
@@ -119,6 +124,7 @@ export default function PipelineClient() {
   const [moveErr, setMoveErr] = useState<string | null>(null)
   const [signals, setSignals] = useState<Record<string, Signal>>({})
   const boardRef = useRef<HTMLDivElement>(null)
+  const revealTaskMatches = useRef(false)
   useEffect(() => {
     const load = () => fetch('/api/crm/inbox/signals', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
       .then(j => { if (j?.byPhone) setSignals(j.byPhone) }).catch(() => {})
@@ -246,14 +252,25 @@ export default function PipelineClient() {
     for (const c of all) if (c.responsible && matchCard(c, { ...filter, responsibles: [] }, now)) m.set(c.responsible, (m.get(c.responsible) ?? 0) + 1)
     return m
   }, [all, board, filter, now])
+  const taskFocus = filter.task && filter.task !== 'any' ? filter.task : null
+  const taskCounts = useMemo(() => openTaskCounts(board?.columns ?? [], filter, now), [board, filter, now])
   const columns = useMemo(() => (board?.columns ?? [])
-    .filter(c => !filter.status || c.kind === filter.status)
-    .map(c => ({ ...c, cards: c.cards.filter(x => matchCard(x, filter, now)) })), [board, filter, now])
+    .filter(c => (!filter.status || c.kind === filter.status) && (!taskFocus || c.kind === 'open'))
+    .map(c => ({ ...c, cards: c.cards.filter(x => matchCard(x, filter, now)) })), [board, filter, now, taskFocus])
   const openCols = columns.filter(c => c.kind === 'open')
   const shownOpen = openCols.reduce((s, c) => s + c.cards.length, 0)
+  useEffect(() => {
+    if (!revealTaskMatches.current) return
+    revealTaskMatches.current = false
+    const viewport = boardRef.current
+    const first = viewport?.querySelector<HTMLElement>('section:not([data-empty])')
+    if (!viewport || !first) return
+    const offset = first.getBoundingClientRect().left - viewport.getBoundingClientRect().left
+    viewport.scrollLeft += offset - parseFloat(getComputedStyle(viewport).paddingLeft)
+  }, [columns])
   const pr = preset !== 'all' ? PRESETS.find(p => p.key === preset) : null
   const chips = ([
-    pr ? [pr.label, pr.short ?? pr.label] : null,
+    pr && !pr.f.task ? [pr.label, pr.short ?? pr.label] : null,
     period ? [PERIODS.find(p => p.key === period)?.label ?? '', PERIODS.find(p => p.key === period)?.label ?? ''] : null,
     extra.responsibles?.length ? [`Ответственный: ${extra.responsibles.join(', ')}`, extra.responsibles.join(', ')] : null,
     extra.createdBy?.length ? [`Создал: ${extra.createdBy.join(', ')}`, `Создал: ${extra.createdBy.join(', ')}`] : null,
@@ -261,7 +278,7 @@ export default function PipelineClient() {
     extra.tags?.length ? [`Теги: ${extra.tags.join(', ')}`, extra.tags.join(', ')] : null,
     extra.sources?.length ? [`Источник: ${extra.sources.join(', ')}`, extra.sources.join(', ')] : null,
     extra.products?.length ? [`Изделие: ${extra.products.join(', ')}`, extra.products.join(', ')] : null,
-    extra.task && extra.task !== 'any' ? [TASK_LABEL[extra.task], TASK_SHORT[extra.task]] : null,
+    taskFocus ? [TASK_LABEL[taskFocus], TASK_SHORT[taskFocus]] : null,
     extra.priceFrom != null || extra.priceTo != null ? [`Бюджет ${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'}`, `${extra.priceFrom ?? 0}–${extra.priceTo ?? '∞'} ₽`] : null,
   ].filter(Boolean) as [string, string][])
   const reset = () => { setPreset('all'); setExtra({}); setQ(''); setPeriod(''); setTagQ('') }
@@ -292,7 +309,10 @@ export default function PipelineClient() {
               <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[210px_1fr_280px] md:overflow-hidden">
                 <div className="border-b border-[var(--mg-separator)] p-2 md:overflow-y-auto md:border-b-0 md:border-r">
                   {PRESETS.map(p => (
-                    <button key={p.key} onClick={() => setPreset(p.key)}
+                    <button key={p.key} onClick={() => {
+                      setPreset(p.key)
+                      if (p.f.task || p.f.status) setExtra(x => ({ ...x, task: undefined }))
+                    }}
                       className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] ${preset === p.key ? 'bg-[var(--mg-fill2)] font-semibold' : 'hover:bg-[var(--mg-fill2)]'}`}>
                       {p.dot && <i className="h-2 w-2 flex-none rounded-full" style={{ background: p.dot }} />}
                       <span className="flex-1">{p.label}</span>
@@ -305,7 +325,7 @@ export default function PipelineClient() {
                   <Chips values={board.people} counts={respCounts} on={extra.responsibles ?? []}
                     onToggle={v => setExtra(x => { const cur = x.responsibles ?? []; return { ...x, responsibles: cur.includes(v) ? cur.filter(y => y !== v) : [...cur, v] } })} />
                   <span className="pt-1 text-[var(--mg-label3)]">Задачи</span>
-                  <select value={extra.task ?? 'any'} onChange={e => setExtra(x => ({ ...x, task: e.target.value as BoardFilter['task'] }))} className="h-7 rounded border border-[var(--mg-separator)] px-1.5">
+                  <select aria-label="Задачи" value={filter.task ?? 'any'} onChange={e => setExtra(x => ({ ...x, task: e.target.value as BoardFilter['task'] }))} className="h-7 rounded border border-[var(--mg-separator)] px-1.5">
                     {(['any', 'none', 'late', 'today'] as const).map(k => <option key={k} value={k}>{TASK_LABEL[k]}</option>)}
                   </select>
                   <span className="pt-1 text-[var(--mg-label3)]">Создана</span>
@@ -383,6 +403,26 @@ export default function PipelineClient() {
         <button onClick={() => setCreating(true)} disabled={!board}
           className="ml-auto h-9 whitespace-nowrap rounded-[8px] border border-[var(--mg-blue)] bg-[var(--mg-blue)] px-2.5 text-[13px] font-semibold text-white hover:bg-[#184f9f] disabled:opacity-40 lg:ml-0">+ Новая сделка</button>
       </div>
+
+      {board && !filter.status && (
+        <div role="group" aria-label="Быстрые фильтры по задачам" className="flex flex-none flex-wrap items-center gap-1.5 border-b border-[var(--mg-separator)] bg-[var(--mg-surface)] px-3 py-1.5 md:px-4">
+          <span className="mr-1 text-[12px] text-[var(--mg-label2)]">Задачи</span>
+          {QUICK_TASKS.map(({ key, label, tone }) => (
+            <button type="button" key={key} aria-pressed={taskFocus === key}
+              onClick={() => {
+                revealTaskMatches.current = taskFocus !== key
+                setExtra(x => ({ ...x, task: taskFocus === key ? 'any' : key }))
+                setOpen(false)
+              }}
+              className={`inline-flex min-h-8 items-center gap-1.5 rounded-[7px] border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-[var(--mg-blue)] ${taskFocus === key ? 'border-current' : 'border-transparent hover:border-current'} ${tone}`}>
+              {label}<span className="tabular-nums">{taskCounts[key]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {taskFocus && !filter.status && shownOpen === 0 && (
+        <p role="status" className="mx-3 mt-2.5 text-[13px] text-[var(--mg-label2)] md:mx-4">По этому фильтру нет открытых сделок.</p>
+      )}
 
       {moveErr && (
         <div role="alert" className="mx-3 mt-2.5 flex items-center gap-2 rounded-[8px] bg-[var(--mg-redBg)] px-3 py-2 text-[13px] text-[var(--mg-red)] md:mx-4">
@@ -485,11 +525,15 @@ function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[
 
 function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard; kind: BoardColumn['kind']; now: number; sig: Signal | null; onDragStart: () => void; onDragEnd: () => void }) {
   const app = c.origin === 'app'
-  const lateDays = c.taskAt ? Math.max(1, Math.ceil((now - Date.parse(c.taskAt)) / 86_400_000)) : 1
+  // Старые снимки amo могут ещё содержать внешний URL, новые ведут в /crm/lead/…
+  const externalAmo = !app && /^https?:\/\//i.test(c.url)
+  // Сигналы возвращаются только для контактов, доступных в «Входящих».
+  const inboxId = sig && Number.isSafeInteger(sig.c) && sig.c > 0 ? sig.c : null
+  const lateDays = c.taskAt ? Math.floor((now - Date.parse(c.taskAt)) / 86_400_000) : 0
   const task =
     kind !== 'open' ? null
-      : c.taskState === 'none' ? { cls: 'text-[#d38a12]', t: 'нет задачи' }
-        : c.taskState === 'late' ? { cls: 'text-[var(--mg-red)]', t: `${lateDays}дн` }
+      : c.taskState === 'none' ? { cls: 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]', t: 'Без задачи' }
+        : c.taskState === 'late' ? { cls: 'bg-[var(--mg-redBg)] text-[var(--mg-red)]', t: lateDays > 0 ? `Просрочено · ${lateDays} дн.` : 'Просрочено' }
           : c.taskState === 'today' ? { cls: 'text-[var(--mg-green)]', t: 'Сегодня' }
             : { cls: 'text-[var(--mg-green)]', t: c.taskAt ? dt(c.taskAt) : '' }
   // № заказа стоит отдельно жирным — из названия убираем его повтор («Заказ 0249-0 · …»).
@@ -498,7 +542,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
   return (
     <article
       draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
-      title={app ? 'Сделка в приложении — перетащите на другой этап' : 'Откроется карточка сделки (этап меняется в amo)'}
+      title={app ? 'Сделка в приложении: можно перетащить на другой этап' : externalAmo ? 'Откроется в amoCRM в новой вкладке' : 'Откроется карточка сделки (этап меняется в amo)'}
       className={`relative mb-2 grid grid-cols-[30px_1fr] gap-x-2 rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5 py-[9px] hover:border-[var(--mg-label3)] ${app ? 'cursor-grab' : ''}`}>
       <span className="grid h-[30px] w-[30px] place-items-center rounded-full text-[12px] font-semibold text-white" style={{ background: AVA[hash(who) % AVA.length] }}>
         {who.replace(/^\+7\s?/, '')[0]?.toUpperCase() ?? '?'}
@@ -510,7 +554,11 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         </span>
         <span className="mt-px flex items-center gap-1 text-[13px] text-[var(--mg-blue)]">
           {c.orderNo && <span title="№ заказа" className="shrink-0 font-semibold tabular-nums text-[var(--mg-label)]">{c.orderNo}</span>}
-          <a href={c.url} draggable={false} title={c.name} className="line-clamp-2 font-semibold leading-snug after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:outline-2 focus-visible:after:outline-[var(--mg-blue)]">{title}</a>
+          <a href={c.url} draggable={false} title={c.name}
+            target={externalAmo ? '_blank' : undefined} rel={externalAmo ? 'noopener noreferrer' : undefined}
+            aria-label={externalAmo ? `${title} · amoCRM, новая вкладка` : undefined}
+            className="line-clamp-2 font-semibold leading-snug after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:outline-2 focus-visible:after:outline-[var(--mg-blue)]">{title}</a>
+          {externalAmo && <span aria-hidden className="shrink-0 text-[11px] text-[var(--mg-label2)]">amo ↗</span>}
         </span>
         <span className="mt-px block truncate text-[12px] text-[var(--mg-label2)]">{c.responsible ?? 'ответственный не найден'}</span>
         {app && c.nextTitle && kind === 'open' && <span title={c.nextTitle} className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>→ {c.nextTitle}</span>}
@@ -518,9 +566,11 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         <span className="mt-[5px] flex flex-wrap items-center gap-1 text-[12px]">
           {c.price ? <span className="mr-0.5 tabular-nums text-[var(--mg-label3)]">{rub(c.price)}</span> : null}
           {c.tags.filter(t => !TECH_TAG.test(t)).map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
-          {task && task.t && <span className={`ml-auto inline-flex items-center gap-[3px] whitespace-nowrap text-[11.5px] ${task.cls}`}>{task.t}<i className="h-1.5 w-1.5 rounded-full bg-current" /></span>}
+          {task && task.t && <span title={c.taskAt ? `Срок: ${tm(c.taskAt)} МСК` : undefined} className={`ml-auto inline-flex items-center whitespace-nowrap rounded px-1 text-[11px] font-medium ${task.cls}`}>{task.t}</span>}
         </span>
-        {sig && <a href={`/crm/inbox?c=${sig.c}`} className="relative mt-2 inline-flex min-h-7 items-center gap-1 rounded px-1 text-[12px] font-medium text-[var(--mg-blue)] hover:underline" aria-label={`Открыть переписку · ${who}`}>Переписка ↗</a>}
+        {inboxId !== null && <a href={`/crm/inbox?c=${inboxId}`} draggable={false}
+          className="relative z-10 mt-2 inline-flex min-h-8 max-w-full items-center gap-1 rounded px-1 text-[12px] font-medium text-[var(--mg-blue)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--mg-blue)]"
+          aria-label={`Открыть переписку · ${who}`}>Переписка <span aria-hidden>↗</span></a>}
         {kind === 'open' && sig && <SignalTag sig={sig} now={now} />}
       </span>
     </article>
