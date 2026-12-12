@@ -76,7 +76,7 @@ export default async function QuestionPage({ params }: { params: Promise<{ slug:
       <SectionsView sections={q.sections} />
 
       <WorkReading question={slug} />
-      <Faq items={q.faq} title="Ещё по этому вопросу" />
+      {q.faq.length > 0 && <Faq items={q.faq} title="Ещё по этому вопросу" />}
 
       {related.length > 0 && (
         <section className="py-10 sm:py-14">
