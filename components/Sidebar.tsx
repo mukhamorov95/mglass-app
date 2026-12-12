@@ -573,7 +573,8 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       key={item.href}
       href={item.href}
       onClick={() => setMobileOpen(false)}
-      className={`flex items-center gap-2 py-[6px] rounded-[8px] text-[13px] transition-colors ${
+      aria-current={pathname === item.href ? 'page' : undefined}
+      className={`flex min-h-11 items-center gap-2 py-[6px] rounded-[8px] text-[13px] transition-colors lg:min-h-8 ${
         item.indent ? 'pl-7 pr-2.5' : 'px-2.5'
       } ${
         active(item.href)
@@ -1029,9 +1030,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       )}
 
       <button
-        aria-label="Открыть меню"
+        type="button"
+        aria-label={mobileOpen ? 'Закрыть меню' : 'Открыть меню'}
+        aria-expanded={mobileOpen}
+        aria-controls="app-navigation-drawer"
         onClick={() => setMobileOpen(v => !v)}
-        className="fixed top-3.5 left-3.5 z-50 lg:hidden w-8 h-8 flex items-center justify-center bg-white border border-[#3c3c431f] rounded-lg shadow-sm"
+        className={`fixed top-0.5 z-50 flex size-11 items-center justify-center rounded-xl border border-[var(--mg-separator)] bg-[var(--mg-surface)] lg:hidden ${mobileOpen ? 'left-[258px]' : 'left-2'}`}
       >
         <svg className="w-4 h-4 text-[#3c3c43cc]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           {mobileOpen
@@ -1042,11 +1046,12 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
       </button>
 
       <aside
+        id="app-navigation-drawer"
         className={`
           fixed lg:sticky top-0 left-0 h-dvh lg:h-screen z-40 lg:z-auto
-          w-[250px] flex-shrink-0 flex flex-col bg-[rgba(246,246,248,0.8)] backdrop-blur-2xl backdrop-saturate-150 border-r border-[#3c3c431f]
-          transition-transform duration-200 ease-in-out overflow-hidden
-          ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+          w-[250px] flex-shrink-0 flex flex-col overflow-hidden border-r border-[var(--mg-separator)] bg-[var(--mg-surface2)]
+          pb-safe lg:pb-0
+          ${mobileOpen ? 'visible' : 'invisible lg:visible'}
         `}
       >
         {/* Header */}
@@ -1108,7 +1113,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-2 py-2 space-y-px overflow-y-auto">
+        <nav aria-label="Разделы M‑Glass" className="flex-1 space-y-px overflow-y-auto px-2 py-2 [&_:is(a,button):focus-visible]:outline-2 [&_:is(a,button):focus-visible]:-outline-offset-2 [&_:is(a,button):focus-visible]:outline-[var(--mg-label)]">
           {role && role !== 'production' && (
             <button type="button"
               onClick={() => { setMobileOpen(false); window.dispatchEvent(new Event(SEARCH_OPEN_EVENT)) }}
@@ -1151,14 +1156,14 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
 
       {/* Полоса под кнопкой меню: без неё «☰» висит поверх карточек при прокрутке. */}
       {measurerBar && (
-        <div className="fixed top-0 inset-x-0 h-12 z-30 lg:hidden bg-white/95 backdrop-blur border-b border-[#3c3c431f] flex items-center pt-3 pl-14 pr-4">
+        <div className="fixed top-0 inset-x-0 h-12 z-30 lg:hidden bg-[var(--mg-surface)] border-b border-[var(--mg-separator)] flex items-center pl-16 pr-4">
           <span className="text-[14px] font-semibold text-[#1c1c1e] truncate">
             {MEASURER_TABS.find(t => active(t.href))?.label ?? 'Замеры'}
           </span>
         </div>
       )}
       {measurerBar && (
-        <nav aria-label="Замеры" className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white/95 backdrop-blur border-t border-[#3c3c431f] pb-[env(safe-area-inset-bottom)]">
+        <nav aria-label="Замеры" className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-[var(--mg-surface)] border-t border-[var(--mg-separator)] pb-safe">
           <div className="grid grid-cols-3">
             {MEASURER_TABS.map(t => (
               <Link key={t.href} href={t.href} onClick={() => setMobileOpen(false)}
