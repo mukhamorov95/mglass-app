@@ -1,3 +1,4 @@
+import { fillTaskNames } from '@/lib/crm/taskNames'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase-service'
 import { canSeeDeal, requireDealActor, type DealActor } from '@/lib/b2c/dealScope'
@@ -26,7 +27,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { data, error } = await g.svc.from('deal_tasks').select(TASK_COLS).eq('deal_id', g.id)
     .order('done_at', { ascending: false, nullsFirst: true }).order('due_at', { ascending: true }).limit(200)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ tasks: data ?? [] }, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ tasks: await fillTaskNames(g.svc, data ?? []) }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -165,6 +165,7 @@ export function buildColumns(
 }
 
 export type BoardFilter = {
+  origin?: 'all' | 'app' | 'amo'
   q?: string
   stageIds?: number[]
   // По имени: одно имя у человека и в amo (через users.amo_user_id), и в приложении.
@@ -227,6 +228,7 @@ export function periodRange(key: PeriodKey, now: number): { from: string; to: st
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
 
 export function matchCard(c: BoardCard, f: BoardFilter, now: number): boolean {
+  if (f.origin && f.origin !== 'all' && c.origin !== f.origin) return false
   if (f.stageIds?.length && !f.stageIds.includes(c.stageId)) return false
   if (f.responsibles?.length && !(c.responsible && f.responsibles.includes(c.responsible))) return false
   if (f.tags?.length && !c.tags.some(t => f.tags!.some(x => norm(x) === norm(t)))) return false

@@ -1,7 +1,9 @@
 'use client'
 
+import { useCrmRefresh } from '@/lib/crm/useCrmRefresh'
+
 import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
+import { useRef, useCallback, useEffect, useState } from 'react'
 import DealTasks from '@/app/deal/[id]/DealTasks'
 import CallButton from '@/app/crm/CallButton'
 import { fmtDue, quickDue } from '@/lib/crm/dealTasks'
@@ -69,9 +71,17 @@ export default function TodayClient() {
   const [staff, setStaff] = useState<Staff[]>([])
   const [assigning, setAssigning] = useState<number | null>(null)
 
-  const load = useCallback(() =>
-    loadJson<Data>(`/api/crm/today${mine ? '?scope=mine' : ''}`, { cache: 'no-store' })
-      .then(r => { if (r.error !== null) { setErr(r.error); return } setData(r.data); setErr(null); setNow(Date.now()) }), [mine])
+  const request = useRef(0)
+  const load = useCallback(() => {
+    const seq = ++request.current
+    return loadJson<Data>(`/api/crm/today${mine ? '?scope=mine' : ''}`, { cache: 'no-store' })
+      .then(r => {
+        if (seq !== request.current) return
+        if (r.error !== null) { setErr(r.error); return }
+        setData(r.data); setErr(null); setNow(Date.now())
+      })
+  }, [mine])
+  useCrmRefresh(load, !!open || !!assigning || !!big)
   useEffect(() => { load() }, [load])
   const loadHealth = useCallback(() =>
     loadJson<Health>('/api/crm/inbox/health', { cache: 'no-store' })
@@ -88,20 +98,23 @@ export default function TodayClient() {
   const assign = async (contactId: number, userId: string) => {
     if (!userId || assigning) return
     setAssigning(contactId)
-    const res = await fetch(`/api/crm/inbox/${contactId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'assign', userId }) })
+    const res = await fetch(`/api/crm/inbox/${contactId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'assign', userId }) }).catch(() => null)
     setAssigning(null)
+    if (!res) { setErr('Связь прервалась. Обновите список перед повторной попыткой.'); return }
     if (!res.ok) { const j = await res.json().catch(() => ({})); setErr(j.error ?? `Не назначилось: ошибка ${res.status}`); return }
     await load()
   }
 
   const remAct = async (r: Reminder, body: Record<string, unknown>) => {
-    const res = await fetch(`/api/crm/inbox/${r.contact_id}/reminders`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, ...body }) })
+    const res = await fetch(`/api/crm/inbox/${r.contact_id}/reminders`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, ...body }) }).catch(() => null)
+    if (!res) { setErr('Связь прервалась. Обновите список перед повторной попыткой.'); return }
     if (!res.ok) { const j = await res.json().catch(() => ({})); setErr(j.error ?? `Не сохранилось: ошибка ${res.status}`); return }
     await load()
   }
 
   const move = async (taskId: number, at: string) => {
-    const r = await fetch(`/api/crm/tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ due_at: at }) })
+    const r = await fetch(`/api/crm/tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ due_at: at }) }).catch(() => null)
+    if (!r) { setErr('Связь прервалась. Обновите список перед повторной попыткой.'); return }
     if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(j.error ?? `Не перенеслось: ошибка ${r.status}`); return }
     await load()
   }
@@ -183,7 +196,7 @@ export default function TodayClient() {
             {data?.seeAll && (
               <span className="ml-auto inline-flex rounded-[8px] bg-[var(--mg-fill)] p-0.5 text-[12px]">
                 {[{ v: false, l: 'Все' }, { v: true, l: 'Мои' }].map(o => (
-                  <button key={o.l} aria-pressed={mine === o.v} onClick={() => setMine(o.v)} className={`rounded px-2.5 py-0.5 ${mine === o.v ? 'bg-[var(--mg-surface)] font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[var(--mg-label2)]'}`}>{o.l}</button>
+                  <button key={o.l} aria-pressed={mine === o.v} onClick={() => { if (mine !== o.v) { request.current++; setData(null); setMine(o.v) } }} className={`rounded px-2.5 py-0.5 ${mine === o.v ? 'bg-[var(--mg-surface)] font-semibold shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'text-[var(--mg-label2)]'}`}>{o.l}</button>
                 ))}
               </span>
             )}

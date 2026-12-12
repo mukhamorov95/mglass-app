@@ -1,6 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { OriginFilter, type Origin } from '../OriginFilter'
+import { useCrmRefresh } from '@/lib/crm/useCrmRefresh'
+
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Tile, PageHeader, Segmented, Skeleton, LoadFail, Empty, Avatar, CARD, IconAlert, IconSun, IconCal, IconList, IconPhone, IconSearch, IconOpen } from '@/components/mg'
 import type { AgendaTask } from '@/app/api/crm/agenda/route'
@@ -42,21 +45,26 @@ export default function TasksClient() {
   const [q, setQ] = useState('')
   const [now, setNow] = useState(() => new Date())
 
+  const [origin, setOrigin] = useState<Origin>('all')
+  const request = useRef(0)
   const load = useCallback((fresh = false) => {
-    fetch(`/api/crm/agenda${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
+    const seq = ++request.current
+    return fetch(`/api/crm/agenda${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
       .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.status); return j })
-      .then(j => { setErr(null); setRows(j.rows); setSeeAll(j.seeAll); setAt(j.fetchedAt); setNow(new Date()) })
-      .catch(e => setErr(String(e.message ?? e)))
+      .then(j => { if (seq !== request.current) return; setErr(null); setRows(j.rows); setSeeAll(j.seeAll); setAt(j.fetchedAt); setNow(new Date()) })
+      .catch(() => { if (seq === request.current) setErr('Не удалось обновить задачи. Проверьте соединение.') })
   }, [])
   useEffect(() => { load() }, [load])
 
+  useCrmRefresh(load)
   const scoped = useMemo(() => {
     const s = q.trim().toLowerCase()
     return (rows ?? [])
+      .filter(r => origin === 'all' || r.origin === origin)
       .filter(r => who === 'all' || r.mine)
       .filter(r => !s || `${r.text} ${r.dealName ?? ''} ${r.who ?? ''}`.toLowerCase().includes(s))
       .map(r => ({ ...r, bucket: bucketOf(r.dueAt, now) }))
-  }, [rows, who, q, now])
+  }, [rows, who, q, now, origin])
   const count = (b: Bucket) => scoped.filter(r => r.bucket === b).length
   const shown = filter === 'all' ? scoped : scoped.filter(r => r.bucket === filter)
   const groups = (['over', 'today', 'tomorrow', 'later'] as Bucket[])
@@ -76,11 +84,14 @@ export default function TasksClient() {
         <Tile label="Все" tone="plain" icon={<IconList s={16} />} count={rows ? scoped.length : '…'} active={filter === 'all'} onClick={() => setFilter('all')} />
       </div>
 
-      <label className="mt-4 flex h-9 items-center gap-2 rounded-[10px] bg-[var(--mg-fill2)] px-3 text-[var(--mg-label3)]">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <OriginFilter value={origin} onChange={setOrigin} />
+      <label className="min-w-[180px] flex-1 flex h-9 items-center gap-2 rounded-[10px] bg-[var(--mg-fill2)] px-3 text-[var(--mg-label3)]">
         <IconSearch s={15} />
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Задача, сделка или менеджер"
           className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--mg-label)] outline-none placeholder:text-[var(--mg-label3)]" />
       </label>
+      </div>
 
       <div className="mt-4">
         {err && <LoadFail reason={err} onRetry={() => load(true)} />}

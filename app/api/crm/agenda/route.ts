@@ -1,5 +1,6 @@
+import { fillTaskNames } from '@/lib/crm/taskNames'
 import { NextResponse } from 'next/server'
-import { requireCrmActor } from '@/lib/crm/crmActor'
+import { requireCrmActor, type CrmActor } from '@/lib/crm/crmActor'
 import { amoGetAll, getDomain } from '@/lib/amocrm'
 import { getAmoUserNames } from '@/lib/amoPeople'
 import { createServiceClient } from '@/lib/supabase-service'
@@ -76,12 +77,20 @@ async function amoTasks(): Promise<AgendaTask[]> {
   })
 }
 
-async function appTasks(): Promise<AgendaTask[]> {
-  const { data, error } = await createServiceClient().from('deal_tasks')
-    .select('id, deal_id, title, kind, due_at, assignee, assignee_name, deals(title, client_name)')
-    .is('done_at', null).order('due_at').limit(1000)
+async function appTasks(actor: CrmActor): Promise<AgendaTask[]> {
+  const db = createServiceClient()
+  const query = db.from('deal_tasks')
+    .select('id, deal_id, title, kind, due_at, assignee, assignee_name, deals!inner(title, client_name)')
+    .is('done_at', null)
+    .eq('deals.system_of_record', 'app')
+    .is('deals.archived_at', null).is('deals.won_at', null).is('deals.lost_at', null)
+  if (!actor.seeAll) {
+    query.eq('assignee', actor.userId)
+      .or(`manager_id.eq.${actor.userId},created_by.eq.${actor.userId}`, { referencedTable: 'deals' })
+  }
+  const { data, error } = await query.order('due_at').limit(1000)
   if (error) throw new Error(error.message)
-  return ((data ?? []) as unknown as { id: number; deal_id: number; title: string; kind: string; due_at: string; assignee: string | null; assignee_name: string | null; deals: { title: string | null; client_name: string | null } | null }[])
+  return (await fillTaskNames(db, (data ?? []) as unknown as { id: number; deal_id: number; title: string; kind: string; due_at: string; assignee: string | null; assignee_name: string | null; deals: { title: string | null; client_name: string | null } | null }[]))
     .map(t => ({
       key: `app-${t.id}`, origin: 'app' as const, text: t.title, kind: t.kind, dueAt: t.due_at,
       who: t.assignee_name, whoAmoId: null, whoUuid: t.assignee,
@@ -94,7 +103,7 @@ export async function GET(req: Request) {
   if (actor instanceof NextResponse) return actor
   const fresh = new URL(req.url).searchParams.get('fresh') === '1' && isOwnerRole(actor.role)
   try {
-    const [amo, app] = await Promise.all([amoRows(fresh), appTasks()])
+    const [amo, app] = await Promise.all([amoRows(fresh), appTasks(actor)])
     const all = [...amo.rows, ...app].sort((x, y) => Date.parse(x.dueAt) - Date.parse(y.dueAt))
     const mine = (t: AgendaTask) => t.origin === 'amo' ? actor.amoUserId != null && t.whoAmoId === actor.amoUserId : t.whoUuid === actor.userId
     const rows = actor.seeAll ? all : all.filter(mine)
@@ -106,6 +115,7 @@ export async function GET(req: Request) {
       canPullAmo: isOwnerRole(actor.role),
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (e) {
-    return NextResponse.json({ error: `Задачи не собрались: ${(e as Error).message.slice(0, 200)}` }, { status: 502 })
+    console.error('crm agenda', e instanceof Error ? e.name : 'unknown')
+    return NextResponse.json({ error: 'Не удалось загрузить задачи. Повторите попытку.' }, { status: 502 })
   }
 }

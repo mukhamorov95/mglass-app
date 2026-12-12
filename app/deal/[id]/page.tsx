@@ -1352,14 +1352,11 @@ export default function DealPage() {
       </section>
       <aside className="max-xl:contents xl:min-h-0 xl:overflow-y-auto xl:bg-[color-mix(in_srgb,var(--mg-bg)_94%,var(--mg-label))] xl:border-l xl:border-[var(--mg-separator)] xl:p-3">
         <div className="max-xl:contents xl:space-y-3">
-          <div className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
-            <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} doneCollapsed />
-          </div>
           <section aria-label="Чертежи и документы" className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
-            <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label3)]">Чертежи и документы</h2>
+            <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--mg-label2)]">Чертежи и документы{files && docs && !loadErr.files && !loadErr.docs && <span className="ml-2 tabular-nums">{files.length + docs.kps.length + docs.contracts.length}</span>}</h2>
             <div className="max-h-44 overflow-y-auto text-[13px] text-[var(--mg-blue)]">
               {loadErr.files ? <LoadError what="файлы" reason={loadErr.files} /> : files?.map(f => (
-                <a key={f.id} href={f.url} target="_blank" rel="noopener noreferrer" className="mb-1 flex min-h-9 items-center break-words rounded-lg bg-[var(--mg-fill2)] px-2.5 py-1.5 font-medium hover:underline">{f.name || 'Файл сделки'} ↗</a>
+                <a key={f.id} href={f.url} target="_blank" rel="noopener noreferrer" className="mb-1 flex min-h-9 items-center [overflow-wrap:anywhere] rounded-lg bg-[var(--mg-fill2)] px-2.5 py-1.5 font-medium hover:underline">{f.name || 'Файл сделки'} ↗</a>
               ))}
               {loadErr.docs ? <LoadError what="документы" reason={loadErr.docs} /> : <>
                 {docs?.kps.map(d => <Link key={d.id} href={`/kp/${d.id}/print`} className="block py-1 hover:underline">КП №{d.number}</Link>)}
@@ -1375,6 +1372,9 @@ export default function DealPage() {
               requestAnimationFrame(() => document.getElementById('deal-document-tabs')?.scrollIntoView({ block: 'center' }))
             }}>Все документы сделки →</button>
           </section>
+          <div className={`rounded-[14px] bg-[var(--mg-surface)] px-4 py-3 shadow-[var(--mg-shadowCard)] max-xl:order-5 ${hid('work')}`}>
+            <DealTasks dealId={deal.id} closed={!!deal.lost_at || !!deal.won_at} onChanged={load} doneCollapsed />
+          </div>
           <div className={`max-xl:order-9 ${hid('ai')}`}>
             <DealAiPanel contactId={contactId} stage={deal.won_at ? 'Продано' : deal.lost_at ? 'Отказ' : deal.stage ?? null} />
           </div>
@@ -1406,16 +1406,23 @@ function FunnelStage({ deal, stages, onChanged, compact }: { deal: Deal; stages:
   const current = deal.won_at ? stages[stages.length - 1] : deal.stage ?? ''
   const change = async (to: string) => {
     setBusy(true); setErr(null)
-    const r = await fetch(`/api/crm/deals/${deal.id}/stage`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: to }) })
-    const j = await r.json().catch(() => ({}))
-    setBusy(false)
-    if (!r.ok) { setErr(j.error ?? `Этап не сменился (${r.status})`); return }
-    onChanged()
+    try {
+      const r = await fetch(`/api/crm/deals/${deal.id}/stage`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: to }) })
+      const j = await r.json()
+      if (!r.ok || !j?.ok) {
+        setErr(r.status < 500 && j?.error ? j.error : 'Не удалось подтвердить смену этапа.')
+        return
+      }
+      if (j.warning) setErr('Этап изменён, но запись в истории не подтверждена.')
+      onChanged()
+    } catch {
+      setErr('Связь прервалась. Обновите карточку и проверьте этап.')
+    } finally { setBusy(false) }
   }
   return (
     <div className={`flex flex-wrap items-center gap-2 text-[12.5px] ${compact ? 'mt-1' : 'mt-2'}`}>
       {!compact && <span className="text-[var(--mg-label3)]">Этап воронки</span>}
-      <select value={current} disabled={busy || !!deal.lost_at} onChange={e => change(e.target.value)}
+      <select aria-label="Этап воронки" value={current} disabled={busy || !!deal.lost_at} onChange={e => change(e.target.value)}
         className={`h-7 rounded-md border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2 text-[12.5px] disabled:opacity-50 ${compact ? 'w-full font-medium' : ''}`}>
         {!stages.includes(current) && <option value={current}>{current || 'не задан'}</option>}
         {stages.map(s => <option key={s} value={s}>{s}</option>)}
