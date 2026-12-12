@@ -1,6 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCrmRefresh } from '@/lib/crm/useCrmRefresh'
+
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Tile, PageHeader, Segmented, Skeleton, LoadFail, Empty, Avatar, CARD, IconAlert, IconSun, IconCal, IconList, IconPhone, IconSearch, IconOpen } from '@/components/mg'
 import type { AgendaTask } from '@/app/api/crm/agenda/route'
@@ -42,14 +44,17 @@ export default function TasksClient() {
   const [q, setQ] = useState('')
   const [now, setNow] = useState(() => new Date())
 
+  const request = useRef(0)
   const load = useCallback((fresh = false) => {
-    fetch(`/api/crm/agenda${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
+    const seq = ++request.current
+    return fetch(`/api/crm/agenda${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
       .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.status); return j })
-      .then(j => { setErr(null); setRows(j.rows); setSeeAll(j.seeAll); setAt(j.fetchedAt); setNow(new Date()) })
-      .catch(e => setErr(String(e.message ?? e)))
+      .then(j => { if (seq !== request.current) return; setErr(null); setRows(j.rows); setSeeAll(j.seeAll); setAt(j.fetchedAt); setNow(new Date()) })
+      .catch(() => { if (seq === request.current) setErr('Не удалось обновить задачи. Проверьте соединение.') })
   }, [])
   useEffect(() => { load() }, [load])
 
+  useCrmRefresh(load)
   const scoped = useMemo(() => {
     const s = q.trim().toLowerCase()
     return (rows ?? [])

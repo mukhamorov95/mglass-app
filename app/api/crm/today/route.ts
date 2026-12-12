@@ -39,7 +39,7 @@ export async function GET(req: Request) {
   const [deals, tasks, users, inbox, rem] = await Promise.all([
     q,
     svc.from('deal_tasks')
-      .select('id, deal_id, title, kind, due_at, assignee_name, deal:deals!inner(system_of_record, lost_at, won_at, archived_at)')
+      .select('id, deal_id, title, kind, due_at, assignee, assignee_name, deal:deals!inner(system_of_record, lost_at, won_at, archived_at)')
       .is('done_at', null)
       .eq('deal.system_of_record', 'app').is('deal.lost_at', null).is('deal.won_at', null).is('deal.archived_at', null)
       .limit(5000),
@@ -63,7 +63,7 @@ export async function GET(req: Request) {
     created_at: d.created_at, updated_at: d.updated_at,
   }))
   const open: TodayTask[] = (tasks.data ?? []).map(t => ({
-    id: t.id, deal_id: t.deal_id, title: t.title, kind: t.kind, due_at: t.due_at, assignee_name: t.assignee_name,
+    id: t.id, deal_id: t.deal_id, title: t.title, kind: t.kind, due_at: t.due_at, assignee_name: t.assignee_name || names.get(t.assignee) || null,
   }))
   const lists = buildToday(rows, open, now)
 

@@ -28,6 +28,8 @@ export async function POST(req: Request) {
   const managerId = actor.seeAll && typeof body.manager_id === 'string' && body.manager_id ? body.manager_id : actor.userId
 
   const svc = createServiceClient()
+  const { data: manager, error: managerError } = await svc.from('users').select('name').eq('id', managerId).maybeSingle()
+  if (managerError || !manager) return NextResponse.json({ error: 'Проверьте выбранного ответственного.' }, { status: 400 })
   const pk = phoneKey(d.phone)
   let contactId: number | null = null
   // Из «Входящих» (10.3) клиент приходит явно; «Входящие» видит только владелец.
@@ -55,7 +57,7 @@ export async function POST(req: Request) {
     svc.from('deal_stage_events').insert({ deal_id: id, from_stage: null, to_stage: d.stage, by_user: actor.userId, by_name: actor.name }),
     svc.from('deal_tasks').insert({
       deal_id: id, title: next.task.title, kind: next.task.kind, due_at: next.task.due_at,
-      assignee: managerId, created_by: actor.userId, created_by_name: actor.name,
+      assignee: managerId, assignee_name: manager.name, created_by: actor.userId, created_by_name: actor.name,
     }),
     d.comment ? svc.from('deal_notes').insert({ deal_id: id, text: d.comment, author_id: actor.userId, author_name: actor.name }) : null,
   ].filter(Boolean)

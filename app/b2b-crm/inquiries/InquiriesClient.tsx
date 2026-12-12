@@ -1,6 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCrmRefresh } from '@/lib/crm/useCrmRefresh'
+
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { B2B_SOURCES, sourceLabel } from '@/lib/types'
 import {
@@ -51,20 +53,25 @@ export default function InquiriesClient() {
 
   // Грузим весь поток разом: счётчик у каждой ступени должен быть честным, в том числе
   // нулевым, а ступеней всего пять. Фильтр переключает показ, а не запрос.
+  const request = useRef(0)
   const load = useCallback(async () => {
-    setLoading(true)
+    const seq = ++request.current
     const r = await loadJson<{ inquiries: Inquiry[]; thresholds: Thresholds; canEditThresholds: boolean }>(
       '/api/b2b/inquiries?status=all')
-    setRows(r.data?.inquiries ?? [])
+    if (seq !== request.current) return
+    setLoading(false)
+    if (r.error !== null) { setError('Не удалось обновить заявки.'); return }
+    setRows(r.data.inquiries)
     setThresholds(r.data?.thresholds ?? null)
     setCanEditThresholds(!!r.data?.canEditThresholds)
     setError(r.error)
     setNow(new Date().toISOString())
-    setLoading(false)
   }, [])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [load])
+
+  useCrmRefresh(load, loading || saving || !!busy || showForm || !!lostFor || !!orderFor, 60_000)
 
   // Возраст новых заявок тикает раз в минуту, без перезагрузки списка.
   useEffect(() => {
@@ -102,6 +109,7 @@ export default function InquiriesClient() {
   }
 
   async function patch(id: number, body: Record<string, unknown>, ok: string) {
+    request.current++
     setBusy(id)
     const r = await sendOrToast('Не получилось', '/api/b2b/inquiries', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }),
@@ -240,12 +248,12 @@ export default function InquiriesClient() {
           <ThresholdsPanel t={thresholds} canEdit={canEditThresholds} onSaved={setThresholds} />
         )}
 
-        {error && <div className="bg-red-50 border border-red-200 text-red-700 text-[13px] rounded-xl px-4 py-3 mb-3">{error}</div>}
+        {error && <div className="bg-red-50 border border-red-200 text-red-700 text-[13px] rounded-xl px-4 py-3 mb-3" role="alert">{error} <button className="font-semibold underline" onClick={() => void load()}>Повторить</button></div>}
         {loading ? (
           <div className="text-[13px] text-[#9a9a95] px-1 py-6">Загружаю…</div>
         ) : visible.length === 0 && !error ? (
           <div className="bg-white border border-[#e4e4e0] rounded-xl px-5 py-6 text-[13px] text-[#6b6b66]">
-            {filter === 'new' ? 'Новых заявок без ответа нет. Новый чат на Авито — «+ Заявка», 20 секунд.' : 'На этой ступени пока пусто.'}
+            {filter === 'new' ? 'Новых заявок нет. Почта и Авито проверяются автоматически.' : 'На этой ступени пока пусто.'}
           </div>
         ) : (
           <div className="grid gap-2">

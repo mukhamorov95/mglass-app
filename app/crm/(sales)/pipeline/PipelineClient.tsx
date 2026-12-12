@@ -1,5 +1,7 @@
 'use client'
 
+import { useCrmRefresh } from '@/lib/crm/useCrmRefresh'
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { columnTotal, matchCard, openTaskCounts, periodRange, PERIODS, type BoardCard, type BoardColumn, type BoardFilter, type PeriodKey } from '@/lib/crm/pipelineBoard'
@@ -10,7 +12,7 @@ import { workMinutesBetween, timerLevel } from '@/lib/crm/responseTimer'
 import { waitLabel } from '@/lib/crm/waitLabel'
 import { STUCK_DAYS } from '@/lib/crm/stuckDeals'
 import { Bar, LoadFail } from '@/app/crm/CrmUi'
-import { loadJson, sendOrToast } from '@/lib/toast'
+import { loadJson, sendOrToast, toast } from '@/lib/toast'
 
 // Клиент из «Входящих» по телефону карточки: куда открыть и что с ним сейчас.
 type Signal = { c: number; n: string | null; s: 'missed' | 'waiting' | 'ball' | null; since: string | null; repeat: boolean; at: string }
@@ -162,9 +164,14 @@ export default function PipelineClient() {
   const [losing, setLosing] = useState<BoardCard | null>(null)
 
   // Состояние меняется только в колбэке ответа, не в теле эффекта.
-  const load = useCallback((fresh = false) =>
-    loadJson<Board>(`/api/crm/pipeline${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
+  const request = useRef(0)
+  const moving = useRef(new Set<number>())
+  const load = useCallback((fresh = false) => {
+    if (moving.current.size) return Promise.resolve()
+    const seq = ++request.current
+    return loadJson<Board>(`/api/crm/pipeline${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
       .then(r => {
+        if (seq !== request.current) return
         if (r.error !== null) { setErr(r.error); return }
         setBoard(r.data); setErr(null); setNow(Date.now())
         const id = respId.current
@@ -174,9 +181,11 @@ export default function PipelineClient() {
           if (name) setExtra(e => ({ ...e, responsibles: [name] }))
         }
       })
-      .finally(() => setLoading(false)), [])
+      .finally(() => { if (seq === request.current) setLoading(false) })
+  }, [])
+  useCrmRefresh(load, loading || !!drag || !!losing, 90_000)
   useEffect(() => { load() }, [load])
-  const refresh = () => { setLoading(true); load(true) }
+  const refresh = () => { if (moving.current.size) return; setLoading(true); load(true) }
 
   // Перенос сделки приложения в другую колонку: сразу на экране, при ошибке — обратно.
   const place = (card: BoardCard, toId: number, patch: Partial<BoardCard> = {}) =>
@@ -199,15 +208,28 @@ export default function PipelineClient() {
   const move = async (card: BoardCard, col: BoardColumn, reason?: string) => {
     if (card.origin !== 'app' || card.stageId === col.id) return
     if (col.kind === 'lost' && !reason) { setLosing({ ...card, stageId: col.id }); return }
+    if (moving.current.has(card.id) || loading) return
+    moving.current.add(card.id)
+    request.current++
     const fromId = card.stageId
     const nowIso = new Date().toISOString()
     place(card, col.id, col.kind === 'open' ? { closedAt: null, lossReason: null } : { closedAt: nowIso, lossReason: reason ?? null })
     setMoveErr(null)
     const body = col.kind === 'lost' ? { lost: true, reason } : { stage: col.kind === 'won' ? WON_STAGE : col.name }
-    const r = await fetch(`/api/crm/deals/${card.id}/stage`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok) { place(card, fromId); setMoveErr(j.error ?? `Этап не сменился (${r.status})`) }
-    else if (j.warning) setMoveErr(j.warning)
+    try {
+      const r = await fetch(`/api/crm/deals/${card.id}/stage`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const j = await r.json()
+      if (!r.ok || !j?.ok) {
+        place(card, fromId)
+        setMoveErr(r.status < 500 && j?.error ? j.error : 'Не удалось подтвердить смену этапа.')
+      } else if (j.warning) setMoveErr('Этап изменён, но запись в истории не подтверждена.')
+    } catch {
+      place(card, fromId)
+      setMoveErr('Связь прервалась. Проверьте этап после обновления воронки.')
+    } finally {
+      moving.current.delete(card.id)
+      await load()
+    }
   }
 
   useEffect(() => {
@@ -534,7 +556,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
     kind !== 'open' ? null
       : c.taskState === 'none' ? { cls: 'bg-[var(--mg-orangeBg)] text-[var(--mg-orange)]', t: 'Без задачи' }
         : c.taskState === 'late' ? { cls: 'bg-[var(--mg-redBg)] text-[var(--mg-red)]', t: lateDays > 0 ? `Просрочено · ${lateDays} дн.` : 'Просрочено' }
-          : c.taskState === 'today' ? { cls: 'text-[var(--mg-green)]', t: 'Сегодня' }
+          : c.taskState === 'today' ? { cls: 'text-[var(--mg-green)]', t: c.taskAt ? 'Сегодня · ' + new Date(c.taskAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' }) : 'Сегодня' }
             : { cls: 'text-[var(--mg-green)]', t: c.taskAt ? dt(c.taskAt) : '' }
   // № заказа стоит отдельно жирным — из названия убираем его повтор («Заказ 0249-0 · …»).
   const title = c.orderNo ? c.name.replace(new RegExp(`^\\s*(заказ\\s*)?№?\\s*${c.orderNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[·:—-]?\\s*`, 'i'), '') || c.name : c.name
@@ -613,9 +635,15 @@ function NewDealModal({ board, all, prefill, onClose }: { board: Board; all: Boa
     const r = await fetch('/api/crm/deals', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...f, tags, price: f.price.replace(/\D/g, ''), next, contact_id: prefill?.contactId ?? null }),
-    })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok) { setBusy(false); setError(j.error ?? `Не сохранилось (${r.status})`); return }
+    }).catch(() => null)
+    const j = await r?.json().catch(() => null)
+    if (!r || !j || (r.ok && !j.id)) {
+      setBusy(false)
+      setError('Создание не подтверждено. Проверьте воронку по телефону перед повторной попыткой.')
+      return
+    }
+    if (!r.ok) { setBusy(false); setError(r.status < 500 && j.error ? j.error : 'Не удалось создать сделку. Проверьте воронку.'); return }
+    if (j.warning) toast.error('Сделка создана частично', { detail: 'Проверьте следующий шаг, примечание и историю этапов.' })
     router.push(`/crm/deal/${j.id}`)
   }
   const input = 'h-8 w-full rounded-[8px] border border-[var(--mg-separator)] px-2.5 text-[13px] outline-none focus:border-[var(--mg-label3)]'
