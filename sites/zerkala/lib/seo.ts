@@ -115,3 +115,12 @@ export function breadcrumbSchema(items: { name: string; path: string }[]) {
     })),
   };
 }
+
+export function readingSchema(path: string, headline: string, description: string, photos: {src: string; alt: string}[], datePublished?: string) {
+  return {
+    "@context": "https://schema.org", "@type": "Article", headline, description,
+    mainEntityOfPage: abs(path), inLanguage: "ru-RU", datePublished,
+    author: { "@id": ORG_ID }, publisher: { "@id": ORG_ID },
+    image: photos.map(p => ({ "@type": "ImageObject", contentUrl: abs(p.src), caption: p.alt })),
+  };
+}

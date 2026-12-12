@@ -1,7 +1,7 @@
 import { SITE, abs } from "@/lib/site";
 import { PRICES, PRICES_COMPUTED_AT } from "@/content/prices.generated";
 import { landingsByCluster } from "@/content/landings";
-import { OBJECTS } from "@/content/objects";
+import { WORK_PREVIEWS } from "@/content/work-previews";
 import { QUESTIONS } from "@/content/questions";
 
 export const dynamic = "force-static";
@@ -34,7 +34,7 @@ export function GET() {
     ]),
     "## Готовые работы",
     "",
-    ...OBJECTS.map((o) => `- [${o.h1}](${abs(`/raboty/${o.slug}`)}): ${o.description}`),
+    ...WORK_PREVIEWS.map((o) => `- [${o.card.line}](${abs(`/raboty/${o.slug}`)}): ${o.photos[0].alt}`),
     "",
     "## Вопросы и ответы",
     "",

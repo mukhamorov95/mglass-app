@@ -1,3 +1,5 @@
+import { WorkReading } from "@/components/WorkReading";
+import { readingSchema } from "@/lib/seo";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -36,11 +38,11 @@ export default async function QuestionPage({ params }: { params: Promise<{ slug:
   ];
   const photo = PHOTOS[q.photo];
   const related = q.related.map(getLanding).filter((x): x is NonNullable<typeof x> => Boolean(x));
-  const others = QUESTIONS.filter((x) => x.slug !== q.slug).slice(0, 6);
+  const others = QUESTIONS.filter((x) => x.slug !== q.slug && x.related.some(r => q.related.includes(r))).slice(0, 6);
 
   return (
     <>
-      <JsonLd data={[breadcrumbSchema(crumbs), faqSchema([{ q: q.h1, a: q.answer }, ...q.faq])]} />
+      <JsonLd data={[breadcrumbSchema(crumbs), readingSchema(path, q.h1, q.answer, [{ src: photo.img.src, alt: photo.alt }]), faqSchema([{ q: q.h1, a: q.answer }, ...q.faq])]} />
       <Container>
         <Breadcrumbs items={crumbs} />
       </Container>
@@ -73,6 +75,7 @@ export default async function QuestionPage({ params }: { params: Promise<{ slug:
 
       <SectionsView sections={q.sections} />
 
+      <WorkReading question={slug} />
       <Faq items={q.faq} title="Ещё по этому вопросу" />
 
       {related.length > 0 && (
