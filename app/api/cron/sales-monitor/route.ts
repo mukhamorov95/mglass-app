@@ -47,10 +47,13 @@ export async function GET(req: Request) {
       stale_zone3:   m.staleZone3.length,
       invoice_stale: m.invoiceStale.length,
     }))
-    await supabase.from('sales_monitor_daily').upsert(rows, { onConflict: 'date,amo_user_id' })
+    const { error } = await supabase.from('sales_monitor_daily').upsert(rows, { onConflict: 'date,amo_user_id' })
 
+    if (error) throw error
     await notifyAdmins(buildReport(metrics))
-    await markAgentRun('sales-monitor', 'success', `Отчёт по ${metrics.length} менеджерам отправлен`, { name: 'Монитор продаж' })
+    const stale = rows.reduce((n, r) => n + r.stale_zone1 + r.stale_zone2 + r.stale_zone3, 0)
+    const invoices = rows.reduce((n, r) => n + r.invoice_stale, 0)
+    await markAgentRun('sales-monitor', 'success', `Менеджеров ${metrics.length} · зависших сделок ${stale} · счетов без движения ${invoices}`, { name: 'Монитор продаж' })
     return NextResponse.json({ ok: true, managers: metrics.length })
   } catch (err) {
     const msg = String(err)

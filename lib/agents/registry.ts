@@ -68,16 +68,16 @@ export const AGENTS: AgentDef[] = [
     absorbed: 'chief-of-staff (бумажный агент из ai/agents — описывал этот же брифинг)',
   },
   {
-    key: 'ceo', name: 'CEO-агент', emoji: '👔',
-    role: 'Одно главное узкое место и темп оплат за неделю — строкой в утренней сводке (отдельно в Telegram не пишет)',
+    key: 'ceo', name: 'Динамика B2B', emoji: '📊',
+    role: 'Сравнивает запуски и отметки оплаты внешних заказов за две полные недели. Предлагает, что проверить в продажах.',
     kind: 'background', writesOutside: false,
     formula: {
-      model: 'fast (lib/aiModels.ts)',
-      instruction: 'app/api/cron/agent-ceo/route.ts — системный промпт',
-      tools: 'нет: цифры собирает код и передаёт в промпт',
-      loop: 'один вызов модели, ответ строго по схеме (инструмент decide)',
-      memory: 'agent_settings.memory: прошлый фокус и узкое место',
-      check: 'цифры в ответе сверяются с исходными (lib/agents/numberCheck.ts)',
+      model: 'Расчёт без модели',
+      instruction: 'app/api/cron/agent-ceo/route.ts — сравнение двух периодов',
+      tools: 'Запущенные заказы B2B, отметки оплаты, утренняя сводка',
+      loop: 'Каждое утро за 14 завершённых дней по Москве',
+      memory: 'agent_settings.memory.weekly_comparison',
+      check: 'Сверка с заказами, отдельно проверяются поступления в банке',
     },
     crons: ['30 5 * * *'], cronPath: '/api/cron/agent-ceo', maxQuietHours: 26,
     status: 'agent_settings',
@@ -444,3 +444,8 @@ export const FORMULA_LABEL: Record<keyof AgentFormula, string> = {
   model: 'Модель', instruction: 'Инструкция', tools: 'Инструменты',
   loop: 'Цикл', memory: 'Память', check: 'Проверка',
 }
+
+// Экран владельца. Технический реестр остаётся полным для истории и расписаний.
+export const OWNER_AGENTS = [
+  'morning-briefing', 'recommendations', 'ceo', 'production', 'sales-monitor', 'smetchik', 'ivan',
+].map(key => AGENT_BY_KEY[key])

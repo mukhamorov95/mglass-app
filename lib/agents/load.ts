@@ -3,7 +3,7 @@
 
 import { isBotEnabled } from '@/lib/aiKillSwitch'
 import { createServiceClient } from '@/lib/supabase-service'
-import { AGENTS, AGENT_BY_KEY, type AgentDef } from './registry'
+import { OWNER_AGENTS, AGENT_BY_KEY, type AgentDef } from './registry'
 import { computeStatus, mskDayStart, mskLabel, nextRuns, type AgentStatus } from './status'
 
 type SettingsRow = {
@@ -17,6 +17,9 @@ export type AgentCard = {
   key: string
   status: AgentStatus
   todayCount: number
+  drafts?: number | null
+  pending?: number | null
+  ranToday?: boolean
   lastAction: string | null
   nextRun: string | null
   plan: string | null
@@ -57,6 +60,7 @@ async function ivanStats(since: string) {
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     isBotEnabled(sb),
   ])
+  if ([replies, handovers, errors, lastReply, lastErr].some(r => r.error)) throw Error('Недоступна история Ивана')
   return {
     enabled,
     replies: replies.count ?? 0, handovers: handovers.count ?? 0, errors: errors.count ?? 0,
@@ -74,13 +78,14 @@ async function loadRaw(keys: string[], now: Date) {
     sb.from('agent_settings').select('agent_key, enabled, is_running, last_run_at, last_action_text, total_runs, memory').in('agent_key', keys),
     sb.from('agent_logs').select('id, agent_key, level, icon, message, ran_at').in('agent_key', keys)
       .gte('ran_at', since).order('ran_at', { ascending: false }).limit(500),
-    jobs.length ? sb.from('cron_runs').select('job, last_ok_at, last_error_at, last_error').in('job', jobs) : Promise.resolve({ data: [] as CronRow[] }),
+    jobs.length ? sb.from('cron_runs').select('job, last_ok_at, last_error_at, last_error').in('job', jobs) : Promise.resolve({ data: [] as CronRow[], error: null }),
     // последняя запись каждого агента — даже если не сегодня (для статуса «молчит»)
     Promise.all(keys.map(k => sb.from('agent_logs').select('agent_key, level, message, ran_at')
       .eq('agent_key', k).order('ran_at', { ascending: false }).limit(1).maybeSingle())),
   ])
+  if ([settings, logs, crons, ...lastLogs].some(r => r.error)) throw Error('Не удалось прочитать журнал агентов')
   const needIvan = keys.includes('ivan')
-  const ivan = needIvan ? await ivanStats(since).catch(() => null) : null
+  const ivan = needIvan ? await ivanStats(since) : null
   return {
     settings: new Map(((settings.data ?? []) as SettingsRow[]).map(r => [r.agent_key, r])),
     logs: (logs.data ?? []) as LogRow[],
@@ -108,8 +113,26 @@ function card(def: AgentDef, raw: Awaited<ReturnType<typeof loadRaw>>, now: Date
 }
 
 export async function loadAgentCards(now = new Date()): Promise<AgentCard[]> {
-  const raw = await loadRaw(AGENTS.map(a => a.key), now)
-  return AGENTS.map(def => card(def, raw, now))
+  const db = createServiceClient()
+  const since = mskDayStart(now).toISOString()
+  const [raw, drafts, pending] = await Promise.all([
+    loadRaw(OWNER_AGENTS.map(a => a.key), now),
+    db.from('ivan_shadow_drafts').select('*', { count: 'exact', head: true }).gte('created_at', since),
+    db.from('ai_recommendations').select('id', { count: 'exact', head: true }).eq('status', 'new'),
+  ])
+  return OWNER_AGENTS.map(def => {
+    const c = card(def, raw, now)
+    if (def.key === 'ivan') c.drafts = drafts.count
+    if (def.key === 'recommendations') c.pending = pending.count
+    if (def.cronJob) {
+      const last = raw.crons.get(def.cronJob)?.last_ok_at
+      c.ranToday = !!last && Date.parse(last) >= Date.parse(since)
+    }
+    if (def.key === 'ceo' && !raw.settings.get(def.key)?.memory?.weekly_comparison) {
+      c.lastAction = 'Новая недельная сверка появится после первого запуска.'
+    }
+    return c
+  })
 }
 
 export async function loadAgentDetail(key: string, now = new Date()): Promise<AgentDetail | null> {
