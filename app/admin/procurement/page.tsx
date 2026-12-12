@@ -494,6 +494,7 @@ export default function ProcurementPage() {
   const [editId,       setEditId]       = useState<number | null>(null)
   const [saving,       setSaving]       = useState(false)
   const [detail,       setDetail]       = useState<Order | null>(null)
+  const [receiptCheck, setReceiptCheck] = useState<{ id: number; state: 'checking' | 'linked' | 'unlinked' | 'error' } | null>(null)
   const [editingStatus, setEditingStatus] = useState<Status | null>(null)
   const [movingId, setMovingId] = useState<number | null>(null)
   const [writeError, setWriteError] = useState<string | null>(null)
@@ -662,6 +663,19 @@ export default function ProcurementPage() {
     }
   }
 
+  async function checkReceipt(id: number) {
+    const pending = { id, state: 'checking' } as const
+    setReceiptCheck(pending)
+    try {
+      const res = await fetch(`/api/admin/purchase-orders?receiptFor=${id}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok || typeof json?.hasLinkedReceipt !== 'boolean') throw new Error('Проверка не удалась')
+      setReceiptCheck(prev => prev === pending ? { id, state: json.hasLinkedReceipt ? 'linked' : 'unlinked' } : prev)
+    } catch {
+      setReceiptCheck(prev => prev === pending ? { id, state: 'error' } : prev)
+    }
+  }
+
   async function savePickup(id: number) {
     if (movingId !== null || savingPickup) return
     setSavingPickup(true); setWriteError(null)
@@ -689,6 +703,7 @@ export default function ProcurementPage() {
   const ff = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
+  const receiptState = detail && receiptCheck?.id === detail.id ? receiptCheck.state : null
   const columns = STATUSES.filter(col => col.key !== 'in_transit' || orders.some(o => o.status === 'in_transit'))
 
   const writeErrorNotice = writeError && (
@@ -744,7 +759,7 @@ export default function ProcurementPage() {
                       const badge = PAY_BADGE[state]
                       return (
                         <div key={o.id} className="bg-white border border-[#e4e4e0] rounded-lg p-3 hover:border-[#c4c4be] cursor-pointer transition-colors"
-                          onClick={() => { setWriteError(null); setDetail(o) }}>
+                          onClick={() => { setWriteError(null); setReceiptCheck(null); setDetail(o) }}>
                           <p className="text-[12px] font-semibold text-[#111110] leading-snug">{o.supplier_name}</p>
                           {o.invoice_number && <p className="text-[10px] text-[#9a9a95] mt-0.5">№{o.invoice_number}</p>}
                           {o.amount != null && <p className="mt-1 font-mono text-[12px] font-bold text-[#111110]">{formatMoney(o.amount)}</p>}
@@ -923,6 +938,20 @@ export default function ProcurementPage() {
                     {savingPickup ? 'Сохранение...' : 'Материал забран'}
                   </button>
                 )}
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-[#e4e4e0] px-4 py-3">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a8a85]">Приход на склад</p>
+                <p className="text-[12px] text-[#6b6b66]">Проверка показывает связанные приходные движения, а не полноту приёмки.</p>
+                <button type="button" onClick={() => checkReceipt(detail.id)} disabled={receiptState === 'checking'}
+                  className="rounded-lg border border-[#e4e4e0] px-3 py-1.5 text-[12px] font-medium hover:bg-[#f5f5f3] disabled:opacity-40">
+                  {receiptState === 'checking' ? 'Проверяю…' : 'Проверить движения'}
+                </button>
+                <p role="status" className="text-[12px] text-[#6b6b66]">
+                  {receiptState === 'linked' && 'Есть связанные приходные движения.'}
+                  {receiptState === 'unlinked' && 'Связанных приходных движений не найдено.'}
+                  {receiptState === 'error' && 'Не удалось проверить движения. Попробуйте ещё раз.'}
+                </p>
               </div>
 
               {/* ── Status action buttons ────────────────────────────────────── */}

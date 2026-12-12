@@ -15,12 +15,25 @@ async function auth() {
   return user
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const user = await auth()
   if (!user) return NextResponse.json({ error: 'Не авторизован' }, { status: 401 })
   // Закупочные цены — себестоимость: читать могут те же, кто пишет (раньше — любая сессия, вкл. партнёра).
   const guard = await requireRole([...ALLOWED])
   if (guard instanceof NextResponse) return guard
+  const receiptFor = req.nextUrl.searchParams.get('receiptFor')
+  if (receiptFor !== null) {
+    if (!/^[1-9]\d{0,14}$/.test(receiptFor)) {
+      return NextResponse.json({ error: 'Некорректный номер закупки' }, { status: 400 })
+    }
+    // Индекс по типу и номеру документа; одного движения достаточно лишь для
+    // признака наличия связанного прихода, но не для статуса полной приёмки.
+    const { data, error } = await service().from('inventory_moves').select('id')
+      .eq('doc_type', 'purchase_order').eq('doc_id', receiptFor)
+      .eq('reason', 'purchase').gt('qty', 0).limit(1)
+    if (error) return NextResponse.json({ error: 'Не удалось проверить приход на склад' }, { status: 500 })
+    return NextResponse.json({ hasLinkedReceipt: (data?.length ?? 0) > 0 })
+  }
   const { data, error } = await service()
     .from('purchase_orders')
     .select('*')
