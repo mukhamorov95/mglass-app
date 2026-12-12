@@ -111,10 +111,10 @@ export default function AgentsPage() {
             <Link key={def.key} href={`/admin/agents/${def.key}`} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm hover:border-slate-400 [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-semibold">{def.emoji} {def.name}</h2>
-                {updated && <span className={`rounded-full px-2 py-1 text-xs ${STATE_STYLE[state].badge}`}>{state === 'off' && def.key === 'ivan' ? 'Автоответы отключены' : state === 'ok' ? 'В норме' : state === 'stale' ? 'Нет свежего отчёта' : STATE_STYLE[state].label}</span>}
+                {updated && <span className={`rounded-full px-2 py-1 text-xs ${STATE_STYLE[state].badge}`}>{state === 'idle' && def.key === 'ivan' ? 'Нет отправок сегодня' : state === 'ok' ? 'В норме' : state === 'stale' ? 'Нет свежего отчёта' : STATE_STYLE[state].label}</span>}
               </div>
               <p className="text-slate-600">{def.role}</p>
-              <p className="text-xs text-slate-600">{KIND_LABEL[def.kind]} {def.writesOutside && state !== 'off' && <strong className="text-amber-800"> · Пишет наружу</strong>}</p>
+              <p className="text-xs text-slate-600">{KIND_LABEL[def.kind]} {def.writesOutside && state !== 'off' && <strong className="text-amber-800">{def.key === 'ivan' ? ' · Может писать клиентам' : ' · Пишет наружу'}</strong>}</p>
               {card && <>
                 <p className={state === 'error' ? 'text-red-700' : 'text-slate-700'}>{card.status.reason}</p>
                  {card.pending !== undefined && <p className="font-semibold text-blue-800">{card.pending === null ? 'Очередь недоступна' : 'Ждут решения · ' + card.pending}</p>}
@@ -126,7 +126,7 @@ export default function AgentsPage() {
               {gaps.length > 0 && <p className="text-red-700">Не заполнено · {gaps.map(g => ({ model: 'модель', instruction: 'инструкция', tools: 'инструменты', loop: 'цикл', memory: 'память', check: 'проверка' }[g])).join(', ')}</p>}
               <div className="mt-auto flex flex-wrap justify-between gap-2 border-t pt-3 text-xs">
                 {card && def.cronJob && <span>{card.ranToday ? 'Запуск сегодня' : 'Сегодня нет успешного запуска'}</span>}
-                {card && !def.cronJob && <span>{def.status === 'ivan' ? 'Ответов сегодня' : 'Записей сегодня'} · {card.todayCount}</span>}
+                {card && !def.cronJob && <span>{def.status === 'ivan' ? 'Ответов общего бота сегодня' : 'Записей сегодня'} · {card.todayCount}</span>}
                 <span className="text-blue-700">Карточка и история →</span>
               </div>
             </Link>
