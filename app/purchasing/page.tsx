@@ -15,6 +15,7 @@ type QueueOrder = {
   cut: boolean; pieces: number; netM2: number; materials: string[]
   po: { id: number; supplier: string } | null
   shopWaiting: boolean; shopWaitingSince: string | null
+  partialShortages: { position: number; material: string; pieces: number; netM2: number }[]
 }
 type SupplierOrder = {
   id: number; supplier: string; invoice: string | null; amount: number | null; status: string
@@ -139,6 +140,8 @@ export default function PurchasingPage() {
 
   const byId = useMemo(() => new Map((d?.queue ?? []).map(o => [o.id, o])), [d])
   const shopWaiting = useMemo(() => (d?.queue ?? []).filter(o => o.shopWaiting && !o.cut), [d])
+  const partial = shopWaiting.filter(o => o.partialShortages.length > 0)
+  const selectable = [...picked].filter(id => byId.get(id)?.partialShortages.length === 0)
   const last = d?.frontier.lastId != null ? byId.get(d.frontier.lastId) : null
 
   if (!d) {
@@ -168,6 +171,23 @@ export default function PurchasingPage() {
               {' '}Отметка «заказан» с датой покажет резчику, когда ждать; «есть» — что можно резать.
             </p>
           </div>
+        )}
+
+        {partial.length > 0 && (
+          <section aria-label="Материал для частично нарезанных заказов" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+            <h2 className="text-[13.5px] font-semibold text-amber-900">Нужен материал по отдельным позициям</h2>
+            <ul className="my-1 space-y-0.5 text-[12px] text-amber-900">
+              {partial.flatMap(o => o.partialShortages.map(line => (
+                <li key={o.id + ':' + line.position}>
+                  Заказ {o.number} · поз. {line.position} · {line.material} · {line.pieces} шт. · {m2(line.netM2)}
+                </li>
+              )))}
+            </ul>
+            <p className="text-[12px] text-amber-900">
+              Проверьте остаток по позиции в <Link className="underline" href="/admin/procurement">заявках цеха</Link>.
+              Эти позиции не входят в автоматический заказ и расчёт листов на весь заказ.
+            </p>
+          </section>
         )}
 
         {/* Граница: ответ на «на какой заказ мы последний раз заказывали материал» */}
@@ -245,7 +265,7 @@ export default function PurchasingPage() {
             </div>
           )}
           {d.needs.length === 0 && d.unknown.length === 0 ? (
-            <p className="px-4 py-6 text-center text-[13px] text-[#9a9a95]">На всё в очереди материал заказан или есть.</p>
+            <p className="px-4 py-6 text-center text-[13px] text-[#9a9a95]">{partial.length ? 'Нет целых заказов для автоматической закупки. Отдельные позиции показаны выше.' : 'На всё в очереди материал заказан или есть.'}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-[13px]">
@@ -381,11 +401,11 @@ export default function PurchasingPage() {
             </label>
           </div>
 
-          {picked.size > 0 && (
+          {selectable.length > 0 && (
             <div className="px-4 py-2 border-b border-[#e4e4e0] bg-[#fafaf9] flex items-center gap-2 flex-wrap text-[12px]">
-              <span className="text-[#6b6b66]">Выбрано {picked.size}:</span>
+              <span className="text-[#6b6b66]">Выбрано {selectable.length}:</span>
               {ORDER.map(s => (
-                <button key={s} onClick={() => s === 'ordered' ? openForm([...picked], null) : mark([...picked], s)} disabled={busy}
+                <button key={s} onClick={() => s === 'ordered' ? openForm(selectable, null) : mark(selectable, s)} disabled={busy}
                   className={`px-2.5 py-1 rounded-lg border ${STATE_UI[s].on} disabled:opacity-40`}>
                   {STATE_UI[s].label}
                 </button>
@@ -398,7 +418,8 @@ export default function PurchasingPage() {
             {d.queue.map(o => (
               <div key={o.id}>
                 <div className={`px-4 py-2.5 flex items-center gap-3 flex-wrap ${o.shopWaiting && !o.cut ? 'bg-red-50/60 border-l-4 border-red-400' : d.frontier.gaps.includes(o.id) ? 'bg-amber-50/50' : ''}`}>
-                  <input type="checkbox" checked={picked.has(o.id)}
+                  <input type="checkbox" aria-label={'Выбрать заказ ' + o.number} disabled={o.partialShortages.length > 0}
+                    checked={o.partialShortages.length === 0 && picked.has(o.id)}
                     onChange={() => setPicked(prev => { const n = new Set(prev); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n })} />
                   <div className="min-w-0 flex-1">
                     <p className="text-[13.5px] text-[#111110]">
@@ -421,7 +442,9 @@ export default function PurchasingPage() {
                   </div>
                   {/* «Кнопочка горит»: выбранное состояние светится и сразу пишется в заказ */}
                   <div className="flex items-center gap-1 shrink-0">
-                    {ORDER.map(s => {
+                    {o.partialShortages.length > 0
+                      ? <span className="text-[12px] font-medium text-amber-900">Проверить по позициям</span>
+                      : ORDER.map(s => {
                       const on = o.state === s
                       return (
                         <button key={s} onClick={() => !on && mark([o.id], s)} disabled={busy}

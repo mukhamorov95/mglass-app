@@ -43,7 +43,9 @@ export async function GET(req: NextRequest) {
   }
 
   const queue = all.filter(o => withCut || !o.cut)
-  const toOrder = all.filter(o => !o.cut && o.state === 'not_ordered')
+  // Partial shortages are visible separately. The automated writer marks
+  // the whole order, so do not feed it a partial need as if it were the full order.
+  const toOrder = all.filter(o => !o.cut && !o.partialShortages.length && o.state === 'not_ordered')
   const { needs, unknown, extraLayerM2, itemsM2, resolved } = await computeNeeds(svc, toOrder)
 
   // Заказы поставщикам, по которым материал ещё не пришёл, — с кнопкой «Пришёл».
@@ -80,9 +82,10 @@ export async function GET(req: NextRequest) {
       updatedAt: o.updatedAt, updatedByName: o.updatedBy ? names.get(o.updatedBy) ?? null : null,
       cut: o.cut, pieces: o.pieces, netM2: o.netM2, materials: o.materials,
       po: poOf.get(o.id) ?? null,
+      partialShortages: o.partialShortages,
       shopWaiting: o.shopWaiting, shopWaitingSince: o.shopWaitingSince,
     })),
-    frontier: frontier(queue),
+    frontier: frontier(queue.filter(o => !o.partialShortages.length)),
     counts: {
       active: all.filter(o => !o.cut).length, cut: all.filter(o => o.cut).length, toOrder: toOrder.length,
       // Нарезанный заказ цех уже не ждёт, даже если забыл снять отметку.
@@ -137,6 +140,9 @@ export async function POST(req: NextRequest) {
   const svc = createServiceClient()
   let orders
   try { orders = await loadOrders(svc, ids) } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
+  if (orders.some(o => o.partialShortages.length)) {
+    return NextResponse.json({ error: 'По заказу ждут отдельные позиции. Отметьте их в заявках цеха, а не весь заказ.' }, { status: 409 })
+  }
   const res = await writeSupply(svc, orders, state, { today: mskDayKey(), userId: user?.id ?? null })
   return NextResponse.json({ ok: res.failed.length === 0, ...res })
 }

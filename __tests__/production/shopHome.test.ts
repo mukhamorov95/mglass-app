@@ -75,6 +75,15 @@ describe('главная цеха', () => {
     expect(h.material.rows.map(r => r.id)).toEqual([4])
   })
 
+  it('считает явную нехватку второй позиции после резки первой, но не ждёт уже нарезанные', () => {
+    const h = run([
+      task(1, 'done', { item_index: 0 }), task(1, 'queued', { item_index: 1 }),
+      task(2, 'done', { item_index: 0 }), task(2, 'done', { item_index: 1 }),
+    ], [order(1, { material_needed_items: [0, 1] }), order(2, { material_needed_items: [0, 1] })])
+    expect(h.material.orders).toBe(1)
+    expect(h.material.rows[0]).toMatchObject({ id: 1, note: 'нет материала на 1 поз.' })
+  })
+
   it('отгрузка — упакован или все этапы закрыты, не отгружен; отгружено сегодня по отметке', () => {
     const h = run([task(1, 'queued'), task(2, 'done'), task(3, 'done')], [
       order(1, { stages: { packaged: '2026-09-12' } }),

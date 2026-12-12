@@ -31,6 +31,21 @@ export function isOrderCut(stages: Record<string, unknown> | null | undefined, c
   return !!(s.cut || s.packaged || s.shipped) || cuttingTaskDone
 }
 
+// A numbered shortage on another line must survive after the first cut. We
+// only consider explicit line marks: an old order-wide mark cannot tell us
+// which glass, layer or quantity is still missing.
+export function partialCutShortageIndices(
+  stages: Record<string, unknown> | null | undefined,
+  finished: ReadonlySet<number>,
+  marks: unknown,
+  itemCount = Infinity,
+): number[] {
+  if (!finished.size || isOrderCut(stages, false) || !Array.isArray(marks)) return []
+  return [...new Set(marks.filter((i): i is number =>
+    typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < itemCount && !finished.has(i),
+  ))].sort((a, b) => a - b)
+}
+
 export const MATERIAL_ORDERED: ReadonlySet<string> = new Set(['ordered', 'invoice_received', 'paid', 'shipped'])
 
 export type ShopMaterialState = 'needed' | 'ordered' | 'arrived'

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase-browser'
-import { PROD_SINCE, parseNotes, materialStatus, isOrderCut } from '@/lib/orderFlags'
+import { PROD_SINCE, parseNotes, materialStatus, isOrderCut, partialCutShortageIndices } from '@/lib/orderFlags'
 import { readPaged, readIn, errorText } from '@/lib/production/paged'
 import { materialLabelShort } from '@/lib/materialLabel'
 
@@ -12,7 +12,7 @@ import { materialLabelShort } from '@/lib/materialLabel'
 // отметка на заказ — все его позиции.
 
 type Item = { materialName?: string; category?: string; thickness?: number; width?: number; height?: number; quantity?: number }
-type Order = { id: number; custom_number: string | null; client_name: string; items: unknown; notes: unknown }
+type Order = { id: number; custom_number: string | null; client_name: string; items: unknown; notes: unknown; partial?: number[] }
 type Line = { orderId: number; itemIndex: number; label: string; client: string; full: boolean; spec: string; qty: number }
 type Group = { key: string; label: string; pieces: number; areaM2: number; lines: Line[] }
 
@@ -40,12 +40,25 @@ async function loadNeeded(): Promise<{ orders: Order[]; reqStatus: ReqStatus }> 
     const items = Array.isArray(n.material_needed_items) ? (n.material_needed_items as number[]) : []
     return materialStatus(o.notes) === 'needed' || items.length > 0
   })
-  // Нарезанный заказ материал уже не ждёт — то же правило, что в закупке и на главной цеха.
-  const cutTasks = await readIn<{ order_id: number }, number>(flagged.map(o => o.id), (part, from, to) =>
-    sb.from('production_tasks').select('id, order_id').eq('stage_key', 'cutting').eq('status', 'done')
+  // Keep the remaining explicitly marked line even after another line was cut.
+  const cutTasks = await readIn<{ order_id: number; item_index: number | null }, number>(flagged.map(o => o.id), (part, from, to) =>
+    sb.from('production_tasks').select('id, order_id, item_index').eq('stage_key', 'cutting').eq('status', 'done')
       .in('order_id', part).order('id').range(from, to))
-  const cutByTask = new Set(cutTasks.map(t => Number(t.order_id)))
-  const orders = flagged.filter(o => !isOrderCut(parseNotes(o.notes).stages as Record<string, unknown> | undefined, cutByTask.has(o.id)))
+  const cutByTask = new Map<number, Set<number>>()
+  for (const t of cutTasks) {
+    const id = Number(t.order_id)
+    const cut = cutByTask.get(id) ?? new Set<number>()
+    if (t.item_index != null) cut.add(t.item_index)
+    cutByTask.set(id, cut)
+  }
+  const orders = flagged.flatMap(o => {
+    const n = parseNotes(o.notes)
+    const stages = n.stages as Record<string, unknown> | undefined
+    const partial = partialCutShortageIndices(stages, cutByTask.get(o.id) ?? new Set(),
+      n.material_needed_items, Array.isArray(o.items) ? o.items.length : 0)
+    if (partial.length) return [{ ...o, partial }]
+    return isOrderCut(stages, cutByTask.has(o.id)) ? [] : [o]
+  })
   const reqs = await readIn<{ b2b_order_id: number; item_index: number | null; status: string; expected_date: string | null }, number>(
     orders.map(o => o.id), (part, from, to) => sb.from('shop_purchase_requests')
       .select('id,b2b_order_id,item_index,status,expected_date')
@@ -84,8 +97,9 @@ export default function NeededMaterial() {
 
   const groups = new Map<string, Group>()
   for (const o of orders) {
-    const full = materialStatus(o.notes) === 'needed'
-    const marked = Array.isArray(parseNotes(o.notes).material_needed_items) ? (parseNotes(o.notes).material_needed_items as number[]) : []
+    const full = !o.partial && materialStatus(o.notes) === 'needed'
+    const raw = parseNotes(o.notes).material_needed_items
+    const marked = o.partial ?? (Array.isArray(raw) ? (raw as number[]) : [])
     const items = Array.isArray(o.items) ? (o.items as Item[]) : []
     const label = o.custom_number?.trim() || `00${o.id}`
     items.forEach((it, idx) => {
