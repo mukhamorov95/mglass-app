@@ -210,6 +210,22 @@
     store.set('mg-t0', String(firstSeen), true);
     store.set('mg-pages', String(pages), true);
 
+    // Visit parameters only. No contact data, identifiers or conversion goals.
+    var stages = {};
+    function stage(key) {
+      if (!cfg.endpoint || !cfg.metrika || typeof win.ym !== 'function' || stages[key]) return;
+      var channel = via === 'invite' ? 'invite' : 'callback';
+      try {
+        win.ym(Number(cfg.metrika), 'params', { mg_form_v1: { [channel]: { [key]: 1 } } });
+        stages[key] = true;
+      } catch (e) { /* analytics is optional */ }
+    }
+    function phoneInput() {
+      var value = views.callback.phone.value;
+      if (/\d/.test(value)) stage('started');
+      if (phoneOk(value)) stage('ready');
+    }
+
     function goal(name, params) {
       if (!cfg.metrika || typeof win.ym !== 'function') return;
       try { win.ym(Number(cfg.metrika), 'reachGoal', name, params); } catch (e) { /* счётчик не загрузился — не мешаем связи */ }
@@ -249,7 +265,7 @@
           '<div data-view="menu">' + rows() + '</div>' +
           '<form data-view="callback" novalidate hidden>' +
             '<p class="lead">Оставьте номер — менеджер перезвонит и ответит на вопросы.</p>' +
-            '<label class="fld"><span>Ваш телефон</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 900 123-45-67" maxlength="32"></label>' +
+            '<label class="fld"><span>Ваш телефон</span><input class="ym-disable-keys" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 900 123-45-67" maxlength="32"></label>' +
             '<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">' +
             '<label class="ok"><input type="checkbox" name="consent"><span>Согласен на обработку персональных данных по <a href="' + esc(cfg.policy) + '" target="_blank" rel="noopener">политике конфиденциальности</a></span></label>' +
             '<p class="err" role="alert" hidden></p>' +
@@ -276,6 +292,7 @@
         if (g === 'phone') goal('phone_click', { place: 'widget' });
         else goal('messenger_click', { place: 'widget', messenger: g });
       });
+      views.callback.phone.addEventListener('input', phoneInput);
       views.callback.addEventListener('submit', submit);
       doc.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !panel.hidden) close(); });
       doc.addEventListener('click', function (e) {
@@ -328,6 +345,7 @@
       var form = views.callback;
       var btn = form.querySelector('.send');
       if (btn.disabled) return;
+      if (!form.website.value) phoneInput();
       var phone = form.phone.value;
       form.querySelector('.err').hidden = true;
       if (!phoneOk(phone)) { fail(form, 'Проверьте номер: нужно 10 цифр, например +7 900 123-45-67.'); form.phone.focus(); return; }
@@ -343,9 +361,12 @@
         phone: phone, site: cfg.site, href: win.location.href, utm: utm, requestId: requestId,
         clientId: cookie(doc, '_ym_uid'), honeypot: form.website.value, via: via,
       });
+      if (!form.website.value) stage('submitted');
       btn.disabled = true;
       function ok(resp) {
         btn.disabled = false;
+        if (!form.website.value) stage('accepted');
+        stages = {};
         form.reset();
         resetRequest();
         store.set('mg-lead-at', String(Date.now()));
@@ -365,6 +386,7 @@
         .then(ok)
         .catch(function () {
           btn.disabled = false;
+          if (!form.website.value) stage('error');
           fail(form, 'Не получилось отправить.' + (cfg.phone ? ' Позвоните нам: <a href="tel:' + esc(cfg.phone) + '">' + esc(cfg.phoneLabel) + '</a>' : ' Попробуйте ещё раз.'));
         });
     }
