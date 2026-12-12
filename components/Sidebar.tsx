@@ -563,6 +563,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
 
   const active = (link: string) => {
     const href = link.split('?')[0]
+    if (href === '/vlad' && inSection(pathname, ['/vlad/personal-brand'])) return false
     return pathname === href || pathname.startsWith(href + '/')
   }
 
@@ -1127,6 +1128,7 @@ export function Sidebar({ userEmail, role, permissions = DEFAULT_PERMISSIONS, ca
           {userEmail === 'admin@mglass.ru' && (
             <div className="mb-2">
               {navItem({ href: '/vlad', label: 'Влад', icon: '🔒' }, 'bg-[#1c1c1e] text-white font-medium')}
+              {navItem({ href: '/vlad/personal-brand', label: 'Личный бренд', icon: '🎬' }, 'bg-[#1c1c1e] text-white font-medium')}
             </div>
           )}
           {renderNav()}
