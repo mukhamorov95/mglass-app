@@ -525,6 +525,10 @@ function Chips({ values, on, onToggle, counts }: { values: string[]; on: string[
 
 function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard; kind: BoardColumn['kind']; now: number; sig: Signal | null; onDragStart: () => void; onDragEnd: () => void }) {
   const app = c.origin === 'app'
+  // Старые снимки amo могут ещё содержать внешний URL, новые ведут в /crm/lead/…
+  const externalAmo = !app && /^https?:\/\//i.test(c.url)
+  // Сигналы возвращаются только для контактов, доступных в «Входящих».
+  const inboxId = sig && Number.isSafeInteger(sig.c) && sig.c > 0 ? sig.c : null
   const lateDays = c.taskAt ? Math.floor((now - Date.parse(c.taskAt)) / 86_400_000) : 0
   const task =
     kind !== 'open' ? null
@@ -538,7 +542,7 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
   return (
     <article
       draggable={app} onDragStart={app ? e => { e.dataTransfer.effectAllowed = 'move'; onDragStart() } : undefined} onDragEnd={onDragEnd}
-      title={app ? 'Сделка в приложении — перетащите на другой этап' : 'Откроется карточка сделки (этап меняется в amo)'}
+      title={app ? 'Сделка в приложении: можно перетащить на другой этап' : externalAmo ? 'Откроется в amoCRM в новой вкладке' : 'Откроется карточка сделки (этап меняется в amo)'}
       className={`relative mb-2 grid grid-cols-[30px_1fr] gap-x-2 rounded-[10px] border border-[var(--mg-separator)] bg-[var(--mg-surface)] px-2.5 py-[9px] hover:border-[var(--mg-label3)] ${app ? 'cursor-grab' : ''}`}>
       <span className="grid h-[30px] w-[30px] place-items-center rounded-full text-[12px] font-semibold text-white" style={{ background: AVA[hash(who) % AVA.length] }}>
         {who.replace(/^\+7\s?/, '')[0]?.toUpperCase() ?? '?'}
@@ -550,7 +554,11 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
         </span>
         <span className="mt-px flex items-center gap-1 text-[13px] text-[var(--mg-blue)]">
           {c.orderNo && <span title="№ заказа" className="shrink-0 font-semibold tabular-nums text-[var(--mg-label)]">{c.orderNo}</span>}
-          <a href={c.url} draggable={false} title={c.name} className="line-clamp-2 font-semibold leading-snug after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:outline-2 focus-visible:after:outline-[var(--mg-blue)]">{title}</a>
+          <a href={c.url} draggable={false} title={c.name}
+            target={externalAmo ? '_blank' : undefined} rel={externalAmo ? 'noopener noreferrer' : undefined}
+            aria-label={externalAmo ? `${title} · amoCRM, новая вкладка` : undefined}
+            className="line-clamp-2 font-semibold leading-snug after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:outline-2 focus-visible:after:outline-[var(--mg-blue)]">{title}</a>
+          {externalAmo && <span aria-hidden className="shrink-0 text-[11px] text-[var(--mg-label2)]">amo ↗</span>}
         </span>
         <span className="mt-px block truncate text-[12px] text-[var(--mg-label2)]">{c.responsible ?? 'ответственный не найден'}</span>
         {app && c.nextTitle && kind === 'open' && <span title={c.nextTitle} className={`mt-0.5 block truncate text-[12px] ${c.taskState === 'late' ? 'text-[var(--mg-red)]' : 'text-[var(--mg-label2)]'}`}>→ {c.nextTitle}</span>}
@@ -560,7 +568,9 @@ function DealCard({ c, kind, now, sig, onDragStart, onDragEnd }: { c: BoardCard;
           {c.tags.filter(t => !TECH_TAG.test(t)).map(t => <span key={t} className={`whitespace-nowrap rounded-[3px] border px-[5px] text-[11px] leading-4 ${tagCls(t)}`}>{t}</span>)}
           {task && task.t && <span title={c.taskAt ? `Срок: ${tm(c.taskAt)} МСК` : undefined} className={`ml-auto inline-flex items-center whitespace-nowrap rounded px-1 text-[11px] font-medium ${task.cls}`}>{task.t}</span>}
         </span>
-        {sig && <a href={`/crm/inbox?c=${sig.c}`} className="relative mt-2 inline-flex min-h-7 items-center gap-1 rounded px-1 text-[12px] font-medium text-[var(--mg-blue)] hover:underline" aria-label={`Открыть переписку · ${who}`}>Переписка ↗</a>}
+        {inboxId !== null && <a href={`/crm/inbox?c=${inboxId}`} draggable={false}
+          className="relative z-10 mt-2 inline-flex min-h-8 max-w-full items-center gap-1 rounded px-1 text-[12px] font-medium text-[var(--mg-blue)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--mg-blue)]"
+          aria-label={`Открыть переписку · ${who}`}>Переписка <span aria-hidden>↗</span></a>}
         {kind === 'open' && sig && <SignalTag sig={sig} now={now} />}
       </span>
     </article>
