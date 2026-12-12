@@ -1,6 +1,7 @@
 {
   "regions": ["dub1"],
   "crons": [
+    { "path": "/api/cron/b2b-yandex", "schedule": "*/5 * * * *" },
     { "path": "/api/cron/avito-sales", "schedule": "* * * * *" },
     {
       "path": "/api/cron/avito-glasmen-sync",
