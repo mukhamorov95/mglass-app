@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { crew, draft, parseCard, shots } from '@/app/vlad/personal-brand/model'
+import { crew, draft, formats, parseCard, shots, speech, talking } from '@/app/vlad/personal-brand/model'
 import { GET, POST } from '@/app/api/vlad/personal-brand/route'
 
 const { requireVlad, vladDb } = vi.hoisted(() => ({ requireVlad: vi.fn(), vladDb: vi.fn() }))
@@ -77,4 +77,15 @@ describe('Личный продюсер', () => {
     expect(crew(shots.filter((x) => x !== 'Чертёж'))).toBe('')
     expect(parseCard({ ...card, source: 'https://disk.yandex.ru/client/disk/example' })).toBeTruthy()
   })
+})
+
+it('сохраняет разговорный формат и выводит только речь без служебных заметок', () => {
+  const idea = draft(formats.indexOf(talking))
+  expect(idea.format).toBe('Разговорный рилс')
+  expect(idea.account).toBe('Личный')
+  expect(draft().format).toBe('До и после')
+  const script = { ...idea, title: 'Тест', start: ' Начало ', plan: 'Пример.\nИтог.', note: 'Пауза' }
+  expect(parseCard(script)).toEqual(script)
+  expect(speech(script)).toBe('Начало\n\nПример.\nИтог.')
+  expect(speech({ ...script, start: '' })).toBe('Пример.\nИтог.')
 })
