@@ -60,7 +60,7 @@ export const SENSITIVE_TABLES = new Set([
   'montage_media',    // подписи бригадиров: адрес, квартира, телефон клиента
   'review_requests',  // клиенты с телефонами для просьбы об отзыве
   'b2b_inquiry_notify', // кому уходят уведомления о заявках с телефонами клиентов
-  'glasmen_chat_messages', 'avito_sales_control', 'avito_sales_dispatch', 'avito_estimate_ready', // переписка, режим и цены Ивана — только сервер
+  'ivan_chat_replies', 'glasmen_chat_messages', 'avito_sales_control', 'avito_sales_dispatch', 'avito_estimate_ready', // переписка, режим и цены Ивана — только сервер
   'ivan_shadow_drafts', // черновики Ивана рядом с перепиской клиентов Авито и вилкой цены
   'b2b_inquiry_triage_settings', // порог «промышленной» заявки — коммерческое решение владельца
   'user_page_days',   // кто какие экраны открывает — поведение людей
