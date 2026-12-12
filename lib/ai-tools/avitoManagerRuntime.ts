@@ -348,7 +348,7 @@ export async function runAvitoManager(
     qualified: input.qualified ?? false,
     score: Math.max(0, Math.min(100, Math.round(input.score ?? 0))),
     score_reason: input.score_reason ?? '',
-    needs_human: (input.needs_human ?? false) || guarded.replaced > 0 || leakOnly || shouldHandOver(history),
+    needs_human: (input.needs_human ?? false) || promises.hits > 0 || guarded.replaced > 0 || leakOnly || shouldHandOver(history),
     flags,
     followUp: {
       inDays: typeof input.follow_up?.in_days === 'number' ? Math.max(1, Math.min(120, Math.round(input.follow_up.in_days))) : null,
